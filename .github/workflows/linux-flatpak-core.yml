@@ -1,0 +1,18 @@
+name: Linux Flatpak core
+on:
+  push:
+    branches: [feat/linux-flatpak-backend]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy-tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile isolated Flatpak policy tests
+        run: rustc --edition=2021 --test src-tauri/src/flatpak/mod.rs -o /tmp/appmenu-flatpak-tests
+      - name: Run policy and app ID tests without installing apps
+        run: /tmp/appmenu-flatpak-tests
