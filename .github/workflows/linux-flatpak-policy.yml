@@ -1,0 +1,26 @@
+name: Linux Flatpak policy regression
+on:
+  push:
+    branches: [feat/linux-flatpak-backend]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build current policy and runner tests without Tauri
+        shell: bash
+        run: |
+          set -euo pipefail
+          core="$GITHUB_WORKSPACE/src-tauri/src/flatpak"
+          printf '#[path = "%s/id.rs"] mod id;\n#[path = "%s/policy.rs"] mod policy;\n#[path = "%s/runner.rs"] mod runner;\n' "$core" "$core" "$core" > "$RUNNER_TEMP/flatpak-policy-tests.rs"
+          rustc --edition=2021 --crate-name flatpak_policy_tests --test "$RUNNER_TEMP/flatpak-policy-tests.rs" -o "$RUNNER_TEMP/flatpak-policy-tests"
+      - name: Run policy, app ID and process-output regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/flatpak-policy-tests" --nocapture
