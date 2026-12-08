@@ -237,9 +237,17 @@ mod tests {
 
     #[test]
     fn queries_reject_options_and_control_characters() {
-        for q in ["", "--system", "paint\n"] {
-            assert!(ready().arguments(&Action::Search(q.into()), false).is_err());
+        for q in ["", "--system", "pa\nint", "pa\u{7}int"] {
+            assert!(ready().arguments(&Action::Search(q.into()), false).is_err(), "{q:?}");
         }
+    }
+
+    #[test]
+    fn queries_are_trimmed_before_use() {
+        let args = ready()
+            .arguments(&Action::Search("  paint\n".into()), false)
+            .unwrap();
+        assert_eq!(args.last().map(String::as_str), Some("paint"));
     }
 
     #[test]
