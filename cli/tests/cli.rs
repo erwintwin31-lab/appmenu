@@ -44,11 +44,7 @@ fn unknown_command_returns_structured_error() {
 #[test]
 fn menu_rejects_nonterminal_and_json_mode() {
     for arguments in [vec!["menu"], vec!["menu", "--json"]] {
-        let result = cli()
-            .args(arguments)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let result = cli().args(arguments).stdin(Stdio::null()).output().unwrap();
         assert_eq!(result.status.code(), Some(2));
     }
 }
@@ -105,4 +101,32 @@ fn option_like_package_ids_are_rejected() {
         .unwrap();
     assert_eq!(result.status.code(), Some(2));
     assert!(serde_json::from_slice::<Value>(&result.stdout).is_ok());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_store_rejects_bad_input_without_network() {
+    let bad_section = cli().args(["--json", "browse", "../etc"]).output().unwrap();
+    assert_eq!(bad_section.status.code(), Some(1));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bad_section.stdout).unwrap()["ok"],
+        false
+    );
+    let no_ids = cli().args(["--json", "update"]).output().unwrap();
+    assert_eq!(no_ids.status.code(), Some(2));
+    let sections = cli().args(["--json", "browse"]).output().unwrap();
+    assert!(sections.status.success());
+    let value: Value = serde_json::from_slice(&sections.stdout).unwrap();
+    assert!(value["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s == "popular"));
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn linux_store_commands_are_refused_elsewhere() {
+    let result = cli().args(["--json", "list"]).output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
 }

@@ -12,6 +12,10 @@ sha2 = "0.11"
 ctrlc = "3.4"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
+# Linux: also trust the system certificate store (company proxies), like the desktop app.
+[target.'cfg(target_os = "linux")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "rustls-tls-native-roots"] }
+
 [profile.release]
 opt-level = "s"
 lto = true
