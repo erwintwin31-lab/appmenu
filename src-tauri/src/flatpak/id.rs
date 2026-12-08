@@ -27,7 +27,13 @@ mod tests {
 
     #[test]
     fn rejects_options_refs_and_invalid_ids() {
-        for id in ["--user", "org.kde..krita", "org.kde.krita/stable", "org.kde.krita;", "org.kde.krita\n"] {
+        for id in [
+            "--user",
+            "org.kde..krita",
+            "org.kde.krita/stable",
+            "org.kde.krita;",
+            "org.kde.krita\n",
+        ] {
             assert!(!valid_app_id(id));
         }
     }

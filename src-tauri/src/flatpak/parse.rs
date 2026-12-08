@@ -73,8 +73,31 @@ pub fn parse_installed(text: &str) -> Vec<InstalledItem> {
         items.push(InstalledItem {
             id: cols[0].clone(),
             origin: cols[1].chars().take(60).collect(),
-            version: cols.get(2).map(|v| v.chars().take(40).collect()).unwrap_or_default(),
+            version: cols
+                .get(2)
+                .map(|v| v.chars().take(40).collect())
+                .unwrap_or_default(),
         });
+        if items.len() >= 500 {
+            break;
+        }
+    }
+    items
+}
+
+/// Parses `remote-ls --updates --columns=application,version`.
+pub fn parse_updates(text: &str) -> Vec<(String, String)> {
+    let mut items: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        let cols = split_cols(line);
+        if cols.is_empty() || !valid_app_id(&cols[0]) || items.iter().any(|i| i.0 == cols[0]) {
+            continue;
+        }
+        let version = cols
+            .get(1)
+            .map(|v| v.chars().take(40).collect())
+            .unwrap_or_default();
+        items.push((cols[0].clone(), version));
         if items.len() >= 500 {
             break;
         }
@@ -157,11 +180,19 @@ pub fn parse_permissions(metadata: &str) -> Vec<Permission> {
         };
         let mut add = |p: (&'static str, u8)| {
             if !found.iter().any(|f| f.key == p.0) {
-                found.push(Permission { key: p.0, risk: p.1 });
+                found.push(Permission {
+                    key: p.0,
+                    risk: p.1,
+                });
             }
         };
         match section {
-            "Context" if matches!(key, "shared" | "sockets" | "devices" | "features" | "filesystems") => {
+            "Context"
+                if matches!(
+                    key,
+                    "shared" | "sockets" | "devices" | "features" | "filesystems"
+                ) =>
+            {
                 for value in value.split(';').map(str::trim) {
                     if !value.is_empty() && !value.starts_with('!') {
                         add(classify(key, value));
@@ -217,7 +248,20 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].origin, "flathub");
         let remotes = parse_remotes("flathub\thttps://dl.flathub.org/repo/\n");
-        assert_eq!(remotes, [("flathub".to_string(), "https://dl.flathub.org/repo/".to_string())]);
+        assert_eq!(
+            remotes,
+            [(
+                "flathub".to_string(),
+                "https://dl.flathub.org/repo/".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn updates_are_parsed() {
+        let u =
+            parse_updates("org.kde.krita\t5.3.5\nApplication ID\tVersion\norg.kde.krita\t5.3.5\n");
+        assert_eq!(u, [("org.kde.krita".to_string(), "5.3.5".to_string())]);
     }
 
     #[test]
@@ -236,8 +280,24 @@ mod tests {
     fn permissions_are_mapped_sorted_and_deduplicated() {
         let p = parse_permissions(META);
         let keys: Vec<&str> = p.iter().map(|x| x.key).collect();
-        assert_eq!(p[0], Permission { key: "flatpak-escape", risk: 2 });
-        for expected in ["network", "x11", "display", "audio", "gpu", "files-xdg", "files-home-ro", "files-path", "files-runtime"] {
+        assert_eq!(
+            p[0],
+            Permission {
+                key: "flatpak-escape",
+                risk: 2
+            }
+        );
+        for expected in [
+            "network",
+            "x11",
+            "display",
+            "audio",
+            "gpu",
+            "files-xdg",
+            "files-home-ro",
+            "files-path",
+            "files-runtime",
+        ] {
             assert!(keys.contains(&expected), "{expected}");
         }
         assert!(!keys.contains(&"files-host"));
@@ -248,7 +308,13 @@ mod tests {
     #[test]
     fn unknown_values_are_treated_conservatively() {
         let p = parse_permissions("[Context]\nsockets=something-new;\n");
-        assert_eq!(p, [Permission { key: "unknown-permission", risk: 1 }]);
+        assert_eq!(
+            p,
+            [Permission {
+                key: "unknown-permission",
+                risk: 1
+            }]
+        );
         assert_eq!(overall_risk(&[]), 0);
     }
 

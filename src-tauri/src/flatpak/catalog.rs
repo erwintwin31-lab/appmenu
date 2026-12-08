@@ -152,7 +152,11 @@ pub fn parse_appstream(expected_id: &str, body: &str) -> Result<AppInfo, String>
         summary: clean(&v["summary"], 300),
         description: clean(&v["description"], 4000),
         developer: clean(&v["developer_name"], 120),
-        license: if license.is_empty() { "unknown".to_string() } else { license },
+        license: if license.is_empty() {
+            "unknown".to_string()
+        } else {
+            license
+        },
         free: v["is_free_license"].as_bool().unwrap_or(false) && !proprietary_text,
         verified: v["metadata"]["flathub::verification::verified"]
             .as_bool()
@@ -187,25 +191,160 @@ pub fn fetch_appstream(id: &str) -> Result<AppInfo, String> {
     if !valid_app_id(id) {
         return Err("Ungültige App-ID.".into());
     }
-    let client = reqwest::blocking::Client::builder()
+    let response = client()?
+        .get(format!("https://flathub.org/api/v2/appstream/{id}"))
+        .send()
+        .map_err(|_| "Flathub ist nicht erreichbar.".to_string())?;
+    parse_appstream(id, &read_body(response)?)
+}
+
+/// One app card from a Flathub collection or search answer.
+pub struct BrowseItem {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    pub developer: String,
+    pub license: String,
+    pub free: bool,
+    pub verified: bool,
+    pub icon: Option<String>,
+    pub installs: u64,
+}
+
+impl BrowseItem {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "nm": self.name,
+            "summary": self.summary,
+            "developer": self.developer,
+            "license": self.license,
+            "free": self.free,
+            "verified": self.verified,
+            "icon": self.icon,
+            "installs": self.installs,
+        })
+    }
+}
+
+/// Flathub main categories that the store offers. Anything else is rejected.
+pub const CATEGORIES: [&str; 10] = [
+    "AudioVideo",
+    "Development",
+    "Education",
+    "Game",
+    "Graphics",
+    "Network",
+    "Office",
+    "Science",
+    "System",
+    "Utility",
+];
+
+/// Parses `hits` from Flathub collection and search answers. Only desktop apps
+/// with a valid ID are kept; duplicates are dropped.
+pub fn parse_hits(body: &str, max: usize) -> Result<Vec<BrowseItem>, String> {
+    let v: Value =
+        serde_json::from_str(body).map_err(|_| "Ungültige Antwort von Flathub.".to_string())?;
+    let hits = v["hits"]
+        .as_array()
+        .ok_or_else(|| "Ungültige Antwort von Flathub.".to_string())?;
+    let mut items: Vec<BrowseItem> = Vec::new();
+    for hit in hits {
+        let Some(id) = hit["app_id"].as_str().filter(|id| valid_app_id(id)) else {
+            continue;
+        };
+        if hit["type"]
+            .as_str()
+            .is_some_and(|t| t != "desktop-application")
+        {
+            continue;
+        }
+        if items.iter().any(|i| i.id == id) {
+            continue;
+        }
+        let license = clean(&hit["project_license"], 80);
+        let proprietary = license.to_ascii_lowercase().contains("proprietary");
+        let name = clean(&hit["name"], 120);
+        items.push(BrowseItem {
+            id: id.to_string(),
+            name: if name.is_empty() {
+                id.to_string()
+            } else {
+                name
+            },
+            summary: clean(&hit["summary"], 300),
+            developer: clean(&hit["developer_name"], 120),
+            license: if license.is_empty() {
+                "unknown".to_string()
+            } else {
+                license
+            },
+            free: hit["is_free_license"].as_bool().unwrap_or(false) && !proprietary,
+            verified: hit["verification_verified"].as_bool().unwrap_or(false),
+            icon: media_url(&hit["icon"]),
+            installs: hit["installs_last_month"].as_u64().unwrap_or(0),
+        });
+        if items.len() >= max {
+            break;
+        }
+    }
+    Ok(items)
+}
+
+fn client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent("Appmenu")
         .build()
-        .map_err(|_| "HTTP-Client konnte nicht erstellt werden.".to_string())?;
-    let response = client
-        .get(format!("https://flathub.org/api/v2/appstream/{id}"))
-        .send()
-        .map_err(|_| "Flathub ist nicht erreichbar.".to_string())?;
+        .map_err(|_| "HTTP-Client konnte nicht erstellt werden.".to_string())
+}
+
+fn read_body(response: reqwest::blocking::Response) -> Result<String, String> {
     if !response.status().is_success() {
-        return Err(format!("Flathub meldete Status {}.", response.status().as_u16()));
+        return Err(format!(
+            "Flathub meldete Status {}.",
+            response.status().as_u16()
+        ));
     }
     let mut body = String::new();
     response
         .take(2_000_000)
         .read_to_string(&mut body)
         .map_err(|_| "Flathub-Antwort konnte nicht gelesen werden.".to_string())?;
-    parse_appstream(id, &body)
+    Ok(body)
+}
+
+/// Collection URL for the start page (`popular`) or a whitelisted category.
+pub fn collection_url(section: &str) -> Result<String, String> {
+    match section {
+        "popular" | "trending" | "recently-updated" | "recently-added" => Ok(format!(
+            "https://flathub.org/api/v2/collection/{section}?page=1&per_page=30"
+        )),
+        cat if CATEGORIES.contains(&cat) => Ok(format!(
+            "https://flathub.org/api/v2/collection/category/{cat}?page=1&per_page=30"
+        )),
+        _ => Err("Unbekannte Kategorie.".into()),
+    }
+}
+
+pub fn fetch_collection(section: &str) -> Result<Vec<BrowseItem>, String> {
+    let url = collection_url(section)?;
+    let response = client()?
+        .get(url)
+        .send()
+        .map_err(|_| "Flathub ist nicht erreichbar.".to_string())?;
+    parse_hits(&read_body(response)?, 30)
+}
+
+pub fn search_flathub(query: &str) -> Result<Vec<BrowseItem>, String> {
+    let response = client()?
+        .post("https://flathub.org/api/v2/search")
+        .json(&json!({ "query": query, "filters": [] }))
+        .send()
+        .map_err(|_| "Flathub ist nicht erreichbar.".to_string())?;
+    parse_hits(&read_body(response)?, 40)
 }
 
 #[cfg(test)]
@@ -279,5 +418,43 @@ mod tests {
         let info = parse_appstream("com.example.App", r#"{"id":"com.example.App"}"#).unwrap();
         assert!(!info.free);
         assert_eq!(info.license, "unknown");
+    }
+    const HITS: &str = r#"{"hits": [
+        {"app_id": "org.gimp.GIMP", "type": "desktop-application", "name": "GNU Image Manipulation Program",
+         "summary": "High-end image creation", "developer_name": "The GIMP team",
+         "project_license": "GPL-3.0+", "is_free_license": true, "verification_verified": true,
+         "icon": "https://dl.flathub.org/media/org/gimp/GIMP/x/icons/128x128/org.gimp.GIMP.png",
+         "installs_last_month": 52589},
+        {"app_id": "org.gimp.GIMP", "type": "desktop-application", "name": "Duplicate"},
+        {"app_id": "--system", "type": "desktop-application", "name": "Bad"},
+        {"app_id": "org.example.Runtime", "type": "runtime", "name": "Runtime"},
+        {"app_id": "com.example.Closed", "name": "Closed", "project_license": "LicenseRef-proprietary",
+         "is_free_license": true, "icon": "http://evil.example/icon.png"}
+    ]}"#;
+
+    #[test]
+    fn collection_hits_are_parsed_and_filtered() {
+        let items = parse_hits(HITS, 30).unwrap();
+        let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["org.gimp.GIMP", "com.example.Closed"]);
+        assert!(items[0].free && items[0].verified && items[0].icon.is_some());
+        assert_eq!(items[0].installs, 52589);
+        assert!(!items[1].free);
+        assert_eq!(items[1].icon, None);
+        assert_eq!(parse_hits(HITS, 1).unwrap().len(), 1);
+        assert!(parse_hits("{}", 5).is_err());
+    }
+
+    #[test]
+    fn only_known_sections_build_urls() {
+        assert!(collection_url("popular")
+            .unwrap()
+            .ends_with("collection/popular?page=1&per_page=30"));
+        assert!(collection_url("Graphics")
+            .unwrap()
+            .contains("collection/category/Graphics"));
+        for bad in ["../admin", "graphics", "", "Graphics?x=1"] {
+            assert!(collection_url(bad).is_err(), "{bad}");
+        }
     }
 }

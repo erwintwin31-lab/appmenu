@@ -19,6 +19,27 @@ const PASS_ENV: [&str; 9] = [
     "XAUTHORITY",
 ];
 
+/// Extra variables a launched desktop app needs so it uses the user's language
+/// and the right display backend. Only passed when starting apps, never for queries.
+const DESKTOP_ENV: [&str; 14] = [
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_MESSAGES",
+    "LC_CTYPE",
+    "LC_TIME",
+    "LC_NUMERIC",
+    "LC_MONETARY",
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_DESKTOP",
+    "XDG_DATA_DIRS",
+    "DESKTOP_SESSION",
+    "PULSE_SERVER",
+];
+
+const XDG_OPEN: [&str; 2] = ["/usr/bin/xdg-open", "/bin/xdg-open"];
+
 pub type Sink = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct Output {
@@ -140,11 +161,7 @@ fn pump<R: Read + Send + 'static>(mut r: R, sink: Sink) -> JoinHandle<()> {
 }
 
 /// Runs flatpak and forwards output lines to `sink` while it runs.
-pub fn run_streamed(
-    args: &[String],
-    timeout: Duration,
-    sink: Sink,
-) -> Result<Option<i32>, String> {
+pub fn run_streamed(args: &[String], timeout: Duration, sink: Sink) -> Result<Option<i32>, String> {
     let mut child = command(args)?
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -159,16 +176,53 @@ pub fn run_streamed(
     status
 }
 
-/// Starts flatpak without waiting, for launching graphical apps.
+fn desktop_command(program: &Path, args: &[String]) -> Command {
+    let mut c = Command::new(program);
+    c.args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::null());
+    for key in PASS_ENV.iter().chain(DESKTOP_ENV.iter()) {
+        if let Some(value) = std::env::var_os(key) {
+            c.env(key, value);
+        }
+    }
+    c
+}
+
+fn detach(mut child: Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
+/// Opens an already validated https URL in the user's default browser.
+pub fn open_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("Ungültiger Link.".into());
+    }
+    let program = XDG_OPEN
+        .iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+        .ok_or_else(|| "xdg-open wurde nicht gefunden.".to_string())?;
+    let child = desktop_command(program, &[url.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Link konnte nicht geöffnet werden: {e}"))?;
+    detach(child);
+    Ok(())
+}
+
+/// Starts flatpak without waiting, for launching graphical apps in the user's locale.
 pub fn spawn_detached(args: &[String]) -> Result<(), String> {
-    let mut child = command(args)?
+    let child = desktop_command(&flatpak_path()?, args)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("flatpak konnte nicht gestartet werden: {e}"))?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    detach(child);
     Ok(())
 }
 
@@ -180,7 +234,9 @@ mod tests {
 
     #[test]
     fn output_is_capped_but_fully_drained() {
-        let kept = read_capped(Cursor::new(vec![b'x'; 10_000]), 10).join().unwrap();
+        let kept = read_capped(Cursor::new(vec![b'x'; 10_000]), 10)
+            .join()
+            .unwrap();
         assert_eq!(kept.len(), 10);
     }
 

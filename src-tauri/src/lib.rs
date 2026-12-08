@@ -681,34 +681,39 @@ pub fn run() {
     let builder = tauri::Builder::default().manage(AppState::default());
 
     #[cfg(target_os = "linux")]
-    let builder = builder
-        .manage(flatpak::Store::default())
-        .invoke_handler(tauri::generate_handler![
-            info,
-            search,
-            detail,
-            install,
-            job,
-            scan,
-            pick,
-            file_info,
-            hash,
-            open,
-            ai_models,
-            ai_recommend,
-            ai_validate,
-            cli_terminal_status,
-            open_cli_terminal,
-            flatpak::store_status,
-            flatpak::store_add_remote,
-            flatpak::store_search,
-            flatpak::store_detail,
-            flatpak::store_installed,
-            flatpak::store_install,
-            flatpak::store_job,
-            flatpak::store_launch,
-            flatpak::store_uninstall
-        ]);
+    let builder =
+        builder
+            .manage(flatpak::Store::default())
+            .invoke_handler(tauri::generate_handler![
+                info,
+                search,
+                detail,
+                install,
+                job,
+                scan,
+                pick,
+                file_info,
+                hash,
+                open,
+                ai_models,
+                ai_recommend,
+                ai_validate,
+                cli_terminal_status,
+                open_cli_terminal,
+                flatpak::store_status,
+                flatpak::store_add_remote,
+                flatpak::store_browse,
+                flatpak::store_search,
+                flatpak::store_detail,
+                flatpak::store_installed,
+                flatpak::store_updates,
+                flatpak::store_install,
+                flatpak::store_update,
+                flatpak::store_job,
+                flatpak::store_launch,
+                flatpak::store_uninstall,
+                flatpak::store_open_link
+            ]);
 
     #[cfg(not(target_os = "linux"))]
     let builder = builder.invoke_handler(tauri::generate_handler![

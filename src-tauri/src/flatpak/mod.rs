@@ -8,7 +8,7 @@ mod runner;
 use crate::safety::InstallGuard;
 use policy::{Action, Session};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -40,6 +40,8 @@ pub struct Store {
     session: Arc<Mutex<Session>>,
     jobs: Mutex<HashMap<String, Arc<Mutex<Job>>>>,
     installing: Arc<AtomicBool>,
+    /// External links that the backend itself received from Flathub for detail pages.
+    links: Mutex<HashSet<String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>, String> {
@@ -77,14 +79,19 @@ fn refuse_root() -> Result<(), String> {
 }
 
 fn failure(action: &str, out: &runner::Output) -> String {
-    let code = out.status.map_or_else(|| "-".to_string(), |c| c.to_string());
+    let code = out
+        .status
+        .map_or_else(|| "-".to_string(), |c| c.to_string());
     let details: String = out
         .stderr
         .chars()
         .filter(|c| !c.is_control() || *c == '\n')
         .take(400)
         .collect();
-    format!("{action} fehlgeschlagen (flatpak-Code {code}). {}", details.trim())
+    format!(
+        "{action} fehlgeschlagen (flatpak-Code {code}). {}",
+        details.trim()
+    )
 }
 
 async fn blocking<T, F>(f: F) -> Result<T, String>
@@ -124,9 +131,9 @@ pub async fn store_status() -> Result<Value, String> {
             .filter(|out| out.status == Some(0))
             .map(|out| parse::parse_remotes(&out.stdout))
             .unwrap_or_default();
-        let flathub = remotes
-            .iter()
-            .any(|(name, url)| name == policy::REMOTE_NAME && url.starts_with("https://dl.flathub.org/"));
+        let flathub = remotes.iter().any(|(name, url)| {
+            name == policy::REMOTE_NAME && url.starts_with("https://dl.flathub.org/")
+        });
         Ok(json!({
             "platform": "linux",
             "supported": true,
@@ -151,19 +158,58 @@ pub async fn store_add_remote(confirmed: bool, state: State<'_, Store>) -> Resul
     Ok(json!({ "message": "Flathub wurde für dein Benutzerkonto eingerichtet." }))
 }
 
+fn remember(state: &Store, ids: &[String]) -> Result<(), String> {
+    let mut session = lock(&state.session)?;
+    if session.remember_discovered(ids).is_err() {
+        // A long session can fill the catalog; start a fresh one instead of failing.
+        session.clear_discovered();
+        session.remember_discovered(ids)?;
+    }
+    Ok(())
+}
+
+/// Start page and categories from the Flathub API (fixed host, whitelisted sections).
+#[tauri::command]
+pub async fn store_browse(section: String, state: State<'_, Store>) -> Result<Value, String> {
+    linux_only()?;
+    let items = blocking(move || catalog::fetch_collection(&section)).await?;
+    let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    remember(&state, &ids)?;
+    let items: Vec<Value> = items.iter().map(catalog::BrowseItem::to_json).collect();
+    Ok(json!({ "items": items }))
+}
+
+/// Searches Flathub. Falls back to the local `flatpak search` when the API is unreachable.
 #[tauri::command]
 pub async fn store_search(q: String, state: State<'_, Store>) -> Result<Value, String> {
     linux_only()?;
     let args = lock(&state.session)?.arguments(&Action::Search(q), false)?;
-    let out = blocking(move || runner::run(&args, Duration::from_secs(30), 1 << 20)).await?;
-    if out.status != Some(0) {
-        return Err(failure("Suche", &out));
-    }
-    let items = parse::parse_search(&out.stdout);
-    let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
-    lock(&state.session)?.remember_discovered(&ids)?;
-    let items: Vec<Value> = items.iter().map(parse::SearchItem::to_json).collect();
-    Ok(json!({ "items": items }))
+    let query = args.last().cloned().unwrap_or_default();
+    let (items, source) = blocking(move || match catalog::search_flathub(&query) {
+        Ok(items) => Ok((
+            items.iter().map(catalog::BrowseItem::to_json).collect(),
+            "flathub-api",
+        )),
+        Err(api_error) => {
+            let out = runner::run(&args, Duration::from_secs(30), 1 << 20)
+                .map_err(|e| format!("{api_error} {e}"))?;
+            if out.status != Some(0) {
+                return Err(format!("{api_error} {}", failure("Suche", &out)));
+            }
+            let items: Vec<Value> = parse::parse_search(&out.stdout)
+                .iter()
+                .map(parse::SearchItem::to_json)
+                .collect();
+            Ok((items, "flatpak-local"))
+        }
+    })
+    .await?;
+    let ids: Vec<String> = items
+        .iter()
+        .filter_map(|i| i["id"].as_str().map(str::to_string))
+        .collect();
+    remember(&state, &ids)?;
+    Ok(json!({ "items": items, "source": source }))
 }
 
 #[tauri::command]
@@ -177,6 +223,20 @@ pub async fn store_detail(id: String, state: State<'_, Store>) -> Result<Value, 
     })
     .await?;
     let mut detail = info.to_json();
+    {
+        let mut links = lock(&state.links)?;
+        if links.len() > 2000 {
+            links.clear();
+        }
+        let page = format!("https://flathub.org/apps/{}", info.id);
+        for url in [&info.homepage, &info.bugtracker, &info.help, &info.donation]
+            .into_iter()
+            .flatten()
+            .chain(std::iter::once(&page))
+        {
+            links.insert(url.clone());
+        }
+    }
     match metadata {
         Ok(out) if out.status == Some(0) => {
             let permissions = parse::parse_permissions(&out.stdout);
@@ -196,16 +256,70 @@ pub async fn store_detail(id: String, state: State<'_, Store>) -> Result<Value, 
 #[tauri::command]
 pub async fn store_installed(state: State<'_, Store>) -> Result<Value, String> {
     linux_only()?;
-    let args = lock(&state.session)?.arguments(&Action::Installed, false)?;
-    let out = blocking(move || runner::run(&args, Duration::from_secs(20), 1 << 20)).await?;
-    if out.status != Some(0) {
-        return Err(failure("Liste der installierten Apps", &out));
+    let (user_args, system_args) = {
+        let session = lock(&state.session)?;
+        (
+            session.arguments(&Action::Installed, false)?,
+            session.arguments(&Action::InstalledSystem, false)?,
+        )
+    };
+    let (user, system) = blocking(move || {
+        let user = runner::run(&user_args, Duration::from_secs(20), 1 << 20)?;
+        let system = runner::run(&system_args, Duration::from_secs(20), 1 << 20).ok();
+        Ok((user, system))
+    })
+    .await?;
+    if user.status != Some(0) {
+        return Err(failure("Liste der installierten Apps", &user));
     }
-    let items = parse::parse_installed(&out.stdout);
+    let items = parse::parse_installed(&user.stdout);
     let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
     lock(&state.session)?.replace_installed(&ids)?;
-    let items: Vec<Value> = items.iter().map(parse::InstalledItem::to_json).collect();
+    let mut list: Vec<Value> = items
+        .iter()
+        .map(|i| {
+            let mut v = i.to_json();
+            v["scope"] = json!("user");
+            v
+        })
+        .collect();
+    if let Some(out) = system.filter(|o| o.status == Some(0)) {
+        for item in parse::parse_installed(&out.stdout) {
+            if !ids.contains(&item.id) {
+                let mut v = item.to_json();
+                v["scope"] = json!("system");
+                list.push(v);
+            }
+        }
+    }
+    Ok(json!({ "items": list }))
+}
+
+#[tauri::command]
+pub async fn store_updates(state: State<'_, Store>) -> Result<Value, String> {
+    linux_only()?;
+    let args = lock(&state.session)?.arguments(&Action::Updates, false)?;
+    let out = blocking(move || runner::run(&args, Duration::from_secs(60), 1 << 20)).await?;
+    if out.status != Some(0) {
+        return Err(failure("Updates prüfen", &out));
+    }
+    let session = lock(&state.session)?;
+    let items: Vec<Value> = parse::parse_updates(&out.stdout)
+        .into_iter()
+        .filter(|(id, _)| session.is_installed(id))
+        .map(|(id, ver)| json!({ "id": id, "ver": ver }))
+        .collect();
     Ok(json!({ "items": items }))
+}
+
+#[tauri::command]
+pub fn store_open_link(url: String, state: State<'_, Store>) -> Result<Value, String> {
+    linux_only()?;
+    if !lock(&state.links)?.contains(&url) {
+        return Err("Dieser Link stammt nicht aus den Flathub-Daten.".into());
+    }
+    runner::open_url(&url)?;
+    Ok(json!({ "message": "Der Link wurde im Browser geöffnet." }))
 }
 
 fn run_job(
@@ -238,12 +352,40 @@ fn run_job(
         let summary = if code == Some(0) {
             "OK".to_string()
         } else {
-            format!("Fehler (Code {})", code.map_or_else(|| "-".to_string(), |c| c.to_string()))
+            format!(
+                "Fehler (Code {})",
+                code.map_or_else(|| "-".to_string(), |c| c.to_string())
+            )
         };
         j.push_line(summary);
         j.code = code;
         j.done = true;
     }
+}
+
+fn start_job(state: &Store, args: Vec<String>, ids: Vec<String>) -> Result<Value, String> {
+    let guard = InstallGuard::acquire(state.installing.clone())?;
+    let job = Arc::new(Mutex::new(Job::default()));
+    let job_id = new_id();
+    {
+        let mut jobs = lock(&state.jobs)?;
+        if jobs.len() >= 64 {
+            jobs.retain(|_, j| j.lock().map(|j| !j.done).unwrap_or(false));
+        }
+        if jobs.len() >= 64 {
+            return Err("Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.".into());
+        }
+        jobs.insert(job_id.clone(), job.clone());
+    }
+    let session = state.session.clone();
+    std::thread::Builder::new()
+        .name("appmenu-flatpak-job".into())
+        .spawn(move || {
+            let _guard = guard;
+            run_job(args, ids, job, session);
+        })
+        .map_err(|e| format!("Auftrag konnte nicht gestartet werden: {e}"))?;
+    Ok(json!({ "job": job_id }))
 }
 
 #[tauri::command]
@@ -255,25 +397,19 @@ pub async fn store_install(
     linux_only()?;
     refuse_root()?;
     let args = lock(&state.session)?.arguments(&Action::Install(ids.clone()), confirmed)?;
-    let guard = InstallGuard::acquire(state.installing.clone())?;
-    let job = Arc::new(Mutex::new(Job::default()));
-    let job_id = new_id();
-    {
-        let mut jobs = lock(&state.jobs)?;
-        if jobs.len() >= 64 {
-            return Err("Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.".into());
-        }
-        jobs.insert(job_id.clone(), job.clone());
-    }
-    let session = state.session.clone();
-    std::thread::Builder::new()
-        .name("appmenu-flatpak-install".into())
-        .spawn(move || {
-            let _guard = guard;
-            run_job(args, ids, job, session);
-        })
-        .map_err(|e| format!("Installation konnte nicht gestartet werden: {e}"))?;
-    Ok(json!({ "job": job_id }))
+    start_job(&state, args, ids)
+}
+
+#[tauri::command]
+pub async fn store_update(
+    ids: Vec<String>,
+    confirmed: bool,
+    state: State<'_, Store>,
+) -> Result<Value, String> {
+    linux_only()?;
+    refuse_root()?;
+    let args = lock(&state.session)?.arguments(&Action::Update(ids.clone()), confirmed)?;
+    start_job(&state, args, ids)
 }
 
 #[tauri::command]
@@ -331,7 +467,9 @@ mod e2e {
     }
 
     fn checked(session: &Session, action: &Action) -> runner::Output {
-        let args = session.arguments(action, true).expect("policy must allow action");
+        let args = session
+            .arguments(action, true)
+            .expect("policy must allow action");
         runner::run(&args, Duration::from_secs(1800), 1 << 20).expect("flatpak must be runnable")
     }
 
@@ -343,10 +481,19 @@ mod e2e {
         assert_eq!(checked(&session, &Action::AddRemote).status, Some(0));
         let _ = flatpak(&["update", "--user", "--appstream"]);
 
+        let popular = catalog::fetch_collection("popular").expect("Flathub popular collection");
+        assert!(popular.len() >= 10, "popular collection too small");
+        let api = catalog::search_flathub("firefox").expect("Flathub search API");
+        assert!(api.iter().any(|i| i.id == APP), "API search misses {APP}");
+
         let found = checked(&session, &Action::Search("firefox".into()));
         assert_eq!(found.status, Some(0), "{}", found.stderr);
         let items = parse::parse_search(&found.stdout);
-        assert!(items.iter().any(|i| i.id == APP), "search output: {}", found.stdout);
+        assert!(
+            items.iter().any(|i| i.id == APP),
+            "search output: {}",
+            found.stdout
+        );
         let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
         session.remember_discovered(&ids).unwrap();
 
@@ -369,9 +516,14 @@ mod e2e {
         assert_eq!(launched.status, Some(0), "{}", launched.stderr);
         assert!(launched.stdout.contains("Firefox"), "{}", launched.stdout);
 
+        let updates = checked(&session, &Action::Updates);
+        assert_eq!(updates.status, Some(0), "{}", updates.stderr);
+
         let removed = checked(&session, &Action::Uninstall(APP.into()));
         assert_eq!(removed.status, Some(0), "{}", removed.stderr);
         let after = checked(&session, &Action::Installed);
-        assert!(!parse::parse_installed(&after.stdout).iter().any(|i| i.id == APP));
+        assert!(!parse::parse_installed(&after.stdout)
+            .iter()
+            .any(|i| i.id == APP));
     }
 }
