@@ -1,18 +1,55 @@
-name: Linux Flatpak core
+name: Linux Flatpak
 on:
-  push:
-    branches: [feat/linux-flatpak-backend]
   pull_request:
+    paths:
+      - "src-tauri/src/flatpak/**"
+      - ".github/workflows/linux-flatpak-core.yml"
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  policy-tests:
-    runs-on: ubuntu-22.04
+  assets:
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Icons und Installer-Bilder erzeugen
+        shell: pwsh
+        run: |
+          ./scripts/make-assets.ps1
+          npx tauri icon src-tauri/app-icon.png -o src-tauri/icons
+          New-Item -ItemType Directory -Force -Path assets-out | Out-Null
+          Copy-Item src-tauri/icons assets-out/icons -Recurse
+          Copy-Item src-tauri/installer assets-out/installer -Recurse
+          Copy-Item src-tauri/app-icon.png assets-out/app-icon.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assets
+          path: assets-out
+          if-no-files-found: error
+  e2e:
+    needs: [assets]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: assets
+          path: src-tauri
       - uses: dtolnay/rust-toolchain@stable
-      - name: Compile isolated Flatpak policy tests
-        run: rustc --edition=2021 --test src-tauri/src/flatpak/mod.rs -o /tmp/appmenu-flatpak-tests
-      - name: Run policy and app ID tests without installing apps
-        run: /tmp/appmenu-flatpak-tests
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Abhaengigkeiten
+        run: sudo apt-get update && sudo apt-get install -y flatpak dbus libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libfuse2 file
+      - name: Echte Flatpak-Installation, Start und Deinstallation
+        working-directory: src-tauri
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg" && chmod 700 "$RUNNER_TEMP/xdg"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          dbus-run-session -- cargo test --lib flatpak::e2e -- --ignored --nocapture
