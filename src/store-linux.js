@@ -6,7 +6,7 @@
   'use strict';
   if (typeof S === 'undefined' || typeof V === 'undefined') return;
 
-  const DEMO = MOCK && /[?&]linux-store-demo\b/.test(location.search);
+  const DEMO = MOCK && (window.APPMENU_LINUX_STORE_DEMO === true || /[?&]linux-store-demo\b/.test(location.search));
   const L = {
     on: false, status: null, section: 'popular', items: [], loading: false, error: '',
     q: '', results: null, source: '', det: {}, installed: {}, updates: null, sel: [],
