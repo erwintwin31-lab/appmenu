@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 use tauri::State;
 
 mod ai;
+#[cfg(target_os = "linux")]
+mod flatpak;
 mod packages;
 mod safety;
 mod terminal;
@@ -676,8 +678,11 @@ fn open_cli_terminal(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .manage(AppState::default())
+    let builder = tauri::Builder::default().manage(AppState::default());
+
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .manage(flatpak::Store::default())
         .invoke_handler(tauri::generate_handler![
             info,
             search,
@@ -693,8 +698,38 @@ pub fn run() {
             ai_recommend,
             ai_validate,
             cli_terminal_status,
-            open_cli_terminal
-        ])
+            open_cli_terminal,
+            flatpak::store_status,
+            flatpak::store_add_remote,
+            flatpak::store_search,
+            flatpak::store_detail,
+            flatpak::store_installed,
+            flatpak::store_install,
+            flatpak::store_job,
+            flatpak::store_launch,
+            flatpak::store_uninstall
+        ]);
+
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        info,
+        search,
+        detail,
+        install,
+        job,
+        scan,
+        pick,
+        file_info,
+        hash,
+        open,
+        ai_models,
+        ai_recommend,
+        ai_validate,
+        cli_terminal_status,
+        open_cli_terminal
+    ]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("Fehler beim Start von Appmenu");
 }
