@@ -8,6 +8,7 @@ A modular Swiss-army-knife desktop app for finding software, reviewing downloads
 
 ## Features
 
+- Linux: a Flathub app store with start page, categories, search, screenshots, permissions with a risk rating, licenses and links. Apps install for your own account only (`flatpak --user`), never with sudo.
 - Find Windows apps through winget, select multiple programs and review package details before installation.
 - Install for your own account using `--scope user`, when supported by the package. No attempt to bypass administrator requirements or device policies.
 - Inspect local EXE/MSI files: SHA-256 checksums, suspicious double extensions and internet-origin marks. These checks are not a malware verdict.
@@ -32,7 +33,28 @@ Not every package supports per-user installation. Device policies can also block
 
 ### Linux
 
-Experimental AppImage and `.deb` builds are provided when published in Releases. The Windows winget installation backend is not available on Linux. macOS is not currently a supported build target.
+Experimental AppImage and `.deb` builds are provided when published in Releases. On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
+
+Appmenu does not redistribute apps. It asks your local Flatpak to download them directly from Flathub, and each app's own license applies. App names, icons and trademarks belong to their respective owners.
+
+### Command line (`appmenu-cli`)
+
+A standalone CLI without a GUI runtime offers the same store functions with fewer resources. Without a subcommand it opens an interactive menu; `--json` prints one JSON document for scripts.
+
+```sh
+appmenu-cli browse popular          # start page (also: trending, Game, Graphics, ...)
+appmenu-cli search krita            # Flathub search
+appmenu-cli detail org.kde.krita    # license, permissions with risk, links
+appmenu-cli install org.kde.krita   # plan + confirmation, user installation only
+appmenu-cli list                    # installed apps (system-wide apps read-only)
+appmenu-cli updates                 # available updates
+appmenu-cli update --all
+appmenu-cli launch org.kde.krita
+appmenu-cli remove org.kde.krita
+appmenu-cli setup                   # add Flathub for your account
+```
+
+On Windows, `search`, `detail` and `install` use winget. Side effects always need a confirmation (`JA` in the terminal or `--yes`); the CLI never elevates privileges or runs arbitrary shell commands.
 
 ### Build from source
 

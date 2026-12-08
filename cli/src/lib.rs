@@ -2,9 +2,17 @@
 #[path = "../../src-tauri/src/ai.rs"]
 mod ai;
 #[path = "../../src-tauri/src/packages.rs"]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod packages;
 #[path = "../../src-tauri/src/safety.rs"]
 mod safety;
+/// Same Flatpak core as the desktop app (no Tauri parts).
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "flatpak_core.rs"]
+mod flatpak;
+#[cfg(target_os = "linux")]
+mod linux_store;
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -21,7 +29,7 @@ impl Failure {
 type Result<T> = std::result::Result<T, Failure>;
 fn io_error(e: io::Error) -> Failure { Failure::error(e.to_string()) }
 #[derive(Debug, Parser)]
-#[command(name = "appmenu-cli", version, about = "Appmenu ohne GUI: Pakete suchen, Dateien prüfen und bewusst als Benutzer installieren.", after_help = "Ohne Unterbefehl: interaktives Menü (nur im Terminal). Keine Rechteerhöhung oder beliebigen Shell-Befehle. Exitcodes: 0 Erfolg, 1 Fehler/Blockierung, 2 Aufruf, 124 Zeitlimit, 130 Abbruch.")]
+#[command(name = "appmenu-cli", version, about = "Appmenu ohne GUI: Apps suchen (Linux: Flathub, Windows: WinGet), Dateien prüfen und bewusst als Benutzer installieren.", after_help = "Ohne Unterbefehl: interaktives Menü (nur im Terminal). Keine Rechteerhöhung oder beliebigen Shell-Befehle. Exitcodes: 0 Erfolg, 1 Fehler/Blockierung, 2 Aufruf, 124 Zeitlimit, 130 Abbruch.")]
 pub struct Cli {
     #[arg(long, global = true, help = "Ein JSON-Dokument auf stdout; Fortschritt und Rückfragen auf stderr")]
     pub json: bool,
@@ -34,13 +42,30 @@ pub struct Cli {
 pub enum Action {
     /// Plattform, Prozessrechte und Funktionsumfang.
     Info,
-    /// Programme in der offiziellen WinGet-Quelle suchen (Windows).
+    /// Apps suchen: Linux über Flathub, Windows über die offizielle WinGet-Quelle.
     Search { query: String },
-    /// Exakte Paket-ID auf Benutzerinstallation prüfen.
+    /// App-Details. Linux: Lizenz, Berechtigungen mit Risiko, Links. Windows: Benutzerinstallation prüfen.
     #[command(alias = "show")]
     Detail { id: String },
     /// Erst Plan prüfen, dann nach Zustimmung als Benutzer installieren.
     Install(Install),
+    /// Linux: Store-Startseite oder Kategorie von Flathub (ohne Angabe: Liste der Bereiche).
+    Browse { section: Option<String> },
+    /// Linux: installierte Flatpak-Apps (eigene und systemweite, nur lesend).
+    #[command(alias = "installed")]
+    List,
+    /// Linux: verfügbare Updates für deine Apps.
+    Updates,
+    /// Linux: Apps aktualisieren (nur eigene Benutzerinstallation).
+    Update { ids: Vec<String>, #[arg(long, conflicts_with = "ids")] all: bool, #[arg(long)] yes: bool },
+    /// Linux: installierte App starten.
+    #[command(alias = "run")]
+    Launch { id: String },
+    /// Linux: App aus deinem Benutzerkonto entfernen.
+    #[command(alias = "uninstall")]
+    Remove { id: String, #[arg(long)] yes: bool },
+    /// Linux: Flathub für dein Benutzerkonto einrichten (flatpak remote-add --user).
+    Setup { #[arg(long)] yes: bool },
     /// EXE/MSI auflisten; nicht rekursiv, nichts ausführen.
     Scan { #[arg(long)] dir: Option<PathBuf>, #[arg(long, default_value_t=60, value_parser=clap::value_parser!(u16).range(1..=200))] limit: u16 },
     /// Dateimetadaten, Endungswarnungen und Startfähigkeit.
@@ -83,9 +108,37 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
     ctx.check()?;
     match cli.command.as_ref().ok_or_else(|| Failure::usage("Unterbefehl fehlt; --help oder menu verwenden."))? {
         Action::Info => information(&ctx),
+        #[cfg(target_os = "linux")]
+        Action::Search { query } => linux_store::search(validate_query(query)?, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Detail { id } => linux_store::detail(id, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Install(args) => linux_install(args, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Browse { section } => match section { Some(s) => linux_store::browse(s, &ctx), None => Ok(linux_store::sections()) },
+        #[cfg(target_os = "linux")]
+        Action::List => linux_store::list(&ctx),
+        #[cfg(target_os = "linux")]
+        Action::Updates => linux_store::updates(&ctx),
+        #[cfg(target_os = "linux")]
+        Action::Update { ids, all, yes } => {
+            if !*all && (ids.is_empty() || ids.len() > 50) { return Err(Failure::usage("1 bis 50 App-IDs oder --all angeben.")); }
+            linux_store::update(ids, *all, *yes, &ctx)
+        }
+        #[cfg(target_os = "linux")]
+        Action::Launch { id } => linux_store::launch(id, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Remove { id, yes } => linux_store::remove(id, *yes, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Setup { yes } => linux_store::setup(*yes, &ctx),
+        #[cfg(not(target_os = "linux"))]
         Action::Search { query } => search(query, &ctx),
+        #[cfg(not(target_os = "linux"))]
         Action::Detail { id } => detail(id, &ctx),
+        #[cfg(not(target_os = "linux"))]
         Action::Install(args) => install(args, &ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Browse { .. } | Action::List | Action::Updates | Action::Update { .. } | Action::Launch { .. } | Action::Remove { .. } | Action::Setup { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak). Unter Windows: search, detail und install über WinGet.")),
         Action::Scan { dir, limit } => scan(dir.as_deref(), *limit),
         Action::FileInfo { path } => file_info(path),
         Action::Hash { path } => hash_file(path, &ctx),
@@ -94,6 +147,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         Action::Menu => Err(Failure::usage("Menü nur über den interaktiven Einstiegspunkt.")),
     }
 }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 struct Captured { status: ExitStatus, stdout: String, stderr: String }
 // Bounded simultaneous pipe readers prevent child-process deadlocks and unbounded capture.
 fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captured> {
@@ -150,19 +204,29 @@ fn winget(args: &[String], ctx: &Context, progress: bool) -> Result<Captured> {
     let mut cmd = packages::winget_command().map_err(Failure::error)?; cmd.args(args); run_command(&mut cmd, ctx, progress)
 }
 fn strings(args: &[&str]) -> Vec<String> { args.iter().map(|s| (*s).to_owned()).collect() }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn require_success(r: Captured, action: &str) -> Result<Captured> {
     if r.status.success() { Ok(r) } else { Err(Failure::error(format!("{action} fehlgeschlagen (Code {}). {}", r.status.code().unwrap_or(-1), terminal_text(&format!("{}\n{}", r.stderr, r.stdout)).chars().take(2000).collect::<String>()))) }
 }
+#[cfg(not(target_os = "linux"))]
 fn information(ctx: &Context) -> Result<Value> {
     let version = if cfg!(windows) { winget(&strings(&["--version"]), ctx, false).ok().filter(|r| r.status.success()).map(|r| terminal_text(r.stdout.trim())) } else { None };
     ctx.check()?;
     let normal = safety::execution_allowed(safety::elevation());
     Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"wingetVersion":version,"capabilities":{"search":version.is_some(),"install_user":cfg!(windows)&&normal&&version.is_some(),"open_exe":cfg!(windows)&&normal,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Keine Rechteerhöhung oder Richtlinienumgehung.","Linux: keine Paketinstallation oder EXE-Ausführung.","Keine Sandbox oder Schadsoftwareprüfung."]}))
 }
+#[cfg(target_os = "linux")]
+fn information(ctx: &Context) -> Result<Value> {
+    ctx.check()?;
+    let store = linux_store::status(ctx);
+    let ready = store["flatpak"] == true && store["flathub"] == true;
+    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
+}
 fn validate_query(q: &str) -> Result<&str> {
     let q = q.trim();
     if q.is_empty() || q.chars().count() > 80 || q.starts_with('-') || q.chars().any(char::is_control) { Err(Failure::usage("Suche: 1 bis 80 Zeichen, keine Steuerzeichen, kein führendes Minus.")) } else { Ok(q) }
 }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn search(query: &str, ctx: &Context) -> Result<Value> {
     let q = validate_query(query)?;
     let r = winget(&strings(&["search", "--query", q, "--source", "winget", "--accept-source-agreements", "--disable-interactivity"]), ctx, false)?;
@@ -172,6 +236,7 @@ fn search(query: &str, ctx: &Context) -> Result<Value> {
     if items.is_empty() { return Err(Failure::error("WinGet-Ausgabe nicht zuverlässig lesbar.")); }
     Ok(json!({"items":items}))
 }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn detail(id: &str, ctx: &Context) -> Result<Value> {
     if !packages::valid_id(id) { return Err(Failure::usage("Ungültige exakte Paket-ID.")); }
     let args = packages::user_installer_args("show", id).into_iter().map(str::to_owned).collect::<Vec<_>>();
@@ -180,6 +245,7 @@ fn detail(id: &str, ctx: &Context) -> Result<Value> {
     if lines.is_empty() { return Err(Failure::error("Keine lesbaren Paketdetails.")); }
     Ok(json!({"id":id,"scope":"user","text":lines.join("\n")}))
 }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn validate_ids(ids: &[String]) -> Result<()> {
     let distinct: HashSet<_> = ids.iter().map(|s| s.to_ascii_lowercase()).collect();
     if ids.is_empty() || ids.len() > 10 || !ids.iter().all(|s| packages::valid_id(s)) || distinct.len() != ids.len() { Err(Failure::usage("1 bis 10 gültige, unterschiedliche exakte Paket-IDs erforderlich.")) } else { Ok(()) }
@@ -211,6 +277,7 @@ fn confirm(message: &str, yes: bool, ctx: &Context) -> Result<()> {
     io::stderr().flush().map_err(io_error)?;
     if read_input(ctx)?.as_deref() == Some("JA") { Ok(()) } else { Err(Failure { code: 130, message: "Nicht bestätigt; nichts gestartet.".into() }) }
 }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn install(args: &Install, ctx: &Context) -> Result<Value> {
     validate_ids(&args.ids)?;
     safety::require_normal_process().map_err(Failure::error)?;
@@ -231,6 +298,13 @@ fn install(args: &Install, ctx: &Context) -> Result<Value> {
         results.push(json!({"id":id,"ok":true,"code":r.status.code()}));
     }
     Ok(json!({"scope":"user","results":results}))
+}
+#[cfg(target_os = "linux")]
+fn linux_install(args: &Install, ctx: &Context) -> Result<Value> {
+    let distinct: HashSet<_> = args.ids.iter().collect();
+    if args.ids.is_empty() || args.ids.len() > 10 || distinct.len() != args.ids.len() || !args.ids.iter().all(|id| flatpak::id::valid_app_id(id)) { return Err(Failure::usage("1 bis 10 unterschiedliche Flathub-App-IDs erforderlich (z. B. org.kde.krita).")); }
+    let _guard = safety::InstallGuard::acquire(INSTALLING.get_or_init(|| Arc::new(AtomicBool::new(false))).clone()).map_err(Failure::error)?;
+    linux_store::install(&args.ids, args.dry_run, args.yes, ctx)
 }
 fn resolved_file(p: &Path) -> Result<PathBuf> {
     let p = std::fs::canonicalize(p).map_err(io_error)?;
@@ -377,11 +451,30 @@ fn ai_action(cmd: &AiAction) -> Result<Value> {
         }
     }
 }
+fn item_line(v: &Value) -> String {
+    let s = |k: &str| v[k].as_str().unwrap_or("");
+    let mut line = format!("{}  {}  {}", s("id"), s("ver"), s("nm")).trim_end().replace("    ", "  ");
+    if !s("summary").is_empty() { line.push_str(&format!(" · {}", s("summary"))); }
+    if v["verified"] == true { line.push_str(" [verifiziert]"); }
+    if v.get("free").and_then(Value::as_bool) == Some(false) { line.push_str(" [proprietär]"); }
+    match s("scope") { "user" => line.push_str(" [nur für mich]"), "system" => line.push_str(" [systemweit, nur lesend]"), _ => {} }
+    line
+}
+#[cfg(target_os = "linux")]
+fn detail_text(v: &Value) -> String { linux_store::detail_text(v) }
+#[cfg(not(target_os = "linux"))]
+fn detail_text(v: &Value) -> String { serde_json::to_string_pretty(v).unwrap_or_default() }
 pub fn emit(v: &Value, json_mode: bool) -> Result<()> {
     let text = if json_mode { serde_json::to_string_pretty(v).map_err(|e| Failure::error(e.to_string()))? }
+    else if v.get("kind").and_then(Value::as_str) == Some("flatpak-detail") { detail_text(v) }
+    else if let Some(sections) = v.get("sections").and_then(Value::as_array) {
+        format!("Bereiche: {}\nBeispiel: appmenu-cli browse popular", sections.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+    }
     else if let Some(items) = v.get("items").and_then(Value::as_array) {
-        if items.is_empty() { "Keine Pakete gefunden.".into() } else { items.iter().map(|v| format!("{}  {}  {}", v["id"].as_str().unwrap_or(""), v["ver"].as_str().unwrap_or(""), v["nm"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n") }
-    } else if let Some(text) = v.get("text").and_then(Value::as_str) { text.into() }
+        if items.is_empty() { match v.get("kind").and_then(Value::as_str) { Some("updates") => "Alles aktuell, keine Updates verfügbar.".into(), Some("installed") => "Keine Flatpak-Apps installiert.".into(), _ => "Keine Pakete gefunden.".into() } }
+        else { items.iter().map(item_line).collect::<Vec<_>>().join("\n") }
+    }
+    else if let Some(message) = v.get("message").and_then(Value::as_str) { message.into() } else if let Some(text) = v.get("text").and_then(Value::as_str) { text.into() }
     else if let Some(hash) = v.get("sha256").and_then(Value::as_str) { format!("{hash}  {}", v["path"].as_str().unwrap_or("")) }
     else if let Some(files) = v.get("files").and_then(Value::as_array) {
         let mut lines = files.iter().map(|v| format!("{}  {} Bytes  {}", v["kind"].as_str().unwrap_or(""), v["size"], v["path"].as_str().unwrap_or(""))).collect::<Vec<_>>();
@@ -398,8 +491,35 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
     let prompt = |label: &str| -> Result<Option<String>> { eprint!("{label} (leer = zurück): "); io::stderr().flush().map_err(io_error)?; Ok(read_input(&ctx)?.filter(|s| !s.is_empty())) };
     loop {
         ctx.check()?;
+        #[cfg(target_os = "linux")]
+        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n0 Beenden");
+        #[cfg(not(target_os = "linux"))]
         eprintln!("\nAppmenu · CLI\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 EXE starten\n9 Lokale KI\n0 Beenden");
         let choice = match prompt("Auswahl")? { Some(s) => s, None => return Ok(()) };
+        #[cfg(target_os = "linux")]
+        let choice = {
+            let linux = match choice.as_str() {
+                "2" => Some(Action::Browse { section: Some(prompt("Bereich (popular, trending, recently-updated, recently-added, Game, Graphics, …), leer = popular")?.unwrap_or_else(|| "popular".into())) }),
+                "3" => match prompt("Suchbegriff")? { Some(query) => Some(Action::Search { query }), None => continue },
+                "4" => match prompt("Flathub-App-ID, z. B. org.kde.krita")? { Some(id) => Some(Action::Detail { id }), None => continue },
+                "5" => match prompt("App-IDs, durch Leerzeichen getrennt")? { Some(s) => Some(Action::Install(Install { ids: s.split_whitespace().map(str::to_owned).collect(), dry_run: false, yes: false })), None => continue },
+                "6" => Some(Action::List),
+                "7" => Some(Action::Updates),
+                "8" => match prompt("App-ID")? { Some(id) => Some(Action::Launch { id }), None => continue },
+                "9" => match prompt("App-ID")? { Some(id) => Some(Action::Remove { id, yes: false }), None => continue },
+                "13" => Some(Action::Setup { yes: false }),
+                _ => None,
+            };
+            if let Some(action) = linux {
+                match execute(&Cli { json: false, timeout, command: Some(action) }, cancel.clone()).and_then(|v| emit(&v, false)) {
+                    Ok(()) => {}
+                    Err(e) if e.code == 130 => return Err(e),
+                    Err(e) => eprintln!("Fehler: {}", terminal_text(&e.message)),
+                }
+                continue;
+            }
+            match choice.as_str() { "10" => "6".to_string(), "11" => "7".to_string(), "12" => "9".to_string(), "0" | "q" | "1" => choice, _ => "x".to_string() }
+        };
         let action = match choice.as_str() {
             "0" | "q" => return Ok(()),
             "1" => Action::Info,

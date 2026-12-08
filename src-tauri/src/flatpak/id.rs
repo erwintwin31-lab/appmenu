@@ -1,4 +1,4 @@
-pub(super) fn valid_app_id(id: &str) -> bool {
+pub(crate) fn valid_app_id(id: &str) -> bool {
     if id.len() > 255 {
         return false;
     }
