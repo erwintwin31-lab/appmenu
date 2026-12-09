@@ -13,6 +13,7 @@ mod ai;
 #[cfg(target_os = "linux")]
 mod flatpak;
 mod packages;
+#[cfg(target_os = "linux")]
 mod pacman;
 mod safety;
 mod terminal;

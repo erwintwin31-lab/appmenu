@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use tauri::Manager;
 
 #[derive(Clone, Copy)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum Kind {
     Gnome,
     Exec,
@@ -104,8 +105,10 @@ fn args(kind: Kind, cli: &Path) -> Vec<OsString> {
 
 /// Fixed wrapper: runs its arguments unchanged (`"$@"`), then waits for Enter so the
 /// user can read the result. No user text is ever part of the script itself.
+#[cfg(target_os = "linux")]
 const HOLD_SCRIPT: &str = r#""$@"; code=$?; echo; if [ "$code" -eq 0 ]; then echo "Appmenu: fertig."; else echo "Appmenu: beendet mit Code $code."; fi; read -r -p "Enter schließt dieses Fenster. " _"#;
 
+#[cfg(target_os = "linux")]
 fn visible_args(kind: Kind, argv: &[String]) -> Vec<OsString> {
     let mut a: Vec<OsString> = separator(kind).map(OsString::from).into_iter().collect();
     a.extend([
@@ -120,6 +123,7 @@ fn visible_args(kind: Kind, argv: &[String]) -> Vec<OsString> {
 
 /// Opens a terminal that runs an already validated, absolute argv (AUR build, system
 /// update). The user sees every prompt (PKGBUILD review, sudo password) there.
+#[cfg(target_os = "linux")]
 pub(crate) fn run_visible(argv: &[String]) -> Result<Value, String> {
     if argv.first().is_none_or(|p| !p.starts_with('/')) {
         return Err("Ungültiger Befehl.".into());
@@ -190,6 +194,7 @@ mod tests {
         assert_eq!(values[2], "menu");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn visible_commands_stay_separate_arguments() {
         let argv = vec![
