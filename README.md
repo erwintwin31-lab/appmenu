@@ -96,7 +96,7 @@ Use `npm run build` to package the app. Existing GitHub Actions workflows also h
 
 ### Native beta (pure Rust, no WebView)
 
-`native/` contains an early beta that rebuilds the Appmenu design 1:1 in Rust with [iced](https://iced.rs): the same themes (Glass, Black, Midnight, Frosted Blue, light/dark, accent colours), the Store as the start page, the AI Overview tab and animated page and navigation transitions. It talks to the same backend as the CLI, so the Linux store uses real Flathub, pacman and optional AUR data.
+`native/` contains an early beta that rebuilds the Appmenu design 1:1 in Rust with [iced](https://iced.rs): the same themes (Glass, Black, Midnight, Frosted Blue, light/dark, accent colours), the Store as the start page, the AI Overview tab and animated page and navigation transitions. It talks to the same backend as the CLI, so the Linux store uses real Flathub, pacman and optional AUR data. On Windows it uses WinGet and Scoop (per user, no admin rights) and, after opting in under Settings, Chocolatey (system-wide, every change asks for UAC); search, store sections, details, install, remove, Installed and Updates work across all three sources.
 
 ```sh
 cargo run --release --manifest-path native/Cargo.toml

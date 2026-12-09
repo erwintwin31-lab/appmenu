@@ -1,7 +1,9 @@
 //! All screens, 1:1 after the web layout (header, sidebar, main, footer).
 use crate::model::{AppItem, Source};
 use crate::theme::{self as th, Pal, Surface, ACCENTS};
-use crate::{Message, Modal, Page, State, TagKind, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS};
+use crate::{
+    sections, Message, Modal, Page, State, TagKind, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS,
+};
 use iced::widget::{
     button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
     svg, text, text_input, toggler, Column, Row,
@@ -526,6 +528,20 @@ fn tags<'a>(s: &State, p: Pal, a: &AppItem) -> El<'a> {
         }
         Source::Aur => r = r.push(chip_tag(p, "aur", None, s.tr("src.aur"))),
         Source::Winget => r = r.push(chip_tag(p, "repo", None, s.tr("src.winget"))),
+        Source::Scoop => {
+            let name = s.tr("src.scoop");
+            r = r.push(chip_tag(
+                p,
+                "repo",
+                None,
+                if a.repo.is_empty() {
+                    name
+                } else {
+                    format!("{name} · {}", a.repo)
+                },
+            ))
+        }
+        Source::Choco => r = r.push(chip_tag(p, "warn", None, s.tr("src.choco"))),
         Source::Flathub => {}
     }
     if a.verified {
@@ -571,6 +587,9 @@ fn card<'a>(s: &'a State, p: Pal, a: AppItem, installed_view: bool) -> El<'a> {
     let mut meta = column![label(clip(&a.title, 40), 14.5, p.text).font(SEMI)].spacing(2);
     if !a.developer.is_empty() {
         meta = meta.push(label(clip(&a.developer, 44), 12.0, p.mute));
+    } else if !a.available.is_empty() {
+        let v = format!("{} → {}", a.version, a.available);
+        meta = meta.push(label(clip(&v, 44), 12.0, p.mute));
     } else if !a.version.is_empty() {
         meta = meta.push(label(clip(&a.version, 44), 12.0, p.mute));
     }
@@ -590,8 +609,12 @@ fn card<'a>(s: &'a State, p: Pal, a: AppItem, installed_view: bool) -> El<'a> {
     r = r
         .push(app_icon(s, p, &a, 52.0))
         .push(container(meta).width(Fill));
-    let action = if a.installed || installed_view {
-        Some(("play", Message::Launch(a.clone())))
+    let action = if !LINUX && !a.available.is_empty() {
+        Some(("dl", Message::AskUpdate(vec![a.clone()])))
+    } else if a.installed || installed_view {
+        // `launch` only exists for Flatpak/pacman; Windows apps start from
+        // the Start menu.
+        LINUX.then(|| ("play", Message::Launch(a.clone())))
     } else if a.source.is_pkg() {
         Some(("dl", Message::Open(Box::new(a.clone()))))
     } else {
@@ -665,30 +688,32 @@ fn store(s: &State, p: Pal) -> El<'_> {
         .align_y(Alignment::Center),
     ]
     .spacing(10);
-    if LINUX {
-        let mut chips = Row::new().spacing(8);
-        for sec in SECTIONS {
-            let on = s.store.results.is_none() && s.store.section == sec;
-            chips = chips.push(
-                button(label(s.tr(&format!("sec.{sec}")), 13.0, p.text))
-                    .padding([7, 13])
-                    .style(th::chip(p, on))
-                    .on_press(Message::Section(sec.to_string())),
-            );
-        }
-        col = col.push(container(chips.wrap().vertical_spacing(8)).padding([8, 0]));
+    let mut chips = Row::new().spacing(8);
+    for &sec in sections() {
+        let on = s.store.results.is_none() && s.store.section == sec;
+        chips = chips.push(
+            button(label(s.tr(&format!("sec.{sec}")), 13.0, p.text))
+                .padding([7, 13])
+                .style(th::chip(p, on))
+                .on_press(Message::Section(sec.to_string())),
+        );
     }
+    col = col.push(container(chips.wrap().vertical_spacing(8)).padding([8, 0]));
     if let Some(e) = &s.store.error {
         col = col.push(note(p, "bad", e.clone()));
     }
     let (head, busy) = match &s.store.results {
         Some((q, _)) => (s.trf("store.results", &[("q", q)]), s.store.searching),
-        None if LINUX => (s.tr(&format!("sec.{}", s.store.section)), s.store.loading),
-        None => (String::new(), s.store.searching),
+        None => (s.tr(&format!("sec.{}", s.store.section)), s.store.loading),
     };
     let items = s.visible_items();
     let mut head_row = row![h2(p, head)].spacing(10).align_y(Alignment::Center);
-    if s.store.results.is_none() && SECTIONS[4..].contains(&s.store.section.as_str()) {
+    let tag_link = if LINUX {
+        SECTIONS[4..].contains(&s.store.section.as_str())
+    } else {
+        s.store.section != "popular"
+    };
+    if s.store.results.is_none() && tag_link {
         head_row = head_row.push(
             button(
                 row![
@@ -712,33 +737,43 @@ fn store(s: &State, p: Pal) -> El<'_> {
         ..Padding::ZERO
     }));
     if let Some((_, all)) = &s.store.results {
-        if LINUX {
-            let count = |src: Option<Source>| {
-                all.iter()
-                    .filter(|a| src.is_none_or(|x| a.source == x))
-                    .count()
-            };
-            let mut f = Row::new().spacing(8);
-            for (src, key) in [
+        let count = |src: Option<Source>| {
+            all.iter()
+                .filter(|a| src.is_none_or(|x| a.source == x))
+                .count()
+        };
+        let mut f = Row::new().spacing(8);
+        let filters = if LINUX {
+            [
                 (None, "src.all"),
                 (Some(Source::Flathub), "src.flathub"),
                 (Some(Source::Repo), "src.repo"),
                 (Some(Source::Aur), "src.aur"),
-            ] {
-                let n = if src == Some(Source::Aur) && !s.cfg.aur {
-                    "–".to_string()
-                } else {
-                    count(src).to_string()
-                };
-                f = f.push(
-                    button(row![label(s.tr(key), 13.0, p.text), label(n, 12.0, p.mute)].spacing(6))
-                        .padding([7, 13])
-                        .style(th::chip(p, s.store.src == src))
-                        .on_press(Message::Src(src)),
-                );
-            }
-            col = col.push(f.wrap());
+            ]
+        } else {
+            [
+                (None, "src.all"),
+                (Some(Source::Winget), "src.winget"),
+                (Some(Source::Scoop), "src.scoop"),
+                (Some(Source::Choco), "src.choco"),
+            ]
+        };
+        for (src, key) in filters {
+            let off = (src == Some(Source::Aur) && !s.cfg.aur)
+                || (src == Some(Source::Choco) && !s.cfg.choco);
+            let n = if off {
+                "–".to_string()
+            } else {
+                count(src).to_string()
+            };
+            f = f.push(
+                button(row![label(s.tr(key), 13.0, p.text), label(n, 12.0, p.mute)].spacing(6))
+                    .padding([7, 13])
+                    .style(th::chip(p, s.store.src == src))
+                    .on_press(Message::Src(src)),
+            );
         }
+        col = col.push(f.wrap());
     }
     if busy {
         col = col.push(spinner_text(
@@ -750,17 +785,7 @@ fn store(s: &State, p: Pal) -> El<'_> {
             }),
         ));
     } else if items.is_empty() {
-        col = col.push(
-            container(mute(
-                p,
-                s.tr(if s.store.results.is_some() || LINUX {
-                    "store.none"
-                } else {
-                    "store.prompt"
-                }),
-            ))
-            .padding([28, 0]),
-        );
+        col = col.push(container(mute(p, s.tr("store.none"))).padding([28, 0]));
     } else {
         col = col.push(grid(s, p, items, false));
     }
@@ -847,11 +872,13 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
             ));
         }
     } else if installed {
-        actions = actions.push(primary(
-            p,
-            s.tr("act.launch"),
-            Some(Message::Launch(item.clone())),
-        ));
+        if LINUX {
+            actions = actions.push(primary(
+                p,
+                s.tr("act.launch"),
+                Some(Message::Launch(item.clone())),
+            ));
+        }
         actions = actions.push(secondary(
             p,
             s.tr("act.remove"),
@@ -887,6 +914,10 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         col = col.push(note(p, "warn", s.tr("detail.aurWarn")));
     } else if a.source == Source::Repo && !installed {
         col = col.push(note(p, "info", s.tr("detail.pkgNote")));
+    } else if a.source == Source::Scoop {
+        col = col.push(note(p, "info", s.tr("detail.scoopNote")));
+    } else if a.source == Source::Choco {
+        col = col.push(note(p, "warn", s.tr("detail.chocoNote")));
     }
     // Left column: description, tags, dependencies.
     let mut left = column![].spacing(12).width(Fill);
@@ -913,7 +944,10 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     let (tag_list, kind) = match a.source {
         Source::Flathub => (list("categories"), TagKind::Flathub),
         Source::Aur => (list("keywords"), TagKind::Keyword),
-        _ => (list("groups"), TagKind::Group),
+        // WinGet tags; Chocolatey tags are searched in WinGet as well.
+        Source::Winget | Source::Choco => (list("tags"), TagKind::Flathub),
+        Source::Scoop => (Vec::new(), TagKind::Flathub),
+        Source::Repo => (list("groups"), TagKind::Group),
     };
     if !tag_list.is_empty() {
         let mut r = Row::new().spacing(8);
@@ -1017,7 +1051,13 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         Source::Repo => format!("pacman · {}", str_of("repo")),
         Source::Aur => "AUR".into(),
         Source::Winget => "WinGet".into(),
+        Source::Scoop => format!("Scoop · {}", a.repo),
+        Source::Choco => "Chocolatey".into(),
     };
+    let hosts = list("downloadHosts");
+    if !hosts.is_empty() {
+        facts = facts.push(fact(p, s.tr("detail.hosts"), hosts.join(", ")));
+    }
     facts =
         facts
             .push(fact(p, s.tr("detail.source"), src))
@@ -1038,6 +1078,7 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
 
 fn tag_page<'a>(s: &'a State, p: Pal, kind: TagKind, name: &'a str) -> El<'a> {
     let eye_key = match kind {
+        TagKind::Flathub if !LINUX => "tag.winget",
         TagKind::Flathub => "tag.flathub",
         TagKind::Group => "tag.group",
         TagKind::Keyword => "tag.keyword",
@@ -1122,15 +1163,24 @@ fn pkg_rows<'a>(p: Pal, items: &'a [AppItem]) -> El<'a> {
     col.into()
 }
 
-fn not_linux<'a>(s: &State, p: Pal, col: Column<'a, Message>) -> El<'a> {
-    col.push(note(p, "info", s.tr("feat.soon"))).into()
+/// Platform text: `key` on Linux, `key` + "Win" on Windows.
+fn tr_os(s: &State, key: &str) -> String {
+    s.tr(&if LINUX {
+        key.to_string()
+    } else {
+        format!("{key}Win")
+    })
+}
+
+fn notes<'a>(p: Pal, mut col: Column<'a, Message>, list: &[String]) -> Column<'a, Message> {
+    for n in list {
+        col = col.push(note(p, "info", n.clone()));
+    }
+    col
 }
 
 fn installed(s: &State, p: Pal) -> El<'_> {
-    let col = column![h1(p, s.tr("inst.title")), mute(p, s.tr("inst.mute"))].spacing(10);
-    if !LINUX {
-        return not_linux(s, p, col);
-    }
+    let col = column![h1(p, s.tr("inst.title")), mute(p, tr_os(s, "inst.mute"))].spacing(10);
     let l = &s.installed;
     let mut col = col.push(row![
         space::horizontal(),
@@ -1142,6 +1192,7 @@ fn installed(s: &State, p: Pal) -> El<'_> {
     if let Some(e) = &l.error {
         col = col.push(note(p, "bad", e.clone()));
     }
+    col = notes(p, col, &l.notes);
     if l.apps.is_empty() && l.pkgs.is_empty() {
         return col.push(mute(p, s.tr("inst.none"))).into();
     }
@@ -1157,14 +1208,20 @@ fn installed(s: &State, p: Pal) -> El<'_> {
 }
 
 fn updates(s: &State, p: Pal) -> El<'_> {
-    let col = column![h1(p, s.tr("upd.title")), mute(p, s.tr("upd.mute"))].spacing(10);
-    if !LINUX {
-        return not_linux(s, p, col);
-    }
+    let col = column![h1(p, s.tr("upd.title")), mute(p, tr_os(s, "upd.mute"))].spacing(10);
     let l = &s.updates;
+    let main_action = if LINUX {
+        primary(p, s.tr("act.systemUpdate"), Some(Message::SystemUpdate))
+    } else {
+        primary(
+            p,
+            s.tr("act.updateApps"),
+            (!l.apps.is_empty()).then(|| Message::AskUpdate(l.apps.clone())),
+        )
+    };
     let mut col = col.push(
         row![
-            primary(p, s.tr("act.systemUpdate"), Some(Message::SystemUpdate)),
+            main_action,
             secondary(p, s.tr("act.refresh"), Some(Message::Nav(Page::Updates))),
         ]
         .spacing(8),
@@ -1175,6 +1232,7 @@ fn updates(s: &State, p: Pal) -> El<'_> {
     if let Some(e) = &l.error {
         col = col.push(note(p, "bad", e.clone()));
     }
+    col = notes(p, col, &l.notes);
     if l.apps.is_empty() && l.pkgs.is_empty() {
         return col.push(note(p, "ok", s.tr("upd.none"))).into();
     }
@@ -1570,6 +1628,16 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                     .on_toggle(Message::SetAur),
             )
             .push(label(s.tr("set.aurNote"), 12.5, p.mute));
+    } else {
+        col = col
+            .push(space().height(8))
+            .push(h2(p, s.tr("set.store")))
+            .push(
+                toggler(s.cfg.choco)
+                    .label(s.tr("set.choco"))
+                    .on_toggle(Message::SetChoco),
+            )
+            .push(label(s.tr("set.chocoNote"), 12.5, p.mute));
     }
     col.push(space().height(8))
         .push(h2(p, s.tr("set.motion")))
@@ -1587,32 +1655,43 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
     let t = s.modal_anim.interpolate(0.0f32, 1.0, s.now);
     let close = Message::CloseModal;
     let body: Column<'a, Message> = match m {
-        Modal::Install(list) => {
-            let title = if list.len() == 1 {
+        Modal::Install(list) | Modal::Update(list) => {
+            let update = matches!(m, Modal::Update(_));
+            let title = if update {
+                s.trf("modal.updateTitle", &[("n", &list.len().to_string())])
+            } else if list.len() == 1 {
                 s.trf("modal.installOne", &[("name", &list[0].title)])
             } else {
                 s.trf("modal.installTitle", &[("n", &list.len().to_string())])
             };
-            let mut c = column![
-                label(title, 17.0, p.text).font(BOLD),
-                label(
-                    s.tr(if LINUX {
-                        "modal.installText"
-                    } else {
-                        "modal.installWin"
-                    }),
-                    13.5,
-                    p.mute
-                )
-            ]
-            .spacing(12);
-            for a in list.iter().take(LIMIT) {
+            let mut c = column![label(title, 17.0, p.text).font(BOLD)].spacing(12);
+            // One line per backend that will run, so every scope is visible.
+            let has = |src: Source| list.iter().any(|a| a.source == src);
+            for (src, key) in [
+                (Source::Flathub, "modal.installText"),
+                (Source::Winget, "modal.installWin"),
+                (Source::Scoop, "modal.installScoop"),
+            ] {
+                if has(src) {
+                    c = c.push(label(s.tr(key), 13.5, p.mute));
+                }
+            }
+            if has(Source::Choco) {
+                c = c.push(note(p, "warn", s.tr("modal.installChoco")));
+            }
+            let shown = if update { 12 } else { LIMIT };
+            for a in list.iter().take(shown) {
+                let right = if a.available.is_empty() {
+                    a.id.clone()
+                } else {
+                    format!("{} → {}", a.version, a.available)
+                };
                 c = c.push(
                     row![
                         app_icon(s, p, a, 32.0),
                         label(a.title.clone(), 14.0, p.text),
                         space::horizontal(),
-                        label(a.id.clone(), 12.0, p.mute)
+                        label(right, 12.0, p.mute)
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center),
@@ -1622,7 +1701,11 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                 row![
                     space::horizontal(),
                     secondary(p, s.tr("act.cancel"), Some(close)),
-                    primary(p, s.tr("act.install"), Some(Message::Confirm))
+                    primary(
+                        p,
+                        s.tr(if update { "act.update" } else { "act.install" }),
+                        Some(Message::Confirm)
+                    )
                 ]
                 .spacing(10),
             )
@@ -1634,7 +1717,11 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                 p.text
             )
             .font(BOLD),
-            label(s.tr("modal.removeText"), 13.5, p.mute),
+            if a.source == Source::Choco {
+                note(p, "warn", s.tr("modal.removeChoco"))
+            } else {
+                label(s.tr("modal.removeText"), 13.5, p.mute).into()
+            },
             row![
                 space::horizontal(),
                 secondary(p, s.tr("act.cancel"), Some(close)),
