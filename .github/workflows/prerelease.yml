@@ -33,21 +33,21 @@ jobs:
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           TAG="v${VERSION}-pre.${RUN_NUMBER}"
           BODY=$(cat <<EOF
-          **WARNING: Automated pre-release build, UNTESTED.**
+          **ACHTUNG: Automatischer Prerelease-Build, UNGETESTET.**
 
-          This build was created automatically after a merge to main. It has not been tested manually and is not intended for production use. Use at your own risk.
+          Dieser Build entstand automatisch nach einem Merge auf main. Er wurde nicht von Hand getestet und ist nicht fuer den produktiven Einsatz gedacht. Nutzung auf eigene Gefahr.
 
           - Version: ${TAG}
           - Commit: ${SHA}
-          - Build run: ${RUN_URL}
-          - Checksums: SHA256SUMS.txt
+          - Build-Lauf: ${RUN_URL}
+          - Pruefsummen: SHA256SUMS.txt
 
-          Linux: Make the AppImage executable before starting it. The install features (winget) are not yet implemented on Linux.
+          Linux: Das AppImage vor dem Start ausfuehrbar machen. Die Installationsfunktionen (winget) sind unter Linux noch nicht umgesetzt.
           EOF
           )
           ID=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
             -f tag_name="$TAG" -f target_commitish="$SHA" \
-            -f name="Appmenu ${TAG} (untested)" -f body="$BODY" \
+            -f name="Appmenu ${TAG} (ungetestet)" -f body="$BODY" \
             -F draft=true -F prerelease=true --jq .id)
           echo "release_id=$ID" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
