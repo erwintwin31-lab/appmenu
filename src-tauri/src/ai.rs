@@ -170,6 +170,271 @@ pub fn validate_quotes(raw: &str, sources: &[TrustedSource]) -> Result<Value, St
     }))
 }
 
+// ------------------------------------------------------------ memory
+
+/// Free memory in MiB, so the recommendation works without asking the user.
+pub fn available_ram_mb() -> Option<u64> {
+    os_available_ram_mb()
+}
+
+/// `MemAvailable` from /proc/meminfo, in MiB.
+pub fn parse_meminfo(text: &str) -> Option<u64> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("MemAvailable:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map(|kb| kb / 1024)
+}
+
+#[cfg(target_os = "linux")]
+fn os_available_ram_mb() -> Option<u64> {
+    parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+#[cfg(windows)]
+fn os_available_ram_mb() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        memory_load: 0,
+        total_phys: 0,
+        avail_phys: 0,
+        total_page_file: 0,
+        avail_page_file: 0,
+        total_virtual: 0,
+        avail_virtual: 0,
+        avail_extended_virtual: 0,
+    };
+    // SAFETY: `status` is a fully initialised MEMORYSTATUSEX whose `length`
+    // field holds its size, as the API requires; the pointer is valid for
+    // the duration of the call.
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+    (ok != 0).then_some(status.avail_phys / 1_048_576)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn os_available_ram_mb() -> Option<u64> {
+    None
+}
+
+// ------------------------------------------------------------ overview
+
+/// Local Ollama only; nothing leaves the computer.
+pub const OLLAMA: &str = "http://127.0.0.1:11434";
+const SOURCE_CHARS: usize = 1500;
+
+/// Builds the text of one trusted source from store data Appmenu fetched
+/// itself (name, summary, description), cut at a character boundary.
+pub fn source_text(name: &str, summary: &str, description: &str) -> String {
+    let mut text = name.trim().to_string();
+    if !summary.trim().is_empty() {
+        text.push_str(". ");
+        text.push_str(summary.trim());
+    }
+    if !description.trim().is_empty() {
+        text.push('\n');
+        text.push_str(description.trim());
+    }
+    match text.char_indices().nth(SOURCE_CHARS) {
+        Some((cut, _)) => text[..cut].to_string(),
+        None => text,
+    }
+}
+
+/// The model to use: the one asked for (must be installed), else the
+/// recommended one if installed, else the smallest installed Qwen3, else the
+/// first installed model.
+pub fn choose_model(
+    wanted: Option<&str>,
+    installed: &[String],
+    ram_mb: Option<u64>,
+) -> Result<String, String> {
+    if installed.is_empty() {
+        return Err("no_model".into());
+    }
+    if let Some(w) = wanted.filter(|w| !w.trim().is_empty()) {
+        return installed
+            .iter()
+            .find(|m| *m == w || m.strip_suffix(":latest") == Some(w))
+            .cloned()
+            .ok_or_else(|| "model_missing".to_string());
+    }
+    let rec = recommend_model(ram_mb, installed);
+    if let Some(m) = rec["model"]
+        .as_str()
+        .filter(|m| installed.iter().any(|i| i == m))
+    {
+        return Ok(m.to_string());
+    }
+    for small in ["qwen3:0.6b", "qwen3:1.7b", "qwen3:4b"] {
+        if installed.iter().any(|i| i == small) {
+            return Ok(small.to_string());
+        }
+    }
+    Ok(installed[0].clone())
+}
+
+const SYSTEM: &str = "You help people choose apps. You may ONLY copy text word for word from the numbered sources. Pick one to four short passages that best answer the question, the most relevant first. Never add, change, translate or summarise words. Reply only with JSON: {\"quotes\":[{\"source_id\":<number>,\"quote\":\"<exact text from that source>\"}]}";
+
+/// Request body for Ollama's /api/chat: deterministic, JSON-only, no thinking.
+pub fn overview_request(model: &str, question: &str, sources: &[TrustedSource]) -> Value {
+    let mut user = format!("Question: {}\n\nSources:\n", question.trim());
+    for s in sources {
+        user.push_str(&format!("\n[{}] {}\n{}\n", s.id, s.title, s.text));
+    }
+    json!({
+        "model": model,
+        "stream": false,
+        "think": false,
+        "format": {
+            "type": "object",
+            "properties": {"quotes": {"type": "array", "maxItems": 4, "items": {
+                "type": "object",
+                "properties": {"source_id": {"type": "integer"}, "quote": {"type": "string"}},
+                "required": ["source_id", "quote"]
+            }}},
+            "required": ["quotes"]
+        },
+        "options": {"temperature": 0, "num_ctx": 4096},
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": user}
+        ]
+    })
+}
+
+/// Checks every quotation of a model reply on its own: verified ones are
+/// kept, anything not found literally in its source is dropped and counted.
+pub fn verify_reply(reply: &str, sources: &[TrustedSource]) -> (Vec<Value>, usize) {
+    let Ok(v) = serde_json::from_str::<Value>(reply) else {
+        return (vec![], 1);
+    };
+    let Some(items) = v.get("quotes").and_then(Value::as_array) else {
+        return (vec![], 1);
+    };
+    let mut kept: Vec<Value> = Vec::new();
+    let mut rejected = 0;
+    for item in items.iter().take(10) {
+        let one = json!({"quotes": [item]}).to_string();
+        match validate_quotes(&one, sources) {
+            Ok(ok) => {
+                let q = ok["quotes"][0].clone();
+                if !kept.iter().any(|k| k["quote"] == q["quote"]) {
+                    kept.push(q);
+                }
+            }
+            Err(_) => rejected += 1,
+        }
+    }
+    (kept, rejected)
+}
+
+/// Asks the local model and returns the message text of its reply.
+pub fn ask_ollama(body: &Value) -> Result<String, String> {
+    use std::io::Read;
+    let response = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .map_err(|e| e.to_string())?
+        .post(format!("{OLLAMA}/api/chat"))
+        .json(body)
+        .send()
+        .map_err(|_| "offline".to_string())?;
+    let status = response.status();
+    let mut text = String::new();
+    response
+        .take(1_048_577)
+        .read_to_string(&mut text)
+        .map_err(|e| e.to_string())?;
+    if text.len() > 1_048_576 {
+        return Err("Ollama response is too large.".into());
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|_| "Invalid Ollama JSON.".to_string())?;
+    if !status.is_success() {
+        return Err(v["error"]
+            .as_str()
+            .unwrap_or("Ollama reported an error.")
+            .to_string());
+    }
+    v["message"]["content"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "Ollama reply without text.".into())
+}
+
+/// The AI Overview: verified quotations from the given store sources.
+/// `ai` tells the interface what happened: `ok`, `offline` (no local
+/// Ollama), `no_model`, `model_missing`, `no_sources` or `failed`. The
+/// sources themselves are always useful, even without a model.
+pub fn overview(
+    question: &str,
+    sources: &[TrustedSource],
+    wanted: Option<&str>,
+    installed: Result<Vec<String>, String>,
+) -> Value {
+    let base = |ai: &str, model: Option<&str>, message: Option<String>| {
+        json!({
+            "ai": ai,
+            "model": model,
+            "message": message,
+            "quotes": [],
+            "rejected": 0,
+            "experimental": true,
+            "claims_verified": false
+        })
+    };
+    if sources.is_empty() {
+        return base("no_sources", None, None);
+    }
+    let installed = match installed {
+        Ok(list) => list,
+        Err(e) => return base("offline", None, Some(e)),
+    };
+    let model = match choose_model(wanted, &installed, available_ram_mb()) {
+        Ok(m) => m,
+        Err(code) => {
+            let rec = recommend_model(available_ram_mb(), &installed);
+            let mut v = base(&code, None, None);
+            v["recommended"] = rec["model"].clone();
+            return v;
+        }
+    };
+    match ask_ollama(&overview_request(&model, question, sources)) {
+        Ok(reply) => {
+            let (quotes, rejected) = verify_reply(&reply, sources);
+            let mut v = base(
+                if quotes.is_empty() { "failed" } else { "ok" },
+                Some(&model),
+                quotes
+                    .is_empty()
+                    .then(|| "The model did not quote the sources literally.".to_string()),
+            );
+            v["quotes"] = json!(quotes);
+            v["rejected"] = json!(rejected);
+            v
+        }
+        Err(e) if e == "offline" => base("offline", Some(&model), None),
+        Err(e) => base("failed", Some(&model), Some(e)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +536,88 @@ mod tests {
         })
         .to_string();
         assert!(validate_quotes(&raw, &sources).is_err());
+    }
+    #[test]
+    fn reads_available_memory_from_meminfo() {
+        let text = "MemTotal:       32000000 kB\nMemFree:  1000 kB\nMemAvailable:   16384000 kB\n";
+        assert_eq!(parse_meminfo(text), Some(16000));
+        assert_eq!(parse_meminfo("MemTotal: 1 kB"), None);
+    }
+
+    #[test]
+    fn chooses_an_installed_model() {
+        let installed = vec!["llama3.2:3b".to_string(), "qwen3:1.7b".to_string()];
+        assert_eq!(
+            choose_model(None, &installed, Some(8000)).unwrap(),
+            "qwen3:1.7b"
+        );
+        assert_eq!(
+            choose_model(None, &installed, Some(64000)).unwrap(),
+            "qwen3:1.7b"
+        );
+        assert_eq!(
+            choose_model(Some("llama3.2:3b"), &installed, None).unwrap(),
+            "llama3.2:3b"
+        );
+        assert_eq!(
+            choose_model(Some("mistral"), &installed, None).unwrap_err(),
+            "model_missing"
+        );
+        assert_eq!(choose_model(None, &[], None).unwrap_err(), "no_model");
+        let only = vec!["phi4:latest".to_string()];
+        assert_eq!(
+            choose_model(Some("phi4"), &only, None).unwrap(),
+            "phi4:latest"
+        );
+    }
+
+    #[test]
+    fn keeps_only_literal_quotes_of_a_reply() {
+        let sources = [TrustedSource {
+            id: 1,
+            title: "GIMP".into(),
+            url: "https://flathub.org/apps/org.gimp.GIMP".into(),
+            text: source_text(
+                "GIMP",
+                "High-end image creation and manipulation",
+                "It can be used as a paint program, an expert quality photo retouching program.",
+            ),
+        }];
+        let reply = r#"{"quotes":[
+            {"source_id":1,"quote":"an expert quality photo retouching program"},
+            {"source_id":1,"quote":"GIMP is the best editor in the world"},
+            {"source_id":2,"quote":"High-end image creation and manipulation"},
+            {"source_id":1,"quote":"an expert quality photo retouching program"}
+        ]}"#;
+        let (kept, rejected) = verify_reply(reply, &sources);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(rejected, 2);
+        assert_eq!(kept[0]["quotation_verified"], true);
+        assert_eq!(kept[0]["claim_verified"], false);
+        assert_eq!(verify_reply("not json", &sources), (vec![], 1));
+    }
+
+    #[test]
+    fn overview_without_model_still_answers_with_a_status() {
+        let sources = [source()];
+        let v = overview("x", &sources, None, Err("offline".into()));
+        assert_eq!(v["ai"], "offline");
+        let v = overview("x", &sources, None, Ok(vec![]));
+        assert_eq!(v["ai"], "no_model");
+        assert_eq!(overview("x", &[], None, Ok(vec![]))["ai"], "no_sources");
+    }
+
+    #[test]
+    fn request_is_local_deterministic_json() {
+        let body = overview_request("qwen3:1.7b", "image editor", &[source()]);
+        assert_eq!(body["stream"], false);
+        assert_eq!(body["options"]["temperature"], 0);
+        assert!(body["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("[1]"));
+        assert!(OLLAMA.starts_with("http://127.0.0.1:"));
+        let long = source_text("A", "", &"x".repeat(5000));
+        assert_eq!(long.chars().count(), 1500);
     }
 }

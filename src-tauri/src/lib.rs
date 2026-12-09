@@ -17,6 +17,8 @@ mod packages;
 mod pacman;
 mod safety;
 mod terminal;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+mod win_store;
 
 use ai::{parse_ollama_tags, recommend_model, validate_quotes, TrustedSource};
 use packages::{
@@ -176,12 +178,33 @@ async fn search(q: String, state: State<'_, AppState>) -> Result<Value, String> 
     {
         return Err("Ungültige Suche.".into());
     }
-    let result = tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || winget_search(&q))
+        .await
+        .map_err(|e| e.to_string())??;
+    let found: Vec<String> = result["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["id"].as_str().map(str::to_string))
+        .collect();
+    let mut known = state
+        .known_packages
+        .lock()
+        .map_err(|_| "Interner Fehler.".to_string())?;
+    if known.len() + found.iter().filter(|id| !known.contains(*id)).count() > 512 {
+        return Err("Zu viele Pakete in dieser Sitzung. Bitte Appmenu neu starten.".into());
+    }
+    known.extend(found);
+    Ok(result)
+}
+
+fn winget_search(q: &str) -> Result<Value, String> {
+    {
         let out = winget_command()?
             .args([
                 "search",
                 "--query",
-                q.as_str(),
+                q,
                 "--source",
                 "winget",
                 "--accept-source-agreements",
@@ -201,24 +224,7 @@ async fn search(q: String, state: State<'_, AppState>) -> Result<Value, String> 
             return Err("Die winget-Ausgabe konnte nicht zuverlässig gelesen werden.".into());
         }
         Ok(json!({ "items": items }))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    let found: Vec<String> = result["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|item| item["id"].as_str().map(str::to_string))
-        .collect();
-    let mut known = state
-        .known_packages
-        .lock()
-        .map_err(|_| "Interner Fehler.".to_string())?;
-    if known.len() + found.iter().filter(|id| !known.contains(*id)).count() > 512 {
-        return Err("Zu viele Pakete in dieser Sitzung. Bitte Appmenu neu starten.".into());
     }
-    known.extend(found);
-    Ok(result)
 }
 
 #[tauri::command]
@@ -609,22 +615,124 @@ async fn ai_models() -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Works without Ollama too: the recommendation then says a download is needed.
 #[tauri::command]
 async fn ai_recommend(available_ram_mb: Option<u64>) -> Result<Value, String> {
-    let models = ai_models().await?;
-    let installed = models
-        .get("models")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let (installed, warning) = match ai_models().await {
+        Ok(models) => (
+            models
+                .get("models")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+            None,
+        ),
+        Err(e) => (Vec::new(), Some(e)),
+    };
+    let ram = available_ram_mb.or_else(ai::available_ram_mb);
+    let mut v = recommend_model(ram, &installed);
+    v["available_ram_mb"] = json!(ram);
+    v["warning"] = json!(warning);
+    Ok(v)
+}
 
-    Ok(recommend_model(available_ram_mb, &installed))
+/// AI Overview: store hits as trusted sources, the local model may only
+/// quote them; every quotation is checked literally before it is shown.
+#[tauri::command]
+async fn ai_overview(question: String, model: Option<String>) -> Result<Value, String> {
+    let q = question.trim().to_string();
+    if q.chars().count() < 2
+        || q.chars().count() > 200
+        || q.chars().any(char::is_control)
+        || q.starts_with('-')
+    {
+        return Err("Ungültige Frage.".into());
+    }
+    let installed = ai_models().await.map(|v| {
+        v["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        let (trusted, apps) = overview_sources(&q)?;
+        let mut v = ai::overview(&q, &trusted, model.as_deref(), installed);
+        v["query"] = json!(q);
+        v["sources"] = json!(trusted
+            .iter()
+            .zip(&apps)
+            .map(|(t, a)| {
+                let mut a = a.clone();
+                a["source_id"] = json!(t.id);
+                a["title"] = json!(t.title);
+                a["url"] = json!(t.url);
+                a
+            })
+            .collect::<Vec<_>>());
+        Ok(v)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(target_os = "linux")]
+fn overview_sources(q: &str) -> Result<(Vec<TrustedSource>, Vec<Value>), String> {
+    use flatpak::catalog;
+    let hits: Vec<_> = catalog::search_flathub(q)?.into_iter().take(5).collect();
+    let details: Vec<Option<catalog::AppInfo>> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = hits
+            .iter()
+            .map(|h| scope.spawn(move || catalog::fetch_appstream(&h.id).ok()))
+            .collect();
+        jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+    });
+    let mut trusted = Vec::new();
+    let mut apps = Vec::new();
+    for (i, (h, d)) in hits.iter().zip(details).enumerate() {
+        let description = d.map(|d| d.description).unwrap_or_default();
+        trusted.push(TrustedSource {
+            id: i as u32 + 1,
+            title: h.name.clone(),
+            url: format!("https://flathub.org/apps/{}", h.id),
+            text: ai::source_text(&h.name, &h.summary, &description),
+        });
+        apps.push(h.to_json());
+    }
+    Ok((trusted, apps))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn overview_sources(q: &str) -> Result<(Vec<TrustedSource>, Vec<Value>), String> {
+    let found = winget_search(q)?;
+    let mut trusted = Vec::new();
+    let mut apps = Vec::new();
+    for item in found["items"].as_array().into_iter().flatten().take(3) {
+        let (Some(id), Some(name)) = (item["id"].as_str(), item["nm"].as_str()) else {
+            continue;
+        };
+        let text = preflight_user_installer(id).unwrap_or_default();
+        trusted.push(TrustedSource {
+            id: trusted.len() as u32 + 1,
+            title: name.to_string(),
+            url: format!(
+                "https://github.com/microsoft/winget-pkgs/tree/master/manifests/{}/{}",
+                id.chars().next().unwrap_or('_').to_ascii_lowercase(),
+                id.replace('.', "/")
+            ),
+            text: ai::source_text(name, "", &text),
+        });
+        apps.push(item.clone());
+    }
+    Ok((trusted, apps))
 }
 
 #[tauri::command]
@@ -699,6 +807,7 @@ pub fn run() {
                 open,
                 ai_models,
                 ai_recommend,
+                ai_overview,
                 ai_validate,
                 cli_terminal_status,
                 open_cli_terminal,
@@ -742,6 +851,8 @@ pub fn run() {
         open,
         ai_models,
         ai_recommend,
+        ai_overview,
+        win_store::win_store,
         ai_validate,
         cli_terminal_status,
         open_cli_terminal

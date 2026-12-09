@@ -352,7 +352,7 @@
     const head = L.results ? t('results', {q: esc(L.q)}) : t(L.section);
     let h = `<div class="ls-hero"><div class="eye" style="margin:0">${t(hasPacman() ? 'eyebrowPkg' : 'eyebrow')}</div><h1>${t('title')}</h1><div class="mute">${t(hasPacman() ? 'mutePkg' : 'mute')}</div></div>
       <div class="ls-search" style="margin-top:16px">${ic('search', 22)}<input id="ls-q" value="${esc(L.q)}" placeholder="${esc(t(hasPacman() ? 'searchAll' : 'search'))}" aria-label="${esc(t(hasPacman() ? 'searchAll' : 'search'))}" onkeydown="lsKey(event)" oninput="window.AppmenuLinuxStore.q=this.value">${L.results ? `<button class="ib" title="${esc(t('clear'))}" aria-label="${esc(t('clear'))}" onclick="lsClear()">${ic('plus', 16).replace('<svg', '<svg style="transform:rotate(45deg);width:16px;height:16px"')}</button>` : ''}<kbd>Enter</kbd></div>
-      <div class="ls-hint" style="margin-top:8px"><span><kbd>Enter</kbd> ${t('hintEnter')}</span><span><kbd>Tab</kbd> ${t('hintTab')}</span><span><kbd>Strg K</kbd></span></div>
+      <div class="ls-hint" style="margin-top:8px"><span><kbd>Enter</kbd> ${t('hintEnter')}</span><span><kbd>Tab</kbd> ${t('hintTab')}</span><span><kbd>${tr('kbd.ctrlK')}</kbd></span></div>
       ${banner()}
       <div class="ls-chips" role="tablist">${SECTIONS.concat(CATEGORIES).map(s => `<button class="ls-chip ${!L.results && L.section === s ? 'on' : ''}" role="tab" aria-selected="${!L.results && L.section === s}" onclick="lsSection('${s}')">${t(s)}</button>`).join('')}</div>
       <div class="ls-section"><h2>${head}</h2>${L.source === 'flatpak-local' && L.results ? `<span class="ls-tag">${t('viaLocal')}</span>` : ''}${!L.results && CATEGORIES.includes(L.section) ? `<button class="ls-tagbtn" onclick="lsTag('flathub','${L.section}')">${ic('tag', 11)} ${t('tagAllCat')}</button>` : ''}<span class="ls-count">${L.loading ? '' : (list.length === 1 ? t('app1') : t('apps', {n: list.length}))}</span></div>${srcFilter()}`;
@@ -491,8 +491,8 @@
     if (e.key === 'Enter') { e.preventDefault(); search(value); }
     else if (e.key === 'Tab' && !e.shiftKey && value.trim()) {
       // Tab hands the text to the AI Overview; the store search itself never runs the AI.
-      e.preventDefault(); S.q = value.trim(); go('search');
-      setTimeout(() => { const el = document.getElementById('qi'); if (el) { el.focus(); el.setSelectionRange?.(el.value.length, el.value.length); } }, 0);
+      e.preventDefault();
+      if (typeof window.aiAsk === 'function') window.aiAsk(value.trim());
     }
   };
   window.lsToggle = function (id) {
@@ -817,7 +817,7 @@
   /* ---------- integration with the shared shell ---------- */
   const navButton = (v, icon, label, count) => `<button class="nv ${S.v === v || (v === 'store' && (S.v === 'storeApp' || S.v === 'storeTag')) ? 'on' : ''}" onclick="lsGo('${v}')">${ic(icon)}<span>${esc(label)}</span>${count ? `<span class="n">${count}</span>` : ''}</button>`;
   window.lsGo = function (v) {
-    if (v === 'search') { go('search'); return; }
+    if (v === 'search' || v === 'ai') { go('ai'); return; }
     S.v = v; draw();
     if (v === 'storeInstalled') lsLoadInstalled(true);
     if (v === 'storeUpdates') lsLoadUpdates();
@@ -831,16 +831,16 @@
     const dock = el.querySelector('.fd-dock');
     if (dock) {
       const item = (v, icon, label) => `<button class="fd-item ${S.v === v || (v === 'store' && (S.v === 'storeApp' || S.v === 'storeTag')) ? 'on' : ''}" onclick="lsGo('${v}')" aria-label="${esc(label)}" title="${esc(label)}">${ic(icon)}<span>${esc(label)}</span></button>`;
-      dock.insertAdjacentHTML('afterbegin', item('store', 'store', t('nav')) + item('storeInstalled', 'box', t('navInstalled')) + item('search', 'spark', t('navAi')));
+      dock.insertAdjacentHTML('afterbegin', item('store', 'store', t('nav')) + item('storeInstalled', 'box', t('navInstalled')) + item('ai', 'spark', t('navAi')));
       return;
     }
     const n = Object.keys(L.installed).length, u = (L.updates ? L.updates.length : 0) + (L.pkgUpd ? L.pkgUpd.items.length : 0);
-    el.insertAdjacentHTML('afterbegin', navButton('store', 'store', t('nav')) + navButton('storeInstalled', 'box', t('navInstalled'), n || '') + navButton('storeUpdates', 'up', t('navUpdates'), u || '') + navButton('search', 'spark', t('navAi')) + `<div class="lab">${esc(tr('nav.home'))}</div>`);
+    el.insertAdjacentHTML('afterbegin', navButton('store', 'store', t('nav')) + navButton('storeInstalled', 'box', t('navInstalled'), n || '') + navButton('storeUpdates', 'up', t('navUpdates'), u || '') + navButton('ai', 'spark', t('navAi')) + `<div class="lab">${esc(tr('nav.home'))}</div>`);
   };
   const baseBack = back;
   back = function () {
     if (!L.on) return baseBack();
-    if (S.v === 'storeApp') { S.v = ['storeTag', 'storeInstalled', 'storeUpdates'].includes(L.appFrom) ? L.appFrom : 'store'; draw(); return; }
+    if (S.v === 'storeApp') { S.v = ['storeTag', 'storeInstalled', 'storeUpdates', 'ai'].includes(L.appFrom) ? L.appFrom : 'store'; draw(); return; }
     if (S.v === 'storeTag') { S.v = L.tagFrom === 'storeApp' && L.app ? 'storeApp' : 'store'; draw(); return; }
     if (S.v === 'storeJob') { if (L.jobData && L.jobData.done) lsAfterJob(); return; }
     if (S.v === 'storeInstalled' || S.v === 'storeUpdates') { S.v = 'store'; draw(); return; }
