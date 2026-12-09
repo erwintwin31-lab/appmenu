@@ -178,6 +178,7 @@ pub fn available_ram_mb() -> Option<u64> {
 }
 
 /// `MemAvailable` from /proc/meminfo, in MiB.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn parse_meminfo(text: &str) -> Option<u64> {
     text.lines()
         .find_map(|l| l.strip_prefix("MemAvailable:"))
