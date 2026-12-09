@@ -80,6 +80,16 @@ npm run dev
 
 Use `npm run build` to package the app. Existing GitHub Actions workflows also handle builds and generated assets; native packaging still needs to be tested on each target platform.
 
+### Native beta (pure Rust, no WebView)
+
+`native/` contains an early beta that rebuilds the Appmenu design 1:1 in Rust with [iced](https://iced.rs): the same themes (Glass, Black, Midnight, Frosted Blue, light/dark, accent colours), the Store as the start page, the AI Overview tab and animated page and navigation transitions. It talks to the same backend as the CLI, so the Linux store uses real Flathub, pacman and optional AUR data.
+
+```sh
+cargo run --release --manifest-path native/Cargo.toml
+```
+
+The beta is untested on real hardware and stores its settings separately from the web version. CI builds it for Linux and Windows (`Native beta` workflow artifacts).
+
 ## Recent updates
 
 Added automatically after each pull request is merged into `main`.

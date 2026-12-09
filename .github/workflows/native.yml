@@ -1,0 +1,38 @@
+name: Native beta
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
+      - run: cargo fmt --manifest-path native/Cargo.toml -- --check
+      - run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: cargo build --locked --release --manifest-path native/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appmenu-native-beta-${{ runner.os }}
+          path: |
+            native/target/release/appmenu-native
+            native/target/release/appmenu-native.exe
+          if-no-files-found: error
