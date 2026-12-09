@@ -2,12 +2,13 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const MODEL = 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC';
+  const M = window.AppmenuLocalAiModels;
   let worker = null, used = 0, busy = false, ready = false, ended = false, timer = null;
-  let history = [], activeAnswer = null;
+  let history = [], activeAnswer = null, modelLabel = '';
   const status = text => { $('status').textContent = text; };
   function controls() {
-    $('start').disabled = !$('agree').checked || !!worker || ended;
+    $('start').disabled = !M || !$('agree').checked || !!worker || ended;
+    $('model').disabled = !M || !!worker || ended;
     $('question').disabled = !ready || busy || ended;
     $('send').disabled = !ready || busy || ended || used >= 5;
     $('stop').disabled = !worker;
@@ -27,10 +28,26 @@
     const p = document.createElement('p');
     p.textContent = role + ': ' + text; $('log').appendChild(p); return p;
   }
+  function showModelNote() { $('modelnote').textContent = M ? M.describe($('model').value) : 'Model list unavailable.'; }
+  if (M) {
+    for (const m of M.MODELS) {
+      const option = document.createElement('option');
+      option.value = m.id; option.textContent = m.label + ' (' + m.size + ')';
+      $('model').appendChild(option);
+    }
+    $('model').value = M.DEFAULT_ID;
+    $('model').addEventListener('change', showModelNote);
+  } else {
+    status('Model list could not be loaded. Reload the page.');
+  }
+  showModelNote();
   $('agree').addEventListener('change', controls);
   $('start').addEventListener('click', async () => {
-    if (!$('agree').checked || worker || ended) return;
-    $('start').disabled = true; status('Checking WebGPU support…');
+    if (!M || !$('agree').checked || worker || ended) return;
+    const modelId = $('model').value;
+    if (!M.isAllowed(modelId)) { stop('Unsupported model selection. Reload to try again.'); return; }
+    modelLabel = M.get(modelId).label;
+    $('start').disabled = true; $('model').disabled = true; status('Checking WebGPU support…');
     busy = true;
     try {
       if (!window.isSecureContext || !navigator.gpu) throw new Error('WebGPU is unavailable. Use a compatible browser over HTTPS.');
@@ -38,7 +55,7 @@
       if (ended) return;
       if (!adapter || !adapter.features.has('shader-f16')) throw new Error('This model requires a WebGPU adapter with shader-f16 support.');
       worker = new Worker(new URL('local-ai-worker.js', document.currentScript?.src || new URL('demo/local-ai.js', document.baseURI)), {type:'module'});
-      controls(); status('Downloading and compiling model. First use may take several minutes…');
+      controls(); status('Downloading and compiling ' + modelLabel + '. First use may take several minutes…');
       deadline(600000, 'Loading timed out. Worker stopped. Reload to try again.');
       const current = worker;
       current.onerror = event => { event.preventDefault(); if (worker === current) stop('AI worker failed. No cloud fallback was used. Reload to retry.'); };
@@ -47,7 +64,7 @@
         if (data.type === 'progress') status(String(data.text));
         if (data.type === 'ready') {
           clearTimeout(timer); ready = true; busy = false;
-          status('Local AI ready. No live web access.'); controls();
+          status('Local AI ready (' + modelLabel + '). No live web access.'); controls();
           deadline(180000, 'Idle timeout. AI worker stopped; cached model files may remain.');
         }
         if (data.type === 'token' && activeAnswer) activeAnswer.textContent += String(data.text);
@@ -57,11 +74,11 @@
           if (activeAnswer) activeAnswer.textContent = 'AI: ' + (data.text || '(No answer generated.)');
           activeAnswer = null; busy = false;
           if (used >= 5) stop('Five-question limit reached. AI worker stopped; downloaded files may remain cached.');
-          else { status('Answer generated locally. It may be inaccurate.'); controls(); deadline(180000, 'Idle timeout. AI worker stopped; cached model files may remain.'); }
+          else { status('Answer generated locally by ' + modelLabel + '. It may be inaccurate.'); controls(); deadline(180000, 'Idle timeout. AI worker stopped; cached model files may remain.'); }
         }
         if (data.type === 'error') stop('Local AI failed: ' + String(data.message).slice(0,500) + ' No cloud fallback was used.');
       };
-      current.postMessage({type:'load',model:MODEL});
+      current.postMessage({type:'load',model:modelId});
     } catch (error) { stop(String(error.message || error) + ' Reload to retry.'); }
   });
   $('form').addEventListener('submit', event => {
