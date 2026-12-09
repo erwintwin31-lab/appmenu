@@ -25,3 +25,30 @@ jobs:
       - run: cargo build --locked --manifest-path cli/Cargo.toml
       - run: cargo test --locked --manifest-path cli/Cargo.toml
       - run: cargo clippy --locked --manifest-path cli/Cargo.toml --all-targets -- -D warnings
+      - name: Windows store smoke test (read-only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-RestMethod https://get.scoop.sh -OutFile install-scoop.ps1
+          .\install-scoop.ps1 -RunAsAdmin
+          $cli = Resolve-Path cli/target/debug/appmenu-cli.exe
+          function J([string[]]$a) {
+            $out = & $cli --json @a | Out-String
+            Write-Host "== appmenu-cli $a`n$out"
+            if ($LASTEXITCODE -ne 0) { throw "appmenu-cli $a failed ($LASTEXITCODE)" }
+            $out | ConvertFrom-Json
+          }
+          if (-not (J @('scoop', 'status')).installed) { throw 'scoop status' }
+          if ((J @('scoop', 'search', '7zip')).items.Count -lt 1) { throw 'scoop search' }
+          if ((J @('scoop', 'detail', 'main/7zip')).downloadHosts.Count -lt 1) { throw 'scoop detail' }
+          J @('scoop', 'list') | Out-Null
+          J @('scoop', 'updates') | Out-Null
+          if ((J @('choco', 'search', 'vlc')).items.Count -lt 1) { throw 'choco search' }
+          if (-not (J @('choco', 'detail', 'vlc')).version) { throw 'choco detail' }
+          J @('choco', 'list') | Out-Null
+          J @('info') | Out-Null
+          # WinGet is not guaranteed on hosted runners; report, do not fail.
+          foreach ($a in @(@('search', 'firefox'), @('browse', 'browser'), @('detail', 'Mozilla.Firefox'), @('list'), @('updates'))) {
+            try { J $a | Out-Null } catch { Write-Host "::warning::WinGet: $_" }
+          }

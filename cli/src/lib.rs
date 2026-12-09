@@ -2,7 +2,7 @@
 #[path = "../../src-tauri/src/ai.rs"]
 mod ai;
 #[path = "../../src-tauri/src/packages.rs"]
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[allow(dead_code)] // Shared with the GUI; the CLI uses its own WinGet table reader.
 mod packages;
 #[path = "../../src-tauri/src/safety.rs"]
 mod safety;
@@ -20,6 +20,9 @@ mod linux_store;
 mod pacman;
 #[cfg(target_os = "linux")]
 mod linux_pkg;
+/// Windows store: WinGet, Scoop and optional Chocolatey (parsers on every platform).
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+mod windows_store;
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -36,7 +39,7 @@ impl Failure {
 type Result<T> = std::result::Result<T, Failure>;
 fn io_error(e: io::Error) -> Failure { Failure::error(e.to_string()) }
 #[derive(Debug, Parser)]
-#[command(name = "appmenu-cli", version, about = "Appmenu ohne GUI: Apps suchen (Linux: Flathub, CachyOS/Arch-Repos und AUR; Windows: WinGet), Dateien prüfen und bewusst als Benutzer installieren.", after_help = "Ohne Unterbefehl: interaktives Menü (nur im Terminal). Keine Rechteerhöhung oder beliebigen Shell-Befehle. Exitcodes: 0 Erfolg, 1 Fehler/Blockierung, 2 Aufruf, 124 Zeitlimit, 130 Abbruch.")]
+#[command(name = "appmenu-cli", version, about = "Appmenu ohne GUI: Apps suchen (Linux: Flathub, CachyOS/Arch-Repos und AUR; Windows: WinGet, Scoop und optional Chocolatey), Dateien prüfen und bewusst als Benutzer installieren.", after_help = "Ohne Unterbefehl: interaktives Menü (nur im Terminal). Keine Rechteerhöhung oder beliebigen Shell-Befehle. Exitcodes: 0 Erfolg, 1 Fehler/Blockierung, 2 Aufruf, 124 Zeitlimit, 130 Abbruch.")]
 pub struct Cli {
     #[arg(long, global = true, help = "Ein JSON-Dokument auf stdout; Fortschritt und Rückfragen auf stderr")]
     pub json: bool,
@@ -56,25 +59,29 @@ pub enum Action {
     Detail { id: String },
     /// Erst Plan prüfen, dann nach Zustimmung als Benutzer installieren.
     Install(Install),
-    /// Linux: Store-Startseite oder Kategorie von Flathub (ohne Angabe: Liste der Bereiche).
+    /// Store-Startseite oder Kategorie (Linux: Flathub, Windows: WinGet; ohne Angabe: Liste der Bereiche).
     Browse { section: Option<String> },
-    /// Linux: installierte Flatpak-Apps (eigene und systemweite, nur lesend).
+    /// Installierte Apps (Linux: Flatpak, Windows: WinGet).
     #[command(alias = "installed")]
     List,
-    /// Linux: verfügbare Updates für deine Apps.
+    /// Verfügbare Updates (Linux: Flatpak, Windows: WinGet).
     Updates,
-    /// Linux: Apps aktualisieren (nur eigene Benutzerinstallation).
+    /// Apps aktualisieren (Linux: eigene Flatpak-Installation, Windows: WinGet).
     Update { ids: Vec<String>, #[arg(long, conflicts_with = "ids")] all: bool, #[arg(long)] yes: bool },
     /// Linux: installierte App starten.
     #[command(alias = "run")]
     Launch { id: String },
-    /// Linux: App aus deinem Benutzerkonto entfernen.
+    /// App entfernen (Linux: aus deinem Benutzerkonto, Windows: WinGet-Deinstallation).
     #[command(alias = "uninstall")]
     Remove { id: String, #[arg(long)] yes: bool },
-    /// Linux: alle Flathub-Apps mit einem Tag, z. B. Graphics oder Graphics/2DGraphics.
+    /// Alle Apps mit einem Tag (Linux: Flathub, z. B. Graphics/2DGraphics; Windows: WinGet-Tag, z. B. browser).
     Tag { tag: String, #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=50))] page: u32 },
     /// Linux (Arch/CachyOS): Repo-Pakete über pacman und optional das AUR.
     Pkg { #[command(subcommand)] command: PkgAction },
+    /// Windows: Scoop-Pakete, pro Benutzer und ohne Adminrechte.
+    Scoop { #[command(subcommand)] command: ScoopAction },
+    /// Windows (optional): Chocolatey; Änderungen nur über eine sichtbare UAC-Abfrage.
+    Choco { #[command(subcommand)] command: ChocoAction },
     /// Linux: Flathub für dein Benutzerkonto einrichten (flatpak remote-add --user).
     Setup { #[arg(long)] yes: bool },
     /// EXE/MSI auflisten; nicht rekursiv, nichts ausführen.
@@ -123,6 +130,52 @@ pub enum PkgAction {
     #[command(alias = "run")]
     Launch { name: String },
     /// pacman, polkit und AUR-Helfer prüfen.
+    Status,
+}
+#[derive(Debug, Subcommand)]
+pub enum ScoopAction {
+    /// In den lokalen Buckets suchen (Name und Beschreibung).
+    Search { query: String },
+    /// Manifest-Details mit Download-Hosts (name oder bucket/name).
+    #[command(alias = "show")]
+    Detail { name: String },
+    /// Für dein Konto installieren (ohne Adminrechte).
+    Install { #[arg(required = true, num_args = 1..=10)] names: Vec<String>, #[arg(long)] dry_run: bool, #[arg(long)] yes: bool },
+    /// Paket entfernen (scoop uninstall).
+    #[command(alias = "uninstall")]
+    Remove { name: String, #[arg(long)] yes: bool },
+    /// Installierte Scoop-Pakete.
+    #[command(alias = "installed")]
+    List,
+    /// Updates laut lokalen Buckets.
+    Updates,
+    /// Pakete aktualisieren.
+    Update { names: Vec<String>, #[arg(long, conflicts_with = "names")] all: bool, #[arg(long)] yes: bool },
+    /// Scoop selbst und die Buckets aktualisieren (scoop update).
+    Refresh,
+    /// Scoop-Ordner und Buckets prüfen.
+    Status,
+}
+#[derive(Debug, Subcommand)]
+pub enum ChocoAction {
+    /// Im Chocolatey-Community-Repository suchen.
+    Search { query: String },
+    /// Paketdetails (choco info).
+    #[command(alias = "show")]
+    Detail { name: String },
+    /// Systemweit installieren; Windows fragt per UAC.
+    Install { #[arg(required = true, num_args = 1..=10)] names: Vec<String>, #[arg(long)] dry_run: bool, #[arg(long)] yes: bool },
+    /// Deinstallieren (UAC).
+    #[command(alias = "uninstall")]
+    Remove { name: String, #[arg(long)] yes: bool },
+    /// Installierte Chocolatey-Pakete.
+    #[command(alias = "installed")]
+    List,
+    /// Veraltete Pakete (choco outdated).
+    Updates,
+    /// Aktualisieren (UAC); --all ohne angeheftete Pakete.
+    Update { names: Vec<String>, #[arg(long, conflicts_with = "names")] all: bool, #[arg(long)] yes: bool },
+    /// Prüfen, ob Chocolatey installiert ist.
     Status,
 }
 #[derive(Debug, Subcommand)]
@@ -190,14 +243,35 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
             PkgAction::Launch { name } => linux_pkg::launch(name, &ctx),
             PkgAction::Status => Ok(linux_pkg::status()),
         },
+        #[cfg(target_os = "linux")]
+        Action::Scoop { .. } | Action::Choco { .. } => Err(Failure::error("Scoop und Chocolatey gibt es nur unter Windows. Unter Linux: pkg für CachyOS/Arch-Repos und AUR.")),
         #[cfg(not(target_os = "linux"))]
-        Action::Search { query } => search(query, &ctx),
+        Action::Search { query } => windows_store::ops::search(query, &ctx),
         #[cfg(not(target_os = "linux"))]
-        Action::Detail { id } => detail(id, &ctx),
+        Action::Detail { id } => windows_store::ops::detail(id, &ctx),
         #[cfg(not(target_os = "linux"))]
         Action::Install(args) => install(args, &ctx),
         #[cfg(not(target_os = "linux"))]
-        Action::Browse { .. } | Action::List | Action::Updates | Action::Update { .. } | Action::Launch { .. } | Action::Remove { .. } | Action::Setup { .. } | Action::Tag { .. } | Action::Pkg { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak/pacman). Unter Windows: search, detail und install über WinGet.")),
+        Action::Browse { section } => match section { Some(s) => windows_store::ops::browse(s, &ctx), None => Ok(windows_store::ops::sections()) },
+        #[cfg(not(target_os = "linux"))]
+        Action::List => windows_store::ops::list(&ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Updates => windows_store::ops::updates(&ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Update { ids, all, yes } => {
+            if !*all && (ids.is_empty() || ids.len() > 50) { return Err(Failure::usage("1 bis 50 Paket-IDs oder --all angeben.")); }
+            windows_store::ops::update(ids, *all, *yes, &ctx)
+        }
+        #[cfg(not(target_os = "linux"))]
+        Action::Remove { id, yes } => windows_store::ops::remove(id, *yes, &ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Tag { tag, .. } => windows_store::ops::tag(tag, &ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Scoop { command } => windows_store::ops::scoop(command, &ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Choco { command } => windows_store::ops::choco(command, &ctx),
+        #[cfg(not(target_os = "linux"))]
+        Action::Launch { .. } | Action::Setup { .. } | Action::Pkg { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak/pacman). Unter Windows: WinGet (search, browse, install, list, updates, remove), scoop und choco.")),
         Action::Scan { dir, limit } => scan(dir.as_deref(), *limit),
         Action::FileInfo { path } => file_info(path),
         Action::Hash { path } => hash_file(path, &ctx),
@@ -262,6 +336,7 @@ fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captu
 fn winget(args: &[String], ctx: &Context, progress: bool) -> Result<Captured> {
     let mut cmd = packages::winget_command().map_err(Failure::error)?; cmd.args(args); run_command(&mut cmd, ctx, progress)
 }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn strings(args: &[&str]) -> Vec<String> { args.iter().map(|s| (*s).to_owned()).collect() }
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn require_success(r: Captured, action: &str) -> Result<Captured> {
@@ -272,7 +347,7 @@ fn information(ctx: &Context) -> Result<Value> {
     let version = if cfg!(windows) { winget(&strings(&["--version"]), ctx, false).ok().filter(|r| r.status.success()).map(|r| terminal_text(r.stdout.trim())) } else { None };
     ctx.check()?;
     let normal = safety::execution_allowed(safety::elevation());
-    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"wingetVersion":version,"capabilities":{"search":version.is_some(),"install_user":cfg!(windows)&&normal&&version.is_some(),"open_exe":cfg!(windows)&&normal,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Keine Rechteerhöhung oder Richtlinienumgehung.","Linux: keine Paketinstallation oder EXE-Ausführung.","Keine Sandbox oder Schadsoftwareprüfung."]}))
+    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"wingetVersion":version,"store":windows_store::ops::status(),"capabilities":{"search":version.is_some(),"browse":version.is_some(),"updates":version.is_some(),"install_user":cfg!(windows)&&normal&&version.is_some(),"open_exe":cfg!(windows)&&normal,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Keine Rechteerhöhung oder Richtlinienumgehung.","Linux: keine Paketinstallation oder EXE-Ausführung.","Keine Sandbox oder Schadsoftwareprüfung."]}))
 }
 #[cfg(target_os = "linux")]
 fn information(ctx: &Context) -> Result<Value> {
@@ -284,16 +359,6 @@ fn information(ctx: &Context) -> Result<Value> {
 fn validate_query(q: &str) -> Result<&str> {
     let q = q.trim();
     if q.is_empty() || q.chars().count() > 80 || q.starts_with('-') || q.chars().any(char::is_control) { Err(Failure::usage("Suche: 1 bis 80 Zeichen, keine Steuerzeichen, kein führendes Minus.")) } else { Ok(q) }
-}
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-fn search(query: &str, ctx: &Context) -> Result<Value> {
-    let q = validate_query(query)?;
-    let r = winget(&strings(&["search", "--query", q, "--source", "winget", "--accept-source-agreements", "--disable-interactivity"]), ctx, false)?;
-    if r.status.code().map(|c| c as u32) == Some(0x8a15_0014) { return Ok(json!({"items":[]})); }
-    let r = require_success(r, "Suche")?;
-    let items = packages::parse_table(&packages::clean_lines(&r.stdout));
-    if items.is_empty() { return Err(Failure::error("WinGet-Ausgabe nicht zuverlässig lesbar.")); }
-    Ok(json!({"items":items}))
 }
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn detail(id: &str, ctx: &Context) -> Result<Value> {
@@ -517,7 +582,8 @@ fn item_line(v: &Value) -> String {
     if v["verified"] == true { line.push_str(" [verifiziert]"); }
     if v.get("free").and_then(Value::as_bool) == Some(false) { line.push_str(" [proprietär]"); }
     match s("scope") { "user" => line.push_str(" [nur für mich]"), "system" => line.push_str(" [systemweit, nur lesend]"), _ => {} }
-    match s("source") { "aur" => line.push_str(" [AUR]"), "repo" if !s("repo").is_empty() => line.push_str(&format!(" [{}]", s("repo"))), _ => {} }
+    if !s("available").is_empty() { line.push_str(&format!(" → {}", s("available"))); }
+    match s("source") { "aur" => line.push_str(" [AUR]"), "scoop" => line.push_str(" [Scoop]"), "choco" => line.push_str(" [Chocolatey]"), "repo" if !s("repo").is_empty() => line.push_str(&format!(" [{}]", s("repo"))), _ => {} }
     if v["installed"] == true && !s("source").is_empty() && v["scope"].is_null() { line.push_str(" [installiert]"); }
     line
 }
@@ -533,11 +599,12 @@ pub fn emit(v: &Value, json_mode: bool) -> Result<()> {
     let text = if json_mode { serde_json::to_string_pretty(v).map_err(|e| Failure::error(e.to_string()))? }
     else if v.get("kind").and_then(Value::as_str) == Some("flatpak-detail") { detail_text(v) }
     else if v.get("kind").and_then(Value::as_str) == Some("pkg-detail") { pkg_detail_text(v) }
+    else if v.get("kind").and_then(Value::as_str) == Some("store-detail") { windows_store::detail_text(v) }
     else if let Some(sections) = v.get("sections").and_then(Value::as_array) {
         format!("Bereiche: {}\nBeispiel: appmenu-cli browse popular", sections.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
     }
     else if let Some(items) = v.get("items").and_then(Value::as_array) {
-        if items.is_empty() { match v.get("kind").and_then(Value::as_str) { Some("updates") => "Alles aktuell, keine Updates verfügbar.".into(), Some("installed") => "Keine Flatpak-Apps installiert.".into(), _ => "Keine Pakete gefunden.".into() } }
+        if items.is_empty() { match v.get("kind").and_then(Value::as_str) { Some("updates") => "Alles aktuell, keine Updates verfügbar.".into(), Some("installed") => "Keine Apps installiert.".into(), _ => "Keine Pakete gefunden.".into() } }
         else { items.iter().map(item_line).collect::<Vec<_>>().join("\n") }
     }
     else if let Some(message) = v.get("message").and_then(Value::as_str) { message.into() } else if let Some(text) = v.get("text").and_then(Value::as_str) { text.into() }
@@ -560,7 +627,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
         #[cfg(target_os = "linux")]
         eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n14 Repo/AUR-Pakete suchen\n15 Repo/AUR-Paket installieren\n16 System aktualisieren\n17 Apps nach Tag (Kategorie)\n0 Beenden");
         #[cfg(not(target_os = "linux"))]
-        eprintln!("\nAppmenu · CLI\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 EXE starten\n9 Lokale KI\n0 Beenden");
+        eprintln!("\nAppmenu · CLI · Windows-Store (WinGet, Scoop, Chocolatey)\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 EXE starten\n9 Lokale KI\n10 Store-Startseite\n11 Installierte Apps\n12 Updates\n13 Scoop suchen\n14 Scoop installieren\n15 Chocolatey suchen\n0 Beenden");
         let choice = match prompt("Auswahl")? { Some(s) => s, None => return Ok(()) };
         #[cfg(target_os = "linux")]
         let choice = {
@@ -620,6 +687,12 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
                 };
                 Action::Ai { command }
             }
+            "10" => Action::Browse { section: Some(prompt("Bereich (popular, browser, development, games, graphics, …), leer = popular")?.unwrap_or_else(|| "popular".into())) },
+            "11" => Action::List,
+            "12" => Action::Updates,
+            "13" => match prompt("Suchbegriff")? { Some(query) => Action::Scoop { command: ScoopAction::Search { query } }, None => continue },
+            "14" => match prompt("Scoop-Pakete (name oder bucket/name)")? { Some(s) => Action::Scoop { command: ScoopAction::Install { names: s.split_whitespace().map(str::to_owned).collect(), dry_run: false, yes: false } }, None => continue },
+            "15" => match prompt("Suchbegriff")? { Some(query) => Action::Choco { command: ChocoAction::Search { query } }, None => continue },
             _ => { eprintln!("Bitte eine angezeigte Nummer wählen."); continue; }
         };
         match execute(&Cli { json: false, timeout, command: Some(action) }, cancel.clone()).and_then(|v| emit(&v, false)) {

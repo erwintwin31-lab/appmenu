@@ -126,7 +126,9 @@ fn linux_store_rejects_bad_input_without_network() {
 
 #[cfg(not(target_os = "linux"))]
 #[test]
-fn linux_store_commands_are_refused_elsewhere() {
+fn windows_store_list_returns_json() {
     let result = cli().args(["--json", "list"]).output().unwrap();
-    assert_eq!(result.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(value.is_object());
+    assert_eq!(result.status.success(), value["ok"] != false);
 }
