@@ -64,7 +64,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Appmenu ${{ github.ref_name }}"
-          releaseBody: "Automatischer Release-Build fuer Linux (AppImage, deb) und Windows (Installer)."
+          releaseBody: "Automated release build for Linux (AppImage, deb) and Windows (installer)."
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
