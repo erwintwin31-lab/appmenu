@@ -1,4 +1,5 @@
 /* Imported only after explicit consent by the preview page. */
+const ALLOWED = ['Qwen2.5-0.5B-Instruct-q4f16_1-MLC', 'Llama-3.2-1B-Instruct-q4f16_1-MLC', 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', 'Qwen2.5-3B-Instruct-q4f16_1-MLC'];
 let engine = null, busy = false;
 const send = (type, data = {}) => self.postMessage({type, ...data});
 self.onmessage = async ({data}) => {
@@ -6,8 +7,9 @@ self.onmessage = async ({data}) => {
   busy = true;
   try {
     if (data.type === 'load' && !engine) {
+      if (typeof data.model !== 'string' || !ALLOWED.includes(data.model)) throw new Error('Unsupported model selection.');
       const {CreateMLCEngine} = await import('https://esm.run/@mlc-ai/web-llm@0.2.84');
-      engine = await CreateMLCEngine('Qwen2.5-0.5B-Instruct-q4f16_1-MLC', {
+      engine = await CreateMLCEngine(data.model, {
         initProgressCallback: report => send('progress',{text:report.text})
       }, {context_window_size:2048});
       send('ready');
