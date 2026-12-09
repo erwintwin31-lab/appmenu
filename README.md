@@ -63,7 +63,21 @@ appmenu-cli pkg updates              # checkupdates + AUR helper
 appmenu-cli pkg upgrade              # full system update (paru -Syu or sudo pacman -Syu)
 ```
 
-On Windows, `search`, `detail` and `install` use winget. Side effects always need a confirmation (`JA` in the terminal or `--yes`); the CLI never runs arbitrary shell commands. Only `pkg install/remove/upgrade` call `sudo pacman` (or the AUR helper) visibly in your terminal, so you see every prompt.
+On Windows the CLI works like a small alternative to the Microsoft Store, modelled on UniGetUI, with three sources:
+
+```sh
+appmenu-cli browse browser           # WinGet start page and categories (popular, development, games, ...)
+appmenu-cli search firefox           # official winget source
+appmenu-cli detail Mozilla.Firefox   # publisher, license, tags from the winget-pkgs manifest
+appmenu-cli install Mozilla.Firefox  # per-user installer only, after confirmation
+appmenu-cli list                     # installed WinGet apps; `updates`, `update --all`, `remove <id>`
+appmenu-cli scoop search ripgrep     # Scoop: per user, never needs admin rights
+appmenu-cli scoop install main/ripgrep
+appmenu-cli scoop updates            # also: list, remove, update --all, refresh, status
+appmenu-cli choco search vlc         # optional Chocolatey; changes only via a visible UAC prompt
+```
+
+Side effects always need a confirmation (`JA` in the terminal or `--yes`); the CLI never runs arbitrary shell commands. Only `pkg install/remove/upgrade` call `sudo pacman` (or the AUR helper) visibly in your terminal, and only Chocolatey changes ask Windows for admin rights through UAC, so you see every prompt. Appmenu itself always runs without elevation.
 
 ### Build from source
 
