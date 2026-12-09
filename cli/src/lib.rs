@@ -13,6 +13,13 @@ mod safety;
 mod flatpak;
 #[cfg(target_os = "linux")]
 mod linux_store;
+/// Same pacman/AUR core as the desktop app.
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "pacman_core.rs"]
+mod pacman;
+#[cfg(target_os = "linux")]
+mod linux_pkg;
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -29,7 +36,7 @@ impl Failure {
 type Result<T> = std::result::Result<T, Failure>;
 fn io_error(e: io::Error) -> Failure { Failure::error(e.to_string()) }
 #[derive(Debug, Parser)]
-#[command(name = "appmenu-cli", version, about = "Appmenu ohne GUI: Apps suchen (Linux: Flathub, Windows: WinGet), Dateien prüfen und bewusst als Benutzer installieren.", after_help = "Ohne Unterbefehl: interaktives Menü (nur im Terminal). Keine Rechteerhöhung oder beliebigen Shell-Befehle. Exitcodes: 0 Erfolg, 1 Fehler/Blockierung, 2 Aufruf, 124 Zeitlimit, 130 Abbruch.")]
+#[command(name = "appmenu-cli", version, about = "Appmenu ohne GUI: Apps suchen (Linux: Flathub, CachyOS/Arch-Repos und AUR; Windows: WinGet), Dateien prüfen und bewusst als Benutzer installieren.", after_help = "Ohne Unterbefehl: interaktives Menü (nur im Terminal). Keine Rechteerhöhung oder beliebigen Shell-Befehle. Exitcodes: 0 Erfolg, 1 Fehler/Blockierung, 2 Aufruf, 124 Zeitlimit, 130 Abbruch.")]
 pub struct Cli {
     #[arg(long, global = true, help = "Ein JSON-Dokument auf stdout; Fortschritt und Rückfragen auf stderr")]
     pub json: bool,
@@ -64,6 +71,10 @@ pub enum Action {
     /// Linux: App aus deinem Benutzerkonto entfernen.
     #[command(alias = "uninstall")]
     Remove { id: String, #[arg(long)] yes: bool },
+    /// Linux: alle Flathub-Apps mit einem Tag, z. B. Graphics oder Graphics/2DGraphics.
+    Tag { tag: String, #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=50))] page: u32 },
+    /// Linux (Arch/CachyOS): Repo-Pakete über pacman und optional das AUR.
+    Pkg { #[command(subcommand)] command: PkgAction },
     /// Linux: Flathub für dein Benutzerkonto einrichten (flatpak remote-add --user).
     Setup { #[arg(long)] yes: bool },
     /// EXE/MSI auflisten; nicht rekursiv, nichts ausführen.
@@ -84,6 +95,35 @@ pub struct Install {
     #[arg(required=true, num_args=1..=10)] pub ids: Vec<String>,
     #[arg(long)] pub dry_run: bool,
     #[arg(long, help = "Installation und Paketbedingungen ausdrücklich bestätigen")] pub yes: bool,
+}
+#[derive(Debug, Subcommand)]
+pub enum PkgAction {
+    /// Repo-Pakete suchen (CachyOS/Arch); mit --aur auch im AUR.
+    Search { query: String, #[arg(long)] aur: bool },
+    /// Paketdetails (Name oder repo/name); --aur für AUR, --pkgbuild zeigt das Bauskript.
+    #[command(alias = "show")]
+    Detail { name: String, #[arg(long)] aur: bool, #[arg(long, requires = "aur")] pkgbuild: bool },
+    /// Installieren: Repo über sudo pacman, AUR über paru/yay. Ohne -Sy (kein Teil-Update).
+    Install { #[arg(required = true, num_args = 1..=20)] names: Vec<String>, #[arg(long)] aur: bool, #[arg(long)] dry_run: bool, #[arg(long)] yes: bool },
+    /// Paket entfernen (pacman -Rs); Kernel, Basis und Paketverwaltung sind geschützt.
+    #[command(alias = "uninstall")]
+    Remove { name: String, #[arg(long)] yes: bool },
+    /// Ausdrücklich installierte Pakete (AUR markiert).
+    #[command(alias = "installed")]
+    List,
+    /// Ausstehende Updates (checkupdates bzw. pacman -Qu, AUR über paru -Qua).
+    Updates,
+    /// Komplettes System aktualisieren (paru -Syu oder sudo pacman -Syu).
+    Upgrade { #[arg(long)] yes: bool },
+    /// Alle Pakete einer pacman-Gruppe (Tag), z. B. kde-applications.
+    Group { name: String },
+    /// AUR-Pakete mit einem Schlagwort (Tag).
+    Keyword { word: String },
+    /// Installiertes Paket über seinen Starteintrag öffnen.
+    #[command(alias = "run")]
+    Launch { name: String },
+    /// pacman, polkit und AUR-Helfer prüfen.
+    Status,
 }
 #[derive(Debug, Subcommand)]
 pub enum AiAction {
@@ -131,6 +171,25 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         Action::Remove { id, yes } => linux_store::remove(id, *yes, &ctx),
         #[cfg(target_os = "linux")]
         Action::Setup { yes } => linux_store::setup(*yes, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Tag { tag, page } => linux_store::tag(tag, *page, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Pkg { command } => match command {
+            PkgAction::Search { query, aur } => linux_pkg::search(validate_query(query)?, *aur, &ctx),
+            PkgAction::Detail { name, aur, pkgbuild } => linux_pkg::detail(name, *aur, &ctx).map(|mut v| { v["showPkgbuild"] = json!(*pkgbuild); v }),
+            PkgAction::Install { names, aur, dry_run, yes } => {
+                let _guard = safety::InstallGuard::acquire(INSTALLING.get_or_init(|| Arc::new(AtomicBool::new(false))).clone()).map_err(Failure::error)?;
+                linux_pkg::install(names, *aur, *dry_run, *yes, &ctx)
+            }
+            PkgAction::Remove { name, yes } => linux_pkg::remove(name, *yes, &ctx),
+            PkgAction::List => linux_pkg::list(&ctx),
+            PkgAction::Updates => linux_pkg::updates(&ctx),
+            PkgAction::Upgrade { yes } => linux_pkg::upgrade(*yes, &ctx),
+            PkgAction::Group { name } => linux_pkg::group(name, &ctx),
+            PkgAction::Keyword { word } => linux_pkg::keyword(word, &ctx),
+            PkgAction::Launch { name } => linux_pkg::launch(name, &ctx),
+            PkgAction::Status => Ok(linux_pkg::status()),
+        },
         #[cfg(not(target_os = "linux"))]
         Action::Search { query } => search(query, &ctx),
         #[cfg(not(target_os = "linux"))]
@@ -138,7 +197,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         #[cfg(not(target_os = "linux"))]
         Action::Install(args) => install(args, &ctx),
         #[cfg(not(target_os = "linux"))]
-        Action::Browse { .. } | Action::List | Action::Updates | Action::Update { .. } | Action::Launch { .. } | Action::Remove { .. } | Action::Setup { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak). Unter Windows: search, detail und install über WinGet.")),
+        Action::Browse { .. } | Action::List | Action::Updates | Action::Update { .. } | Action::Launch { .. } | Action::Remove { .. } | Action::Setup { .. } | Action::Tag { .. } | Action::Pkg { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak/pacman). Unter Windows: search, detail und install über WinGet.")),
         Action::Scan { dir, limit } => scan(dir.as_deref(), *limit),
         Action::FileInfo { path } => file_info(path),
         Action::Hash { path } => hash_file(path, &ctx),
@@ -458,15 +517,22 @@ fn item_line(v: &Value) -> String {
     if v["verified"] == true { line.push_str(" [verifiziert]"); }
     if v.get("free").and_then(Value::as_bool) == Some(false) { line.push_str(" [proprietär]"); }
     match s("scope") { "user" => line.push_str(" [nur für mich]"), "system" => line.push_str(" [systemweit, nur lesend]"), _ => {} }
+    match s("source") { "aur" => line.push_str(" [AUR]"), "repo" if !s("repo").is_empty() => line.push_str(&format!(" [{}]", s("repo"))), _ => {} }
+    if v["installed"] == true && !s("source").is_empty() && v["scope"].is_null() { line.push_str(" [installiert]"); }
     line
 }
 #[cfg(target_os = "linux")]
 fn detail_text(v: &Value) -> String { linux_store::detail_text(v) }
 #[cfg(not(target_os = "linux"))]
 fn detail_text(v: &Value) -> String { serde_json::to_string_pretty(v).unwrap_or_default() }
+#[cfg(target_os = "linux")]
+fn pkg_detail_text(v: &Value) -> String { linux_pkg::detail_text(v, v["showPkgbuild"] == true) }
+#[cfg(not(target_os = "linux"))]
+fn pkg_detail_text(v: &Value) -> String { serde_json::to_string_pretty(v).unwrap_or_default() }
 pub fn emit(v: &Value, json_mode: bool) -> Result<()> {
     let text = if json_mode { serde_json::to_string_pretty(v).map_err(|e| Failure::error(e.to_string()))? }
     else if v.get("kind").and_then(Value::as_str) == Some("flatpak-detail") { detail_text(v) }
+    else if v.get("kind").and_then(Value::as_str) == Some("pkg-detail") { pkg_detail_text(v) }
     else if let Some(sections) = v.get("sections").and_then(Value::as_array) {
         format!("Bereiche: {}\nBeispiel: appmenu-cli browse popular", sections.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
     }
@@ -492,7 +558,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
     loop {
         ctx.check()?;
         #[cfg(target_os = "linux")]
-        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n0 Beenden");
+        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n14 Repo/AUR-Pakete suchen\n15 Repo/AUR-Paket installieren\n16 System aktualisieren\n17 Apps nach Tag (Kategorie)\n0 Beenden");
         #[cfg(not(target_os = "linux"))]
         eprintln!("\nAppmenu · CLI\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 EXE starten\n9 Lokale KI\n0 Beenden");
         let choice = match prompt("Auswahl")? { Some(s) => s, None => return Ok(()) };
@@ -508,6 +574,13 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
                 "8" => match prompt("App-ID")? { Some(id) => Some(Action::Launch { id }), None => continue },
                 "9" => match prompt("App-ID")? { Some(id) => Some(Action::Remove { id, yes: false }), None => continue },
                 "13" => Some(Action::Setup { yes: false }),
+                "14" => match prompt("Suchbegriff (mit + am Ende auch im AUR, z. B. spotify+)")? { Some(q) => { let aur = q.ends_with('+'); Some(Action::Pkg { command: PkgAction::Search { query: q.trim_end_matches('+').trim().to_string(), aur } }) } None => continue },
+                "15" => match prompt("Paketname (AUR: aur:name)")? { Some(n) => { let aur = n.starts_with("aur:"); Some(Action::Pkg { command: PkgAction::Install { names: vec![n.trim_start_matches("aur:").to_string()], aur, dry_run: false, yes: false } }) } None => continue },
+                "16" => Some(Action::Pkg { command: PkgAction::Upgrade { yes: false } }),
+                "17" => match prompt("Tag, z. B. Graphics, Graphics/2DGraphics, group:kde-applications, keyword:music")? {
+                    Some(t) => Some(if let Some(g) = t.strip_prefix("group:") { Action::Pkg { command: PkgAction::Group { name: g.into() } } } else if let Some(k) = t.strip_prefix("keyword:") { Action::Pkg { command: PkgAction::Keyword { word: k.into() } } } else { Action::Tag { tag: t, page: 1 } }),
+                    None => continue,
+                },
                 _ => None,
             };
             if let Some(action) = linux {

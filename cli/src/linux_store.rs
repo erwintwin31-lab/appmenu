@@ -137,6 +137,15 @@ pub fn browse(section: &str, ctx: &Context) -> Result<Value> {
     Ok(json!({ "section": section, "items": items(&list) }))
 }
 
+/// Every Flathub app with a tag (`Graphics` or `Graphics/2DGraphics`), page by page.
+pub fn tag(tag: &str, page: u32, ctx: &Context) -> Result<Value> {
+    ctx.check()?;
+    let (list, total, pages) = catalog::fetch_tag(tag, page).map_err(err)?;
+    Ok(
+        json!({ "tag": tag, "page": page.clamp(1, 50), "pages": pages, "total": total, "items": items(&list) }),
+    )
+}
+
 pub fn search(query: &str, ctx: &Context) -> Result<Value> {
     let session = Session::default();
     let args = session

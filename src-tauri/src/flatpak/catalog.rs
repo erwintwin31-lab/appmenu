@@ -329,6 +329,42 @@ pub fn collection_url(section: &str) -> Result<String, String> {
     }
 }
 
+/// Valid Flathub (sub)category names: ASCII letters and digits, as in the AppStream spec.
+pub fn valid_category(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 40 && value.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// URL for a tag page: a main category or `Main/Sub`, with a page number (1..=50).
+pub fn tag_url(tag: &str, page: u32) -> Result<String, String> {
+    let page = page.clamp(1, 50);
+    match tag.split_once('/') {
+        None if CATEGORIES.contains(&tag) => Ok(format!(
+            "https://flathub.org/api/v2/collection/category/{tag}?page={page}&per_page=30"
+        )),
+        Some((main, sub)) if CATEGORIES.contains(&main) && valid_category(sub) => Ok(format!(
+            "https://flathub.org/api/v2/collection/category/{main}/subcategories?subcategory={sub}&page={page}&per_page=30"
+        )),
+        _ => Err("Unbekannte Kategorie.".into()),
+    }
+}
+
+/// Fetches one page of a tag and reports how many apps carry it in total.
+pub fn fetch_tag(tag: &str, page: u32) -> Result<(Vec<BrowseItem>, u64, u64), String> {
+    let url = tag_url(tag, page)?;
+    let response = client()?
+        .get(url)
+        .send()
+        .map_err(|_| "Flathub ist nicht erreichbar.".to_string())?;
+    let body = read_body(response)?;
+    let items = parse_hits(&body, 30)?;
+    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    Ok((
+        items,
+        v["totalHits"].as_u64().unwrap_or(0).min(100_000),
+        v["totalPages"].as_u64().unwrap_or(1).min(50),
+    ))
+}
+
 pub fn fetch_collection(section: &str) -> Result<Vec<BrowseItem>, String> {
     let url = collection_url(section)?;
     let response = client()?
@@ -443,6 +479,20 @@ mod tests {
         assert_eq!(items[1].icon, None);
         assert_eq!(parse_hits(HITS, 1).unwrap().len(), 1);
         assert!(parse_hits("{}", 5).is_err());
+    }
+
+    #[test]
+    fn tag_urls_accept_categories_and_subcategories_only() {
+        assert!(tag_url("Graphics", 2)
+            .unwrap()
+            .ends_with("Graphics?page=2&per_page=30"));
+        assert!(tag_url("Graphics/2DGraphics", 1)
+            .unwrap()
+            .contains("subcategories?subcategory=2DGraphics&page=1"));
+        assert!(tag_url("Graphics", 999).unwrap().contains("page=50"));
+        for bad in ["Evil", "Graphics/../x", "Graphics/a&b=c", "Graphics/", "/x"] {
+            assert!(tag_url(bad, 1).is_err(), "{bad}");
+        }
     }
 
     #[test]

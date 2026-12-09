@@ -1,0 +1,329 @@
+//! Fixed argument lists for pacman, pkexec and AUR helpers. Every name is validated
+//! and passed after `--`, programs are absolute paths, and no shell is involved.
+use super::parse::{is_protected, valid_group, valid_name, valid_query};
+use std::path::{Path, PathBuf};
+
+fn find(candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+        .map(Path::to_path_buf)
+}
+
+/// Programs Appmenu may call. Missing ones simply disable a feature.
+#[derive(Debug, Clone, Default)]
+pub struct Tools {
+    pub pacman: Option<PathBuf>,
+    pub pkexec: Option<PathBuf>,
+    pub sudo: Option<PathBuf>,
+    pub checkupdates: Option<PathBuf>,
+    /// `paru` (shipped with CachyOS) or `yay`.
+    pub helper: Option<PathBuf>,
+    pub gtk_launch: Option<PathBuf>,
+}
+
+impl Tools {
+    pub fn detect() -> Self {
+        if !cfg!(target_os = "linux") {
+            return Self::default();
+        }
+        Self {
+            pacman: find(&["/usr/bin/pacman"]),
+            pkexec: find(&["/usr/bin/pkexec"]),
+            sudo: find(&["/usr/bin/sudo", "/usr/bin/doas"]),
+            checkupdates: find(&["/usr/bin/checkupdates"]),
+            helper: find(&["/usr/bin/paru", "/usr/bin/yay"]),
+            gtk_launch: find(&["/usr/bin/gtk-launch", "/usr/bin/gtk4-launch"]),
+        }
+    }
+
+    pub fn pacman(&self) -> Result<&Path, String> {
+        self.pacman
+            .as_deref()
+            .ok_or_else(|| "pacman wurde nicht gefunden. Repo-Pakete gibt es nur auf Arch-basierten Systemen wie CachyOS.".into())
+    }
+
+    pub fn helper_name(&self) -> Option<String> {
+        self.helper
+            .as_deref()
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+    }
+}
+
+/// True while another pacman process holds the database lock.
+pub fn db_locked() -> bool {
+    Path::new("/var/lib/pacman/db.lck").exists()
+}
+
+fn strings(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| (*s).to_string()).collect()
+}
+
+fn names(list: &[String]) -> Result<(), String> {
+    if list.is_empty() || list.len() > 20 {
+        return Err("Bitte 1 bis 20 Pakete angeben.".into());
+    }
+    match list.iter().find(|n| !valid_name(n)) {
+        Some(bad) => Err(format!(
+            "Ungültiger Paketname: {}",
+            bad.chars().take(60).collect::<String>()
+        )),
+        None => Ok(()),
+    }
+}
+
+fn confirmed(yes: bool) -> Result<(), String> {
+    if yes {
+        Ok(())
+    } else {
+        Err("Diese Aktion braucht eine ausdrückliche Bestätigung.".into())
+    }
+}
+
+/// Read-only queries (run as the user, never elevated).
+pub enum Query<'a> {
+    Search(&'a str),
+    Info(&'a [String]),
+    Explicit,
+    Foreign,
+    All,
+    Files(&'a str),
+    Group(&'a str),
+    /// `pacman -Qu`: packages whose local sync database is newer than the installed version.
+    Pending,
+}
+
+pub fn query_args(q: &Query<'_>) -> Result<Vec<String>, String> {
+    let mut a = strings(&["--color", "never"]);
+    match q {
+        Query::Search(text) => {
+            if !valid_query(text) {
+                return Err("Suchbegriff: 1 bis 80 Zeichen ohne Steuerzeichen.".into());
+            }
+            a.extend(strings(&["-Ss", "--"]));
+            a.extend(text.split_whitespace().take(5).map(str::to_string));
+        }
+        Query::Info(list) => {
+            names(list)?;
+            a.extend(strings(&["-Si", "--"]));
+            a.extend(list.iter().cloned());
+        }
+        Query::Files(name) => {
+            if !valid_name(name) {
+                return Err("Ungültiger Paketname.".into());
+            }
+            a.extend(["-Qlq".to_string(), "--".into(), (*name).to_string()]);
+        }
+        Query::Explicit => a.push("-Qe".into()),
+        Query::Foreign => a.push("-Qm".into()),
+        Query::All => a.push("-Q".into()),
+        Query::Group(group) => {
+            if !valid_group(group) {
+                return Err("Ungültiger Gruppenname.".into());
+            }
+            a.extend(["-Sg".to_string(), "--".into(), (*group).to_string()]);
+        }
+        Query::Pending => a.push("-Qu".into()),
+    }
+    Ok(a)
+}
+
+/// `pkexec /usr/bin/pacman -S --needed --noconfirm -- names`: polkit asks for the
+/// admin password in its own dialog. Never `-Sy` (no partial upgrades).
+pub fn install_args(
+    tools: &Tools,
+    list: &[String],
+    yes: bool,
+) -> Result<(PathBuf, Vec<String>), String> {
+    confirmed(yes)?;
+    names(list)?;
+    let pacman = tools.pacman()?.to_string_lossy().into_owned();
+    let pkexec = tools.pkexec.clone().ok_or(
+        "pkexec (polkit) fehlt. Systempakete brauchen eine Admin-Bestätigung über polkit.",
+    )?;
+    let mut a = vec![pacman];
+    a.extend(strings(&[
+        "-S",
+        "--needed",
+        "--noconfirm",
+        "--color",
+        "never",
+        "--",
+    ]));
+    a.extend(list.iter().cloned());
+    Ok((pkexec, a))
+}
+
+/// `pkexec pacman -Rs --noconfirm -- name`. Kernels, base and the package manager are refused.
+pub fn remove_args(tools: &Tools, name: &str, yes: bool) -> Result<(PathBuf, Vec<String>), String> {
+    confirmed(yes)?;
+    let argv = remove_argv(tools, name)?;
+    let pkexec = tools.pkexec.clone().ok_or("pkexec (polkit) fehlt.")?;
+    Ok((pkexec, argv))
+}
+
+/// `pacman -Rs --noconfirm -- <name>` without an elevation wrapper; the CLI
+/// runs it through sudo/doas, the desktop app through pkexec.
+pub fn remove_argv(tools: &Tools, name: &str) -> Result<Vec<String>, String> {
+    if !valid_name(name) {
+        return Err("Ungültiger Paketname.".into());
+    }
+    if is_protected(name) {
+        return Err(format!("{name} ist ein Systempaket (Kernel, Basis oder Paketverwaltung) und wird von Appmenu nicht entfernt."));
+    }
+    let pacman = tools.pacman()?.to_string_lossy().into_owned();
+    let mut a = vec![pacman];
+    a.extend(strings(&[
+        "-Rs",
+        "--noconfirm",
+        "--color",
+        "never",
+        "--",
+        name,
+    ]));
+    Ok(a)
+}
+
+/// AUR builds run visibly in a terminal through the helper (paru/yay) as the user,
+/// so its PKGBUILD review and sudo prompt stay in the user's hands.
+pub fn aur_install_argv(tools: &Tools, list: &[String], yes: bool) -> Result<Vec<String>, String> {
+    confirmed(yes)?;
+    names(list)?;
+    let helper = tools.helper.as_deref().ok_or(
+        "Kein AUR-Helfer gefunden. CachyOS liefert paru mit; sonst paru oder yay installieren.",
+    )?;
+    let mut a = vec![helper.to_string_lossy().into_owned()];
+    a.extend(strings(&["-S", "--needed", "--"]));
+    a.extend(list.iter().cloned());
+    Ok(a)
+}
+
+/// Full system update in a terminal: `paru -Syu` (repos + AUR) or `sudo pacman -Syu`.
+pub fn system_update_argv(tools: &Tools, yes: bool) -> Result<Vec<String>, String> {
+    confirmed(yes)?;
+    if let Some(helper) = tools.helper.as_deref() {
+        return Ok(vec![helper.to_string_lossy().into_owned(), "-Syu".into()]);
+    }
+    let pacman = tools.pacman()?.to_string_lossy().into_owned();
+    let sudo = tools.sudo.as_deref().ok_or("sudo wurde nicht gefunden.")?;
+    Ok(vec![
+        sudo.to_string_lossy().into_owned(),
+        pacman,
+        "-Syu".into(),
+    ])
+}
+
+/// `checkupdates` exits 0 (updates found) or 2 (none); anything else is a failure
+/// (e.g. missing fakeroot or no network) and must not be read as "up to date".
+pub fn checkupdates_succeeded(status: Option<i32>) -> bool {
+    matches!(status, Some(0) | Some(2))
+}
+
+/// `checkupdates` (pacman-contrib) uses a temporary database and needs no root.
+pub fn checkupdates_args() -> Vec<String> {
+    Vec::new()
+}
+
+/// AUR updates from the helper (`paru -Qua`), read-only.
+pub fn aur_updates_args() -> Vec<String> {
+    strings(&["-Qua", "--color", "never"])
+}
+
+/// Launches a desktop entry the package owns, e.g. `gtk-launch gimp`.
+pub fn launch_args(tools: &Tools, desktop_id: &str) -> Result<(PathBuf, Vec<String>), String> {
+    let program = tools
+        .gtk_launch
+        .clone()
+        .ok_or("gtk-launch fehlt. Bitte die App über das Startmenü öffnen.")?;
+    if desktop_id.is_empty()
+        || !desktop_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || desktop_id.starts_with('-')
+    {
+        return Err("Ungültiger Starteintrag.".into());
+    }
+    Ok((program, vec![desktop_id.to_string()]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checkupdates_exit_codes() {
+        assert!(checkupdates_succeeded(Some(0)));
+        assert!(checkupdates_succeeded(Some(2)));
+        assert!(!checkupdates_succeeded(Some(1)));
+        assert!(!checkupdates_succeeded(None));
+    }
+
+    fn tools() -> Tools {
+        Tools {
+            pacman: Some("/usr/bin/pacman".into()),
+            pkexec: Some("/usr/bin/pkexec".into()),
+            sudo: Some("/usr/bin/sudo".into()),
+            checkupdates: None,
+            helper: Some("/usr/bin/paru".into()),
+            gtk_launch: Some("/usr/bin/gtk-launch".into()),
+        }
+    }
+
+    #[test]
+    fn queries_put_user_text_after_double_dash() {
+        let a = query_args(&Query::Search("-Syu gimp")).unwrap();
+        let dd = a.iter().position(|x| x == "--").unwrap();
+        assert!(a[dd + 1..].contains(&"-Syu".to_string()));
+        assert!(query_args(&Query::Search("")).is_err());
+        assert!(query_args(&Query::Group("--root")).is_err());
+        assert!(query_args(&Query::Info(&["a;b".into()])).is_err());
+    }
+
+    #[test]
+    fn installs_need_confirmation_and_never_sync() {
+        let t = tools();
+        assert!(install_args(&t, &["gimp".into()], false).is_err());
+        let (prog, a) = install_args(&t, &["gimp".into()], true).unwrap();
+        assert_eq!(prog, PathBuf::from("/usr/bin/pkexec"));
+        assert_eq!(a[0], "/usr/bin/pacman");
+        assert!(a.contains(&"--needed".into()) && !a.iter().any(|x| x.contains('y')));
+        assert_eq!(a.last().unwrap(), "gimp");
+        assert!(install_args(&t, &["../x".into()], true).is_err());
+    }
+
+    #[test]
+    fn protected_packages_are_never_removed() {
+        let t = tools();
+        assert!(remove_args(&t, "linux-cachyos", true).is_err());
+        assert!(remove_args(&t, "pacman", true).is_err());
+        assert!(remove_args(&t, "gimp", false).is_err());
+        assert_eq!(
+            remove_args(&t, "gimp", true).unwrap().1.last().unwrap(),
+            "gimp"
+        );
+    }
+
+    #[test]
+    fn aur_and_system_update_use_the_helper() {
+        let t = tools();
+        assert_eq!(
+            aur_install_argv(&t, &["spotify".into()], true).unwrap(),
+            ["/usr/bin/paru", "-S", "--needed", "--", "spotify"]
+        );
+        assert_eq!(
+            system_update_argv(&t, true).unwrap(),
+            ["/usr/bin/paru", "-Syu"]
+        );
+        let mut no_helper = t.clone();
+        no_helper.helper = None;
+        assert!(aur_install_argv(&no_helper, &["x".into()], true).is_err());
+        assert_eq!(
+            system_update_argv(&no_helper, true).unwrap(),
+            ["/usr/bin/sudo", "/usr/bin/pacman", "-Syu"]
+        );
+        assert!(launch_args(&t, "--help").is_err());
+    }
+}

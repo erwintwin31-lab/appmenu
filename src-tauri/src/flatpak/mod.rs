@@ -3,7 +3,7 @@ mod catalog;
 mod id;
 mod parse;
 mod policy;
-mod runner;
+pub(crate) mod runner;
 
 use crate::safety::InstallGuard;
 use policy::{Action, Session};
@@ -177,6 +177,26 @@ pub async fn store_browse(section: String, state: State<'_, Store>) -> Result<Va
     remember(&state, &ids)?;
     let items: Vec<Value> = items.iter().map(catalog::BrowseItem::to_json).collect();
     Ok(json!({ "items": items }))
+}
+
+/// Tag page: every Flathub app in a category or subcategory, page by page.
+#[tauri::command]
+pub async fn store_tag(
+    tag: String,
+    page: Option<u32>,
+    state: State<'_, Store>,
+) -> Result<Value, String> {
+    linux_only()?;
+    let page = page.unwrap_or(1);
+    let (items, total, pages) = blocking(move || catalog::fetch_tag(&tag, page)).await?;
+    let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    remember(&state, &ids)?;
+    let items: Vec<Value> = items.iter().map(catalog::BrowseItem::to_json).collect();
+    Ok(json!({ "items": items, "total": total, "pages": pages, "page": page.clamp(1, 50) }))
+}
+
+pub(crate) fn uid_is_root(status: &str) -> bool {
+    parse::uid_is_root(status)
 }
 
 /// Searches Flathub. Falls back to the local `flatpak search` when the API is unreachable.
@@ -360,6 +380,89 @@ fn run_job(
         j.push_line(summary);
         j.code = code;
         j.done = true;
+    }
+}
+
+impl Store {
+    /// Allows `store_open_link` for URLs another store backend (pacman/AUR) received.
+    pub(crate) fn allow_links(&self, urls: &[String]) -> Result<(), String> {
+        let mut links = lock(&self.links)?;
+        if links.len() > 2000 {
+            links.clear();
+        }
+        for url in urls {
+            if url.starts_with("https://") {
+                links.insert(url.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs another absolute program (e.g. `pkexec pacman`) as a tracked job that
+    /// `store_job` can poll. Shares the install lock, so only one job runs at a time.
+    pub(crate) fn start_program_job(
+        &self,
+        program: std::path::PathBuf,
+        args: Vec<String>,
+    ) -> Result<Value, String> {
+        let guard = InstallGuard::acquire(self.installing.clone())?;
+        let job = Arc::new(Mutex::new(Job::default()));
+        let job_id = new_id();
+        {
+            let mut jobs = lock(&self.jobs)?;
+            if jobs.len() >= 64 {
+                jobs.retain(|_, j| j.lock().map(|j| !j.done).unwrap_or(false));
+            }
+            if jobs.len() >= 64 {
+                return Err(
+                    "Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.".into(),
+                );
+            }
+            jobs.insert(job_id.clone(), job.clone());
+        }
+        std::thread::Builder::new()
+            .name("appmenu-pacman-job".into())
+            .spawn(move || {
+                let _guard = guard;
+                let writer = job.clone();
+                let sink: runner::Sink = Arc::new(move |line: String| {
+                    if let Ok(mut j) = writer.lock() {
+                        j.push_line(line);
+                    }
+                });
+                let code = match runner::run_program_streamed(
+                    &program,
+                    &args,
+                    Duration::from_secs(3600),
+                    sink,
+                ) {
+                    Ok(code) => code,
+                    Err(error) => {
+                        if let Ok(mut j) = job.lock() {
+                            j.push_line(error);
+                        }
+                        None
+                    }
+                };
+                if let Ok(mut j) = job.lock() {
+                    let summary = match code {
+                        Some(0) => "OK".to_string(),
+                        Some(126) | Some(127) => {
+                            "Abgebrochen: Die Admin-Bestätigung wurde abgelehnt oder geschlossen."
+                                .to_string()
+                        }
+                        other => format!(
+                            "Fehler (Code {})",
+                            other.map_or_else(|| "-".to_string(), |c| c.to_string())
+                        ),
+                    };
+                    j.push_line(summary);
+                    j.code = code;
+                    j.done = true;
+                }
+            })
+            .map_err(|e| format!("Auftrag konnte nicht gestartet werden: {e}"))?;
+        Ok(json!({ "job": job_id }))
     }
 }
 
