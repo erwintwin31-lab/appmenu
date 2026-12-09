@@ -11,11 +11,11 @@ A modular Swiss-army-knife desktop app for finding software, reviewing downloads
 - Linux: a Flathub app store with start page, categories, search, screenshots, permissions with a risk rating, licenses and links. Apps install for your own account only (`flatpak --user`), never with sudo.
 - Arch / CachyOS: the same search also finds packages from your pacman repositories (`core`, `extra`, `multilib`, `cachyos*`), with source badges and a filter (All / Flathub / Repos / AUR). Repository installs run `pacman -S --needed` through polkit after a confirmation and are refused while updates are pending (no partial upgrades); kernel, base system and package manager are never removed. The AUR is opt-in: Appmenu shows the PKGBUILD with notes and builds only visibly in a terminal through `paru` or `yay`.
 - Tags: Flathub categories and subcategories, pacman groups and AUR keywords are clickable and open a page with every app that carries the tag.
-- Find Windows apps through winget, select multiple programs and review package details before installation.
+- Find Windows apps through winget, select multiple programs and review package details before installation. Scoop (per user, no admin rights) and optional Chocolatey (system-wide, every change through a visible UAC prompt) appear next to the winget results, with their own page for installed packages and updates; Chocolatey is off until you enable it under Settings → System.
 - Install for your own account using `--scope user`, when supported by the package. No attempt to bypass administrator requirements or device policies.
 - Inspect local EXE/MSI files: SHA-256 checksums, suspicious double extensions and internet-origin marks. These checks are not a malware verdict.
 - View session permissions and available actions. Personalize the interface with themes, accent colors, light/dark mode and layout options.
-- Explore AI Overview and follow-up chat previews. The existing overview/chat uses simulated responses; the separate local AI preview runs an experimental model in the browser after consent.
+- AI Overview (experimental, local only): ask about apps in plain words. Appmenu searches the store itself and gives the top results' descriptions to a model in your local [Ollama](https://ollama.com); the model may only quote those texts, and Appmenu shows a quotation only after finding it word for word in its source. The claims themselves are not checked. Without Ollama you still get the matching store results. The follow-up chat in the search view is still a simulated preview.
 
 ## Preview
 
@@ -61,6 +61,8 @@ appmenu-cli pkg install gimp         # sudo pacman -S --needed, after confirmati
 appmenu-cli pkg group kde-applications
 appmenu-cli pkg updates              # checkupdates + AUR helper
 appmenu-cli pkg upgrade              # full system update (paru -Syu or sudo pacman -Syu)
+appmenu-cli ai overview "image editor for photos"   # AI Overview with your local Ollama
+appmenu-cli ai recommend             # model suggestion from the free memory it detects
 ```
 
 On Windows the CLI works like a small alternative to the Microsoft Store, modelled on UniGetUI, with three sources:
@@ -116,7 +118,7 @@ _No entries yet._
 
 Planned work, not a list of completed features:
 
-- Integrate a real AI Overview and follow-up chat with clearer sources, privacy controls and validation.
+- AI Overview: model download from within Appmenu, a real follow-up chat, and checking claims rather than only quotations.
 - Expand Linux software sources and installation backends.
 - Improve localization, accessibility and real-device testing.
 - Add more focused quality-of-life modules while keeping the interface lightweight.

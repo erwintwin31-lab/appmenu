@@ -325,7 +325,10 @@ pub fn collection_url(section: &str) -> Result<String, String> {
         cat if CATEGORIES.contains(&cat) => Ok(format!(
             "https://flathub.org/api/v2/collection/category/{cat}?page=1&per_page=30"
         )),
-        _ => Err("Unbekannte Kategorie.".into()),
+        _ => Err(format!(
+            "Unbekannte Kategorie. Möglich: popular, trending, recently-updated, recently-added, {}",
+            CATEGORIES.join(", ")
+        )),
     }
 }
 
@@ -375,12 +378,47 @@ pub fn fetch_collection(section: &str) -> Result<Vec<BrowseItem>, String> {
 }
 
 pub fn search_flathub(query: &str) -> Result<Vec<BrowseItem>, String> {
+    // Flathub returns 21 hits by default, ordered by text match only; the app
+    // most people mean (GIMP for "image editor") can land on page two.
     let response = client()?
         .post("https://flathub.org/api/v2/search")
-        .json(&json!({ "query": query, "filters": [] }))
+        .json(&json!({ "query": query, "filters": [], "hits_per_page": 60 }))
         .send()
         .map_err(|_| "Flathub ist nicht erreichbar.".to_string())?;
-    parse_hits(&read_body(response)?, 40)
+    let mut items = parse_hits(&read_body(response)?, 60)?;
+    rank(query, &mut items);
+    items.truncate(40);
+    Ok(items)
+}
+
+/// Reorders search hits: name matches first, then a blend of Flathub's text
+/// relevance (the original order) and how many people use the app.
+pub fn rank(query: &str, items: &mut Vec<BrowseItem>) {
+    let q = query.trim().to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let score = |pos: usize, it: &BrowseItem| -> f64 {
+        let name = it.name.to_lowercase();
+        let id_tail = it.id.rsplit('.').next().unwrap_or("").to_lowercase();
+        let name_bonus = if name == q || id_tail == q {
+            20.0
+        } else if name.starts_with(&q) {
+            8.0
+        } else if !words.is_empty() && words.iter().all(|w| name.contains(w)) {
+            4.0
+        } else {
+            0.0
+        };
+        let popularity = 3.0 * ((it.installs as f64) + 10.0).log10();
+        let verified = if it.verified { 0.5 } else { 0.0 };
+        name_bonus + popularity + verified - 0.15 * pos as f64
+    };
+    let mut scored: Vec<(f64, usize, BrowseItem)> = items
+        .drain(..)
+        .enumerate()
+        .map(|(i, it)| (score(i, &it), i, it))
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    items.extend(scored.into_iter().map(|(_, _, it)| it));
 }
 
 #[cfg(test)]
@@ -479,6 +517,45 @@ mod tests {
         assert_eq!(items[1].icon, None);
         assert_eq!(parse_hits(HITS, 1).unwrap().len(), 1);
         assert!(parse_hits("{}", 5).is_err());
+    }
+
+    fn hit(id: &str, name: &str, installs: u64) -> BrowseItem {
+        BrowseItem {
+            id: id.into(),
+            name: name.into(),
+            summary: String::new(),
+            developer: String::new(),
+            license: String::new(),
+            free: true,
+            verified: true,
+            icon: None,
+            installs,
+        }
+    }
+
+    #[test]
+    fn ranking_prefers_name_matches_and_widely_used_apps() {
+        // Flathub's text order for "image editor" (excerpt, real install counts).
+        let mut items = vec![
+            hit("io.github.bgrabitmap.LazPaint", "LazPaint", 1199),
+            hit("page.kramo.Sly", "Sly", 619),
+            hit("org.xfce.ristretto", "Ristretto", 925),
+            hit("eu.ngdevelopment.tsukitag", "TsukiTag", 267),
+            hit("org.inkscape.Inkscape", "Inkscape", 19600),
+            hit("org.gimp.GIMP", "GIMP", 52715),
+        ];
+        rank("image editor", &mut items);
+        assert_eq!(items[0].id, "org.gimp.GIMP");
+        assert_eq!(items[1].id, "org.inkscape.Inkscape");
+        assert_eq!(items.last().unwrap().id, "eu.ngdevelopment.tsukitag");
+
+        // An exact name beats popularity.
+        let mut items = vec![
+            hit("org.mozilla.firefox", "Firefox", 300000),
+            hit("org.kde.kate", "Kate", 9000),
+        ];
+        rank("kate", &mut items);
+        assert_eq!(items[0].id, "org.kde.kate");
     }
 
     #[test]

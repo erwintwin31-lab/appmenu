@@ -182,8 +182,10 @@ pub enum ChocoAction {
 pub enum AiAction {
     /// Installierte Modelle vom lokalen Ollama abfragen.
     Models,
-    /// Konservativer Vorschlag mit explizit angegebenem freien RAM.
+    /// Konservativer Modellvorschlag; ohne Angabe wird der freie RAM selbst ermittelt.
     Recommend { #[arg(long, value_parser=clap::value_parser!(u64).range(1..=1048576))] available_ram_mb: Option<u64> },
+    /// AI Overview: Store-Treffer als Quellen, das lokale Modell zitiert daraus; nur wörtlich geprüfte Zitate.
+    Overview { question: String, #[arg(long)] model: Option<String>, #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(1..=8))] sources: u8 },
     /// Zitate gegen bereitgestellte JSON-Quellen prüfen; keine Faktenprüfung.
     Validate { #[arg(long)] response: PathBuf, #[arg(long)] sources: PathBuf },
 }
@@ -276,7 +278,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         Action::FileInfo { path } => file_info(path),
         Action::Hash { path } => hash_file(path, &ctx),
         Action::Open { path, yes } => open_file(path, *yes, &ctx),
-        Action::Ai { command } => { let result = ai_action(command); ctx.check()?; result }
+        Action::Ai { command } => { let result = ai_action(command, &ctx); ctx.check()?; result }
         Action::Menu => Err(Failure::usage("Menü nur über den interaktiven Einstiegspunkt.")),
     }
 }
@@ -546,12 +548,57 @@ fn local_models() -> Result<Vec<String>> {
     if s.len() as u64 > MAX_TEXT { return Err(Failure::error("Ollama-Antwort zu groß.")); }
     ai::parse_ollama_tags(&s).map_err(Failure::error)
 }
-fn ai_action(cmd: &AiAction) -> Result<Value> {
+/// Store search results as trusted sources: Appmenu fetches them itself
+/// (Flathub on Linux, WinGet on Windows); the model never supplies sources.
+#[cfg(target_os = "linux")]
+fn overview_sources(q: &str, n: usize, _ctx: &Context) -> Result<(Vec<ai::TrustedSource>, Vec<Value>)> {
+    let hits = flatpak::catalog::search_flathub(q).map_err(Failure::error)?;
+    let hits: Vec<_> = hits.into_iter().take(n).collect();
+    let details: Vec<Option<flatpak::catalog::AppInfo>> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = hits.iter().map(|h| scope.spawn(move || flatpak::catalog::fetch_appstream(&h.id).ok())).collect();
+        jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+    });
+    let mut trusted = Vec::new();
+    let mut apps = Vec::new();
+    for (i, (h, d)) in hits.iter().zip(details).enumerate() {
+        let description = d.map(|d| d.description).unwrap_or_default();
+        trusted.push(ai::TrustedSource { id: i as u32 + 1, title: h.name.clone(), url: format!("https://flathub.org/apps/{}", h.id), text: ai::source_text(&h.name, &h.summary, &description) });
+        apps.push(h.to_json());
+    }
+    Ok((trusted, apps))
+}
+#[cfg(not(target_os = "linux"))]
+fn overview_sources(q: &str, n: usize, ctx: &Context) -> Result<(Vec<ai::TrustedSource>, Vec<Value>)> {
+    let found = windows_store::ops::search(q, ctx)?;
+    let mut trusted = Vec::new();
+    let mut apps = Vec::new();
+    for item in found["items"].as_array().into_iter().flatten().take(n.min(4)) {
+        let Some(id) = item["id"].as_str() else { continue };
+        let Ok(d) = windows_store::ops::detail(id, ctx) else { continue };
+        let s = |k: &str| d[k].as_str().unwrap_or("").to_string();
+        let homepage = s("homepage");
+        let url = if homepage.starts_with("https://") { homepage } else { format!("https://github.com/microsoft/winget-pkgs/tree/master/manifests/{}/{}", id.chars().next().unwrap_or('_').to_ascii_lowercase(), id.replace('.', "/")) };
+        trusted.push(ai::TrustedSource { id: trusted.len() as u32 + 1, title: s("name"), url, text: ai::source_text(&s("name"), &s("summary"), &s("description")) });
+        apps.push(item.clone());
+    }
+    Ok((trusted, apps))
+}
+fn ai_action(cmd: &AiAction, ctx: &Context) -> Result<Value> {
     match cmd {
         AiAction::Models => Ok(json!({"models":local_models()?})),
         AiAction::Recommend { available_ram_mb } => {
             let (models, warning) = match local_models() { Ok(m) => (m, None), Err(e) => (vec![], Some(e.message)) };
-            let mut v = ai::recommend_model(*available_ram_mb, &models); v["warning"] = json!(warning); Ok(v)
+            let ram = available_ram_mb.or_else(ai::available_ram_mb);
+            let mut v = ai::recommend_model(ram, &models); v["warning"] = json!(warning); v["available_ram_mb"] = json!(ram); v["ram_detected"] = json!(available_ram_mb.is_none() && ram.is_some()); Ok(v)
+        }
+        AiAction::Overview { question, model, sources } => {
+            let q = validate_query(question)?;
+            let (trusted, apps) = overview_sources(q, *sources as usize, ctx)?;
+            let mut v = ai::overview(q, &trusted, model.as_deref(), local_models().map_err(|e| e.message));
+            v["kind"] = json!("ai-overview");
+            v["query"] = json!(q);
+            v["sources"] = json!(trusted.iter().zip(&apps).map(|(t, a)| { let mut a = a.clone(); a["source_id"] = json!(t.id); a["title"] = json!(t.title); a["url"] = json!(t.url); a }).collect::<Vec<_>>());
+            Ok(v)
         }
         AiAction::Validate { response, sources } => {
             let raw = bounded_text(response)?;
@@ -595,11 +642,40 @@ fn detail_text(v: &Value) -> String { serde_json::to_string_pretty(v).unwrap_or_
 fn pkg_detail_text(v: &Value) -> String { linux_pkg::detail_text(v, v["showPkgbuild"] == true) }
 #[cfg(not(target_os = "linux"))]
 fn pkg_detail_text(v: &Value) -> String { serde_json::to_string_pretty(v).unwrap_or_default() }
+/// Terminal text of an AI Overview: status, verified quotations, sources.
+fn overview_text(v: &Value) -> String {
+    let s = |x: &Value| x.as_str().unwrap_or("").to_string();
+    let mut out = vec![format!("AI Overview · {} (experimentell)", s(&v["query"]))];
+    let status = match v["ai"].as_str().unwrap_or("") {
+        "ok" => format!("Modell {} · nur wörtlich geprüfte Zitate, Aussagen nicht geprüft.", s(&v["model"])),
+        "offline" => "Kein lokales Ollama erreichbar (http://127.0.0.1:11434). Unten die passenden Store-Treffer ohne KI.".into(),
+        "no_model" => format!("Ollama läuft, aber es ist kein Modell installiert. Vorschlag: ollama pull {}", v["recommended"].as_str().unwrap_or("qwen3:1.7b")),
+        "model_missing" => "Das gewählte Modell ist nicht installiert (appmenu-cli ai models).".into(),
+        "no_sources" => "Keine passenden Apps gefunden.".into(),
+        _ => format!("Das Modell hat keine prüfbaren Zitate geliefert. {}", s(&v["message"])).trim_end().to_string(),
+    };
+    out.push(status);
+    let sources = v["sources"].as_array().cloned().unwrap_or_default();
+    for q in v["quotes"].as_array().into_iter().flatten() {
+        out.push(format!("\n  „{}“\n  — [{}] {}", s(&q["quote"]), q["source_id"], s(&q["title"])));
+    }
+    if v["rejected"].as_u64().unwrap_or(0) > 0 {
+        out.push(format!("\n  ({} Zitat(e) verworfen: nicht wörtlich in der Quelle.)", v["rejected"]));
+    }
+    if !sources.is_empty() {
+        out.push("\nQuellen:".into());
+        for src in &sources {
+            out.push(format!("  [{}] {}  {}  {}", src["source_id"], s(&src["title"]), s(&src["id"]), s(&src["url"])));
+        }
+    }
+    out.join("\n")
+}
 pub fn emit(v: &Value, json_mode: bool) -> Result<()> {
     let text = if json_mode { serde_json::to_string_pretty(v).map_err(|e| Failure::error(e.to_string()))? }
     else if v.get("kind").and_then(Value::as_str) == Some("flatpak-detail") { detail_text(v) }
     else if v.get("kind").and_then(Value::as_str) == Some("pkg-detail") { pkg_detail_text(v) }
     else if v.get("kind").and_then(Value::as_str) == Some("store-detail") { windows_store::detail_text(v) }
+    else if v.get("kind").and_then(Value::as_str) == Some("ai-overview") { overview_text(v) }
     else if let Some(sections) = v.get("sections").and_then(Value::as_array) {
         format!("Bereiche: {}\nBeispiel: appmenu-cli browse popular", sections.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
     }
@@ -671,13 +747,11 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
             "7" => match prompt("Dateipfad, ohne Anführungszeichen")? { Some(s) => Action::Hash { path: s.into() }, None => continue },
             "8" => match prompt("EXE-Pfad, ohne Anführungszeichen")? { Some(s) => Action::Open { path: s.into(), yes: false }, None => continue },
             "9" => {
-                eprintln!("1 Installierte Ollama-Modelle\n2 Modellvorschlag\n3 Zitate prüfen");
+                eprintln!("1 Installierte Ollama-Modelle\n2 Modellvorschlag (freier RAM wird ermittelt)\n3 Zitate prüfen\n4 AI Overview (Frage zu Apps)");
                 let command = match prompt("KI-Auswahl")?.as_deref() {
                     Some("1") => AiAction::Models,
-                    Some("2") => {
-                        let ram = match prompt("Freier RAM in MiB (1..1048576)")?.and_then(|s| s.parse::<u64>().ok()).filter(|v| (1..=1048576).contains(v)) { Some(v) => v, None => { eprintln!("Ungültiger RAM-Wert."); continue; } };
-                        AiAction::Recommend { available_ram_mb: Some(ram) }
-                    }
+                    Some("2") => AiAction::Recommend { available_ram_mb: None },
+                    Some("4") => match prompt("Frage, z. B. Bildbearbeitung für Fotos")? { Some(question) => AiAction::Overview { question, model: None, sources: 5 }, None => continue },
                     Some("3") => {
                         let response = match prompt("Antwort-JSON-Pfad")? { Some(s) => s.into(), None => continue };
                         let sources = match prompt("Quellen-JSON-Pfad")? { Some(s) => s.into(), None => continue };

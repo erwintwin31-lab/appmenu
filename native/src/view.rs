@@ -1256,6 +1256,28 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         mute(p, s.tr("ai.mute"))
     ]
     .spacing(10);
+    let input = text_input(&s.tr("ai.placeholder"), &s.ai_q)
+        .on_input(Message::AiQuery)
+        .on_submit(Message::AiAsk)
+        .size(15)
+        .padding(0)
+        .style(th::search(p));
+    col = col.push(
+        container(
+            row![
+                ico("spark", 22.0, p.mute),
+                input,
+                primary(p, s.tr("ai.ask"), (!s.ai_busy).then_some(Message::AiAsk))
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .height(54)
+        .padding([0, 10])
+        .align_y(Alignment::Center)
+        .style(th::search_box(p, false)),
+    );
+    col = col.push(ai_result(s, p));
     let Some(res) = &s.ai else {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
     };
@@ -1302,7 +1324,21 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         let mut rec = column![label(s.tr("ai.recommend"), 14.0, p.text).font(BOLD)].spacing(6);
         let model = g("model");
         if !model.is_empty() {
-            rec = rec.push(label(model, 20.0, p.at).font(BOLD));
+            rec = rec.push(label(model.clone(), 20.0, p.at).font(BOLD));
+        }
+        if let Some(ram) = v.get("available_ram_mb").and_then(Value::as_u64) {
+            rec = rec.push(label(
+                s.trf("ai.freeRam", &[("ram", &ram.to_string())]),
+                13.0,
+                p.text,
+            ));
+        }
+        if !model.is_empty() && v.get("installed").and_then(Value::as_bool) != Some(true) {
+            rec = rec.push(label(
+                s.trf("ai.download", &[("model", &model)]),
+                13.0,
+                p.text,
+            ));
         }
         rec = rec.push(label(g("reason"), 13.0, p.mute));
         col = col.push(
@@ -1313,6 +1349,90 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         );
     }
     col.into()
+}
+
+/// Result of an AI Overview question: status, verified quotes, sources.
+fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
+    if s.ai_busy {
+        return spinner_text(p, s.tr("ai.running"));
+    }
+    let v = match &s.ai_res {
+        None => return space().height(0).into(),
+        Some(Err(e)) => return note(p, "bad", e.clone()),
+        Some(Ok(v)) => v,
+    };
+    let str_of = |x: &Value| x.as_str().unwrap_or_default().to_string();
+    let (kind, text) = match v["ai"].as_str().unwrap_or("") {
+        "ok" => ("ok", s.trf("ai.ok", &[("model", &str_of(&v["model"]))])),
+        "offline" => ("info", s.tr("ai.offlineHits")),
+        "no_model" => (
+            "warn",
+            s.trf(
+                "ai.noModel",
+                &[("model", v["recommended"].as_str().unwrap_or("qwen3:1.7b"))],
+            ),
+        ),
+        "model_missing" => ("warn", s.tr("ai.modelMissing")),
+        "no_sources" => ("info", s.tr("ai.noSources")),
+        _ => ("warn", s.tr("ai.failed")),
+    };
+    let mut col = column![note(p, kind, text)].spacing(10);
+    for q in v["quotes"].as_array().into_iter().flatten() {
+        let n = q["source_id"].as_u64().unwrap_or(0);
+        col = col.push(
+            button(
+                column![
+                    label(format!("“{}”", str_of(&q["quote"])), 15.0, p.text).line_height(1.5),
+                    label(format!("— [{n}] {}", str_of(&q["title"])), 12.5, p.mute)
+                ]
+                .spacing(6),
+            )
+            .width(Fill)
+            .padding(14)
+            .style(th::card_button(p, false))
+            .on_press(Message::AiOpen(n)),
+        );
+    }
+    if let Some(n) = v["rejected"].as_u64().filter(|n| *n > 0) {
+        col = col.push(label(
+            s.trf("ai.rejected", &[("n", &n.to_string())]),
+            12.5,
+            p.mute,
+        ));
+    }
+    let sources = v["sources"].as_array().cloned().unwrap_or_default();
+    if !sources.is_empty() {
+        col = col.push(h2(p, s.tr("ai.sources")));
+        for src in sources {
+            let n = src["source_id"].as_u64().unwrap_or(0);
+            col = col.push(
+                button(
+                    row![
+                        container(label(n.to_string(), 14.0, p.at).font(BOLD))
+                            .width(38)
+                            .height(38)
+                            .center_x(38)
+                            .center_y(38)
+                            .style(th::icon_box(p, 10.0)),
+                        column![
+                            label(str_of(&src["title"]), 14.5, p.text).font(SEMI),
+                            label(clip(&str_of(&src["summary"]), 90), 12.5, p.mute)
+                        ]
+                        .spacing(2)
+                        .width(Fill),
+                        label(str_of(&src["id"]), 12.0, p.mute)
+                    ]
+                    .spacing(14)
+                    .align_y(Alignment::Center),
+                )
+                .width(Fill)
+                .padding([10, 16])
+                .style(th::card_button(p, false))
+                .on_press(Message::AiOpen(n)),
+            );
+        }
+    }
+    col.push(label(s.tr("ai.footer"), 12.5, p.mute)).into()
 }
 
 // ---- overview ------------------------------------------------------------

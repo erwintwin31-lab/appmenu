@@ -1,5 +1,5 @@
 //! Linux Flatpak store backend (Flathub). User installation only, never a shell.
-mod catalog;
+pub(crate) mod catalog;
 mod id;
 mod parse;
 mod policy;

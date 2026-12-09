@@ -168,6 +168,10 @@ pub enum Message {
     Installed(Vec<Result<Value, String>>),
     Updates(Vec<Result<Value, String>>),
     Ai(Vec<Result<Value, String>>),
+    AiQuery(String),
+    AiAsk,
+    AiDone(u64, Result<Value, String>),
+    AiOpen(u64),
     SetSurface(Surface),
     SetAppearance(Appearance),
     SetAccent(String),
@@ -235,6 +239,10 @@ pub struct State {
     pub installed: Lists,
     pub updates: Lists,
     pub ai: Option<Vec<Result<Value, String>>>,
+    pub ai_q: String,
+    pub ai_busy: bool,
+    pub ai_res: Option<Result<Value, String>>,
+    ai_seq: u64,
     pub icons: HashMap<String, Option<image::Handle>>,
     pub width: f32,
     pub user: String,
@@ -279,6 +287,10 @@ impl State {
             installed: Lists::default(),
             updates: Lists::default(),
             ai: None,
+            ai_q: String::new(),
+            ai_busy: false,
+            ai_res: None,
+            ai_seq: 0,
             icons: HashMap::new(),
             width: 1190.0,
             user: format!("{user} @ {}", hostname()),
@@ -714,6 +726,40 @@ impl State {
                 self.updates = lists(r);
             }
             Message::Ai(r) => self.ai = Some(r),
+            Message::AiQuery(q) => self.ai_q = q,
+            Message::AiAsk => {
+                let q = self.ai_q.trim().to_string();
+                if q.chars().count() < 2 {
+                    self.toast(self.tr("store.min"));
+                    return Task::none();
+                }
+                self.ai_seq += 1;
+                self.ai_busy = true;
+                self.ai_res = None;
+                let seq = self.ai_seq;
+                return Task::perform(call(args(&["ai", "overview", &q])), move |r| {
+                    Message::AiDone(seq, r)
+                });
+            }
+            Message::AiDone(seq, r) => {
+                if seq == self.ai_seq {
+                    self.ai_busy = false;
+                    self.ai_res = Some(r);
+                }
+            }
+            Message::AiOpen(n) => {
+                let src = self
+                    .ai_res
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|v| v.get("sources"))
+                    .and_then(Value::as_array)
+                    .and_then(|l| l.iter().find(|s| s["source_id"].as_u64() == Some(n)))
+                    .and_then(|s| AppItem::from_value(s, default_source()));
+                if let Some(a) = src {
+                    return self.update(Message::Open(Box::new(a)));
+                }
+            }
             Message::SetSurface(s) => {
                 self.cfg.surface = s;
                 self.cfg.save();

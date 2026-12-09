@@ -14,10 +14,15 @@ enum Kind {
     Direct,
 }
 
-fn cli_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+/// The bundled CLI; on Windows the resource is `appmenu-cli.exe`
+/// (see tauri.windows.conf.json).
+pub(crate) fn cli_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let path = app
         .path()
-        .resolve("appmenu-cli", tauri::path::BaseDirectory::Resource)
+        .resolve(
+            format!("appmenu-cli{}", std::env::consts::EXE_SUFFIX),
+            tauri::path::BaseDirectory::Resource,
+        )
         .map_err(|e| e.to_string())?;
     let path = std::fs::canonicalize(path)
         .map_err(|_| "Die mitgelieferte CLI wurde nicht gefunden.".to_string())?;
