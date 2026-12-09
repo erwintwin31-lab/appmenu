@@ -80,6 +80,14 @@ npm run dev
 
 Use `npm run build` to package the app. Existing GitHub Actions workflows also handle builds and generated assets; native packaging still needs to be tested on each target platform.
 
+## Recent updates
+
+Added automatically after each pull request is merged into `main`.
+
+<!-- recent-updates:start -->
+_No entries yet._
+<!-- recent-updates:end -->
+
 ## Roadmap
 
 Planned work, not a list of completed features:
