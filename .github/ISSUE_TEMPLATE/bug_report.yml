@@ -1,19 +1,19 @@
 name: Bug report
-description: Melde einen Fehler in Appmenu.
+description: Report a bug in Appmenu.
 labels: [bug]
 body:
   - type: textarea
     id: description
-    attributes: {label: Beschreibung, description: Was funktioniert nicht?}
+    attributes: {label: Description, description: What is not working?}
     validations: {required: true}
   - type: textarea
     id: steps
-    attributes: {label: Schritte, description: Wie kann der Fehler reproduziert werden?}
+    attributes: {label: Steps to reproduce, description: How can the bug be reproduced?}
     validations: {required: true}
   - type: dropdown
     id: platform
-    attributes: {label: Plattform, options: [Linux, Windows, Beide]}
+    attributes: {label: Platform, options: [Linux, Windows, Both]}
     validations: {required: true}
   - type: textarea
     id: logs
-    attributes: {label: Logs, description: Fehlermeldungen oder Logs, falls vorhanden}
+    attributes: {label: Logs, description: Error messages or logs if available}

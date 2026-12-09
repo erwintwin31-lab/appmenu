@@ -1,17 +1,17 @@
-## Zweck
-<!-- Kurz beschreiben, was dieser PR ändert. -->
+## Purpose
+<!-- Briefly describe what this pull request changes. -->
 
 ## Issue
-Closes #<!-- Issue-Nummer -->
+Closes #<!-- Issue number -->
 
-## Änderungen
+## Changes
 - 
 
 ## Tests
 - [ ] `npm test`
 - [ ] `cargo test` in `src-tauri`
-- [ ] Linux-Build geprüft
-- [ ] Windows-Build geprüft
+- [ ] Linux build checked
+- [ ] Windows build checked
 
-## Hinweise
-<!-- Breaking Changes, Screenshots, offene Fragen. -->
+## Notes
+<!-- Breaking changes, screenshots, open questions. -->
