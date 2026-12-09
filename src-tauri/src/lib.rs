@@ -13,6 +13,7 @@ mod ai;
 #[cfg(target_os = "linux")]
 mod flatpak;
 mod packages;
+mod pacman;
 mod safety;
 mod terminal;
 
@@ -712,7 +713,18 @@ pub fn run() {
                 flatpak::store_job,
                 flatpak::store_launch,
                 flatpak::store_uninstall,
-                flatpak::store_open_link
+                flatpak::store_open_link,
+                flatpak::store_tag,
+                pacman::pkg_status,
+                pacman::pkg_search,
+                pacman::pkg_detail,
+                pacman::pkg_tag,
+                pacman::pkg_installed,
+                pacman::pkg_updates,
+                pacman::pkg_install,
+                pacman::pkg_remove,
+                pacman::pkg_system_update,
+                pacman::pkg_launch
             ]);
 
     #[cfg(not(target_os = "linux"))]

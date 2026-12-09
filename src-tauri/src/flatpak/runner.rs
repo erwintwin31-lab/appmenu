@@ -59,7 +59,12 @@ fn flatpak_path() -> Result<PathBuf, String> {
 }
 
 fn command(args: &[String]) -> Result<Command, String> {
-    let mut c = Command::new(flatpak_path()?);
+    Ok(command_for(&flatpak_path()?, args))
+}
+
+/// Same hardened command for another absolute program (pacman, pkexec, checkupdates).
+fn command_for(program: &Path, args: &[String]) -> Command {
+    let mut c = Command::new(program);
     c.args(args)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -70,7 +75,7 @@ fn command(args: &[String]) -> Result<Command, String> {
             c.env(key, value);
         }
     }
-    Ok(c)
+    c
 }
 
 fn read_capped<R: Read + Send + 'static>(mut r: R, max: usize) -> JoinHandle<Vec<u8>> {
@@ -114,11 +119,31 @@ fn join(handle: Option<JoinHandle<Vec<u8>>>) -> String {
 
 /// Runs flatpak, captures at most `max` bytes per stream and kills it after `timeout`.
 pub fn run(args: &[String], timeout: Duration, max: usize) -> Result<Output, String> {
-    let mut child = command(args)?
+    capture(command(args)?, "flatpak", timeout, max)
+}
+
+/// Runs another absolute program with the same limits as `run`.
+#[allow(dead_code)]
+pub fn run_program(
+    program: &Path,
+    args: &[String],
+    timeout: Duration,
+    max: usize,
+) -> Result<Output, String> {
+    let name = program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Programm")
+        .to_string();
+    capture(command_for(program, args), &name, timeout, max)
+}
+
+fn capture(mut cmd: Command, name: &str, timeout: Duration, max: usize) -> Result<Output, String> {
+    let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("flatpak konnte nicht gestartet werden: {e}"))?;
+        .map_err(|e| format!("{name} konnte nicht gestartet werden: {e}"))?;
     let out = child.stdout.take().map(|o| read_capped(o, max));
     let err = child.stderr.take().map(|o| read_capped(o, max));
     let status = wait(&mut child, timeout);
@@ -162,11 +187,36 @@ fn pump<R: Read + Send + 'static>(mut r: R, sink: Sink) -> JoinHandle<()> {
 
 /// Runs flatpak and forwards output lines to `sink` while it runs.
 pub fn run_streamed(args: &[String], timeout: Duration, sink: Sink) -> Result<Option<i32>, String> {
-    let mut child = command(args)?
+    stream(command(args)?, "flatpak", timeout, sink)
+}
+
+/// Streams another absolute program (for example `pkexec pacman`).
+#[allow(dead_code)]
+pub fn run_program_streamed(
+    program: &Path,
+    args: &[String],
+    timeout: Duration,
+    sink: Sink,
+) -> Result<Option<i32>, String> {
+    let name = program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Programm")
+        .to_string();
+    stream(command_for(program, args), &name, timeout, sink)
+}
+
+fn stream(
+    mut cmd: Command,
+    name: &str,
+    timeout: Duration,
+    sink: Sink,
+) -> Result<Option<i32>, String> {
+    let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("flatpak konnte nicht gestartet werden: {e}"))?;
+        .map_err(|e| format!("{name} konnte nicht gestartet werden: {e}"))?;
     let h1 = child.stdout.take().map(|o| pump(o, sink.clone()));
     let h2 = child.stderr.take().map(|o| pump(o, sink));
     let status = wait(&mut child, timeout);
@@ -211,6 +261,18 @@ pub fn open_url(url: &str) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("Link konnte nicht geöffnet werden: {e}"))?;
+    detach(child);
+    Ok(())
+}
+
+/// Starts another absolute program detached with the desktop environment (app launch).
+#[allow(dead_code)]
+pub fn spawn_program_detached(program: &Path, args: &[String]) -> Result<(), String> {
+    let child = desktop_command(program, args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Start fehlgeschlagen: {e}"))?;
     detach(child);
     Ok(())
 }

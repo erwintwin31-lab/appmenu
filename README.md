@@ -9,6 +9,8 @@ A modular Swiss-army-knife desktop app for finding software, reviewing downloads
 ## Features
 
 - Linux: a Flathub app store with start page, categories, search, screenshots, permissions with a risk rating, licenses and links. Apps install for your own account only (`flatpak --user`), never with sudo.
+- Arch / CachyOS: the same search also finds packages from your pacman repositories (`core`, `extra`, `multilib`, `cachyos*`), with source badges and a filter (All / Flathub / Repos / AUR). Repository installs run `pacman -S --needed` through polkit after a confirmation and are refused while updates are pending (no partial upgrades); kernel, base system and package manager are never removed. The AUR is opt-in: Appmenu shows the PKGBUILD with notes and builds only visibly in a terminal through `paru` or `yay`.
+- Tags: Flathub categories and subcategories, pacman groups and AUR keywords are clickable and open a page with every app that carries the tag.
 - Find Windows apps through winget, select multiple programs and review package details before installation.
 - Install for your own account using `--scope user`, when supported by the package. No attempt to bypass administrator requirements or device policies.
 - Inspect local EXE/MSI files: SHA-256 checksums, suspicious double extensions and internet-origin marks. These checks are not a malware verdict.
@@ -52,9 +54,16 @@ appmenu-cli update --all
 appmenu-cli launch org.kde.krita
 appmenu-cli remove org.kde.krita
 appmenu-cli setup                   # add Flathub for your account
+appmenu-cli tag Graphics/2DGraphics  # every Flathub app with this tag
+appmenu-cli pkg search gimp --aur    # pacman repositories (+ AUR, opt-in)
+appmenu-cli pkg detail spotify --aur --pkgbuild
+appmenu-cli pkg install gimp         # sudo pacman -S --needed, after confirmation
+appmenu-cli pkg group kde-applications
+appmenu-cli pkg updates              # checkupdates + AUR helper
+appmenu-cli pkg upgrade              # full system update (paru -Syu or sudo pacman -Syu)
 ```
 
-On Windows, `search`, `detail` and `install` use winget. Side effects always need a confirmation (`JA` in the terminal or `--yes`); the CLI never elevates privileges or runs arbitrary shell commands.
+On Windows, `search`, `detail` and `install` use winget. Side effects always need a confirmation (`JA` in the terminal or `--yes`); the CLI never runs arbitrary shell commands. Only `pkg install/remove/upgrade` call `sudo pacman` (or the AUR helper) visibly in your terminal, so you see every prompt.
 
 ### Build from source
 
