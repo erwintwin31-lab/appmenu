@@ -11,6 +11,8 @@ pub struct Config {
     pub accent: String,
     pub lang: Lang,
     pub aur: bool,
+    /// Windows: Chocolatey is optional and needs UAC, so it is opt-in.
+    pub choco: bool,
     pub motion: bool,
 }
 
@@ -22,6 +24,7 @@ impl Default for Config {
             accent: "glas".into(),
             lang: Lang::detect(),
             aur: false,
+            choco: false,
             motion: true,
         }
     }
@@ -47,6 +50,7 @@ impl Config {
             accent: accent.into(),
             lang: s("lang").map(Lang::from_key).unwrap_or(d.lang),
             aur: v.get("aur").and_then(Value::as_bool).unwrap_or(false),
+            choco: v.get("choco").and_then(Value::as_bool).unwrap_or(false),
             motion: v.get("motion").and_then(Value::as_bool).unwrap_or(true),
         }
     }
@@ -58,6 +62,7 @@ impl Config {
             "accent": self.accent,
             "lang": self.lang.key(),
             "aur": self.aur,
+            "choco": self.choco,
             "motion": self.motion,
         })
     }
@@ -96,6 +101,7 @@ mod tests {
             accent: "violett".into(),
             lang: Lang::De,
             aur: true,
+            choco: true,
             motion: false,
         };
         let back = Config::from_value(&c.to_value());
@@ -103,7 +109,8 @@ mod tests {
         assert_eq!(back.appearance, Appearance::Light);
         assert_eq!(back.accent, "violett");
         assert_eq!(back.lang, Lang::De);
-        assert!(back.aur && !back.motion);
+        assert!(back.aur && back.choco && !back.motion);
+        assert!(!Config::from_value(&json!({})).choco);
         let bad = Config::from_value(&json!({"accent": "#evil", "surface": 3}));
         assert_eq!(bad.accent, "glas");
         assert_eq!(bad.surface, Surface::Glass);

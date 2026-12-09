@@ -11,7 +11,7 @@ mod model;
 mod theme;
 mod view;
 
-use backend::{args, call, call_all};
+use backend::{args, call, call_all, call_chain};
 use config::Config;
 use i18n::{t, tf, Lang};
 use iced::animation::{Animation, Easing};
@@ -40,6 +40,39 @@ pub const SECTIONS: [&str; 14] = [
     "System",
     "Utility",
 ];
+/// Store sections on Windows (WinGet tags, see `appmenu-cli browse`).
+pub const WIN_SECTIONS: [&str; 11] = [
+    "popular",
+    "browser",
+    "development",
+    "games",
+    "graphics",
+    "video",
+    "music",
+    "office",
+    "communication",
+    "security",
+    "utilities",
+];
+
+/// Store sections of this platform.
+pub fn sections() -> &'static [&'static str] {
+    if LINUX {
+        &SECTIONS
+    } else {
+        &WIN_SECTIONS
+    }
+}
+
+/// Source of browse, tag and search rows that do not name one.
+pub fn default_source() -> Source {
+    if LINUX {
+        Source::Flathub
+    } else {
+        Source::Winget
+    }
+}
+
 pub const SEARCH_ID: &str = "store-search";
 pub const MAIN_ID: &str = "main-scroll";
 pub const LIMIT: usize = 5;
@@ -95,6 +128,7 @@ impl Page {
 #[derive(Debug, Clone)]
 pub enum Modal {
     Install(Vec<AppItem>),
+    Update(Vec<AppItem>),
     Remove(AppItem),
     Job {
         title: String,
@@ -123,6 +157,7 @@ pub enum Message {
     AskInstall(Vec<AppItem>),
     InstallSelected,
     AskRemove(AppItem),
+    AskUpdate(Vec<AppItem>),
     Confirm,
     CloseModal,
     JobDone(Result<Value, String>),
@@ -138,6 +173,7 @@ pub enum Message {
     SetAccent(String),
     SetLang(Lang),
     SetAur(bool),
+    SetChoco(bool),
     SetMotion(bool),
     ToggleLight,
     SystemMode(iced::theme::Mode),
@@ -176,6 +212,8 @@ pub struct Lists {
     pub loaded: bool,
     pub loading: bool,
     pub error: Option<String>,
+    /// Problems of optional sources (e.g. Scoop not installed).
+    pub notes: Vec<String>,
 }
 
 pub struct State {
@@ -367,7 +405,7 @@ impl State {
     fn load_section(&mut self, section: String) -> Task<Message> {
         self.store.section = section.clone();
         self.store.error = None;
-        if !LINUX || self.store.browse.contains_key(&section) {
+        if self.store.browse.contains_key(&section) {
             return Task::none();
         }
         self.store.loading = true;
@@ -377,26 +415,27 @@ impl State {
         })
     }
 
-    fn load_installed(&mut self) -> Task<Message> {
-        if !LINUX {
-            return Task::none();
+    /// The same query for every source of this platform: Flatpak + pacman on
+    /// Linux; WinGet + Scoop (+ Chocolatey when enabled) on Windows.
+    fn per_source(&self, verb: &str) -> Vec<Vec<String>> {
+        if LINUX {
+            return vec![args(&[verb]), args(&["pkg", verb])];
         }
+        let mut cmds = vec![args(&[verb]), args(&["scoop", verb])];
+        if self.cfg.choco {
+            cmds.push(args(&["choco", verb]));
+        }
+        cmds
+    }
+
+    fn load_installed(&mut self) -> Task<Message> {
         self.installed.loading = true;
-        Task::perform(
-            call_all(vec![args(&["list"]), args(&["pkg", "list"])]),
-            Message::Installed,
-        )
+        Task::perform(call_all(self.per_source("list")), Message::Installed)
     }
 
     fn load_updates(&mut self) -> Task<Message> {
-        if !LINUX {
-            return Task::none();
-        }
         self.updates.loading = true;
-        Task::perform(
-            call_all(vec![args(&["updates"]), args(&["pkg", "updates"])]),
-            Message::Updates,
-        )
+        Task::perform(call_all(self.per_source("updates")), Message::Updates)
     }
 
     fn load_ai(&mut self) -> Task<Message> {
@@ -413,7 +452,9 @@ impl State {
                 args(&["pkg", "detail", full])
             }
             Source::Aur => args(&["pkg", "detail", &a.name, "--aur"]),
-            _ => args(&["detail", &a.id]),
+            Source::Scoop => args(&["scoop", "detail", scoop_spec(a)]),
+            Source::Choco => args(&["choco", "detail", &a.name]),
+            Source::Flathub | Source::Winget => args(&["detail", &a.id]),
         }
     }
 
@@ -449,6 +490,11 @@ impl State {
                         p.push("--aur".into());
                     }
                     cmds.push(p);
+                } else {
+                    cmds.push(args(&["scoop", "search", &q]));
+                    if self.cfg.choco {
+                        cmds.push(args(&["choco", "search", &q]));
+                    }
                 }
                 let q2 = q.clone();
                 return Task::perform(call_all(cmds), move |r| Message::Searched(q2.clone(), r));
@@ -458,7 +504,7 @@ impl State {
                 self.store.loading = false;
                 match r {
                     Ok(v) => {
-                        let items = AppItem::list(&v, Source::Flathub);
+                        let items = AppItem::list(&v, default_source());
                         let t = self.icon_tasks(&items);
                         self.store.browse.insert(section, items);
                         return t;
@@ -474,12 +520,10 @@ impl State {
                     match r {
                         Ok(v) => items.extend(AppItem::list(
                             &v,
-                            if LINUX && i == 0 {
-                                Source::Flathub
-                            } else if LINUX {
+                            if LINUX && i > 0 {
                                 Source::Repo
                             } else {
-                                Source::Winget
+                                default_source()
                             },
                         )),
                         Err(e) => errors.push(e),
@@ -547,7 +591,7 @@ impl State {
                 match r {
                     Ok(v) => {
                         let def = if matches!(self.page, Page::Tag(TagKind::Flathub, _)) {
-                            Source::Flathub
+                            default_source()
                         } else {
                             Source::Repo
                         };
@@ -583,6 +627,11 @@ impl State {
             }
             Message::AskInstall(list) => self.open_modal(Modal::Install(list)),
             Message::AskRemove(a) => self.open_modal(Modal::Remove(a)),
+            Message::AskUpdate(list) => {
+                if !list.is_empty() {
+                    self.open_modal(Modal::Update(list));
+                }
+            }
             Message::Confirm => match self.modal.clone() {
                 Some(Modal::Install(list)) => {
                     let title = if list.len() == 1 {
@@ -590,19 +639,18 @@ impl State {
                     } else {
                         self.trf("modal.installTitle", &[("n", &list.len().to_string())])
                     };
-                    let mut cmd = args(&["install"]);
-                    cmd.extend(list.iter().map(|a| a.id.clone()));
-                    cmd.push("--yes".into());
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call(cmd), Message::JobDone);
+                    return Task::perform(call_chain(install_cmds(&list)), Message::JobDone);
+                }
+                Some(Modal::Update(list)) => {
+                    let title = self.trf("modal.updateTitle", &[("n", &list.len().to_string())]);
+                    self.open_modal(Modal::Job { title, done: None });
+                    return Task::perform(call_chain(update_cmds(&list)), Message::JobDone);
                 }
                 Some(Modal::Remove(a)) => {
                     let title = self.trf("modal.removeTitle", &[("name", &a.title)]);
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(
-                        call(args(&["remove", &a.id, "--yes"])),
-                        Message::JobDone,
-                    );
+                    return Task::perform(call(remove_args(&a)), Message::JobDone);
                 }
                 _ => self.modal = None,
             },
@@ -619,9 +667,15 @@ impl State {
                 if ok {
                     self.store.selected.clear();
                     self.installed.loaded = false;
+                    self.updates.loaded = false;
                     self.store.browse.clear();
                     let sec = self.store.section.clone();
                     let mut tasks = vec![self.load_section(sec)];
+                    match self.page {
+                        Page::Installed => tasks.push(self.load_installed()),
+                        Page::Updates => tasks.push(self.load_updates()),
+                        _ => {}
+                    }
                     if let Page::App(a) = self.page.clone() {
                         tasks.push(Task::perform(call(Self::detail_args(&a)), {
                             let id = a.id.clone();
@@ -679,6 +733,12 @@ impl State {
             Message::SetAur(on) => {
                 self.cfg.aur = on;
                 self.cfg.save();
+            }
+            Message::SetChoco(on) => {
+                self.cfg.choco = on;
+                self.cfg.save();
+                self.installed.loaded = false;
+                self.updates.loaded = false;
             }
             Message::SetMotion(on) => {
                 self.cfg.motion = on;
@@ -813,21 +873,95 @@ fn which(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Installed/updates lists. Linux: Flatpak apps and pacman packages.
+/// Windows: WinGet, Scoop and Chocolatey all show as app cards; a missing
+/// optional source (Scoop, Chocolatey) only adds a note.
 fn lists(r: Vec<Result<Value, String>>) -> Lists {
     let mut l = Lists {
         loaded: true,
         ..Default::default()
     };
-    let mut it = r.into_iter();
-    match it.next() {
-        Some(Ok(v)) => l.apps = AppItem::list(&v, Source::Flathub),
-        Some(Err(e)) => l.error = Some(e),
-        None => {}
-    }
-    if let Some(Ok(v)) = it.next() {
-        l.pkgs = AppItem::list(&v, Source::Repo);
+    for (i, res) in r.into_iter().enumerate() {
+        match (res, i) {
+            (Ok(v), 0) => l.apps = AppItem::list(&v, default_source()),
+            (Ok(v), _) if LINUX => l.pkgs = AppItem::list(&v, Source::Repo),
+            (Ok(v), _) => l.apps.extend(AppItem::list(&v, default_source())),
+            (Err(e), 0) => l.error = Some(e),
+            (Err(e), _) if !LINUX => l.notes.push(e),
+            (Err(_), _) => {}
+        }
     }
     l
+}
+
+/// `bucket/name` for Scoop, so the right manifest is used.
+fn scoop_spec(a: &AppItem) -> &str {
+    a.id.strip_prefix("scoop:").unwrap_or(&a.name)
+}
+
+/// Splits a selection by backend, keeping the order of first appearance.
+fn by_source(list: &[AppItem]) -> Vec<(Source, Vec<&AppItem>)> {
+    let mut groups: Vec<(Source, Vec<&AppItem>)> = Vec::new();
+    for a in list {
+        match groups.iter_mut().find(|g| g.0 == a.source) {
+            Some(g) => g.1.push(a),
+            None => groups.push((a.source, vec![a])),
+        }
+    }
+    groups
+}
+
+/// One backend call per source. `--yes` is the confirmation the user just
+/// gave in the dialog; Chocolatey still shows the Windows UAC prompt.
+fn batch_cmds(list: &[AppItem], verb: &str) -> Vec<Vec<String>> {
+    by_source(list)
+        .into_iter()
+        .filter_map(|(src, items)| {
+            let (mut cmd, names): (Vec<String>, Vec<String>) = match src {
+                Source::Scoop => (
+                    args(&["scoop", verb]),
+                    items
+                        .iter()
+                        .map(|a| {
+                            if verb == "install" {
+                                scoop_spec(a).to_string()
+                            } else {
+                                a.name.clone()
+                            }
+                        })
+                        .collect(),
+                ),
+                Source::Choco => (
+                    args(&["choco", verb]),
+                    items.iter().map(|a| a.name.clone()).collect(),
+                ),
+                Source::Flathub | Source::Winget => {
+                    (args(&[verb]), items.iter().map(|a| a.id.clone()).collect())
+                }
+                // pacman/AUR only ever run in a visible terminal.
+                Source::Repo | Source::Aur => return None,
+            };
+            cmd.extend(names);
+            cmd.push("--yes".into());
+            Some(cmd)
+        })
+        .collect()
+}
+
+fn install_cmds(list: &[AppItem]) -> Vec<Vec<String>> {
+    batch_cmds(list, "install")
+}
+
+fn update_cmds(list: &[AppItem]) -> Vec<Vec<String>> {
+    batch_cmds(list, "update")
+}
+
+fn remove_args(a: &AppItem) -> Vec<String> {
+    match a.source {
+        Source::Scoop => args(&["scoop", "remove", &a.name, "--yes"]),
+        Source::Choco => args(&["choco", "remove", &a.name, "--yes"]),
+        _ => args(&["remove", &a.id, "--yes"]),
+    }
 }
 
 /// Short human summary of a finished backend job.
@@ -871,6 +1005,61 @@ mod tests {
         );
         assert_eq!(Page::Category("dat").nav_key(), "cat:dat");
         assert_eq!(Page::Settings.nav_key(), "settings");
+    }
+
+    fn item(v: serde_json::Value) -> AppItem {
+        AppItem::from_value(&v, Source::Winget).unwrap()
+    }
+
+    #[test]
+    fn commands_are_split_by_source() {
+        let list = vec![
+            item(serde_json::json!({"id": "Mozilla.Firefox", "source": "winget"})),
+            item(
+                serde_json::json!({"id": "scoop:extras/everything", "name": "everything", "source": "scoop"}),
+            ),
+            item(serde_json::json!({"id": "choco:git", "name": "git", "source": "choco"})),
+            item(serde_json::json!({"id": "VideoLAN.VLC", "source": "winget"})),
+            item(serde_json::json!({"id": "pkg:extra/gimp", "name": "gimp", "source": "repo"})),
+        ];
+        let s = |v: &[&str]| args(v);
+        assert_eq!(
+            install_cmds(&list),
+            vec![
+                s(&["install", "Mozilla.Firefox", "VideoLAN.VLC", "--yes"]),
+                s(&["scoop", "install", "extras/everything", "--yes"]),
+                s(&["choco", "install", "git", "--yes"]),
+            ]
+        );
+        assert_eq!(
+            update_cmds(&list[1..2]),
+            vec![s(&["scoop", "update", "everything", "--yes"])]
+        );
+        assert_eq!(
+            remove_args(&list[2]),
+            s(&["choco", "remove", "git", "--yes"])
+        );
+        assert_eq!(
+            remove_args(&list[0]),
+            s(&["remove", "Mozilla.Firefox", "--yes"])
+        );
+        assert_eq!(
+            State::detail_args(&list[1]),
+            s(&["scoop", "detail", "extras/everything"])
+        );
+    }
+
+    #[test]
+    fn optional_sources_only_add_notes() {
+        let l = lists(vec![
+            Ok(serde_json::json!({"items": [{"id": "A.B", "source": "winget"}]})),
+            Err("Scoop ist nicht installiert.".into()),
+        ]);
+        assert_eq!(l.apps.len(), 1);
+        assert!(l.error.is_none());
+        if !LINUX {
+            assert_eq!(l.notes.len(), 1);
+        }
     }
 
     #[test]

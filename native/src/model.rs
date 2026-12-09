@@ -1,4 +1,5 @@
-//! App entries as the backend reports them (Flathub, pacman repos, AUR, WinGet).
+//! App entries as the backend reports them (Flathub, pacman repos, AUR,
+//! WinGet, Scoop, Chocolatey).
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +8,8 @@ pub enum Source {
     Repo,
     Aur,
     Winget,
+    Scoop,
+    Choco,
 }
 
 impl Source {
@@ -16,17 +19,41 @@ impl Source {
             Source::Repo => "repo",
             Source::Aur => "aur",
             Source::Winget => "winget",
+            Source::Scoop => "scoop",
+            Source::Choco => "choco",
         }
     }
 
+    /// pacman/AUR packages: installed in a terminal, never from the app.
     pub fn is_pkg(self) -> bool {
         matches!(self, Source::Repo | Source::Aur)
+    }
+
+    /// Sources whose backend commands take a package name, not the id.
+    fn by_name(self) -> bool {
+        matches!(
+            self,
+            Source::Repo | Source::Aur | Source::Scoop | Source::Choco
+        )
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "repo" => Source::Repo,
+            "aur" => Source::Aur,
+            "flathub" | "flatpak" => Source::Flathub,
+            "winget" => Source::Winget,
+            "scoop" => Source::Scoop,
+            "choco" => Source::Choco,
+            _ => return None,
+        })
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct AppItem {
-    /// Backend id: Flatpak app id, `pkg:repo/name`, `aur:name` or WinGet id.
+    /// Backend id: Flatpak app id, `pkg:repo/name`, `aur:name`, WinGet id,
+    /// `scoop:bucket/name` or `choco:name`.
     pub id: String,
     /// Package name for pacman/AUR, otherwise the id.
     pub name: String,
@@ -40,7 +67,10 @@ pub struct AppItem {
     pub version: String,
     pub installed: bool,
     pub cachyos: bool,
+    /// pacman repository or Scoop bucket.
     pub repo: String,
+    /// Newer version on the updates page.
+    pub available: String,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -56,21 +86,16 @@ impl AppItem {
         if id.is_empty() {
             return None;
         }
-        let source = match v.get("source").and_then(Value::as_str) {
-            Some("repo") => Source::Repo,
-            Some("aur") => Source::Aur,
-            Some("flathub") | Some("flatpak") => Source::Flathub,
-            _ => default,
-        };
+        let source = v
+            .get("source")
+            .and_then(Value::as_str)
+            .and_then(Source::from_key)
+            .unwrap_or(default);
         let name = Some(s(v, "name"))
-            .filter(|n| !n.is_empty() && source.is_pkg())
+            .filter(|n| !n.is_empty() && source.by_name())
             .unwrap_or_else(|| {
-                if source.is_pkg() {
-                    id.rsplit('/')
-                        .next()
-                        .unwrap_or(&id)
-                        .trim_start_matches("aur:")
-                        .to_string()
+                if source.by_name() {
+                    id.rsplit(['/', ':']).next().unwrap_or(&id).to_string()
                 } else {
                     id.clone()
                 }
@@ -97,7 +122,11 @@ impl AppItem {
                 .unwrap_or_default(),
             installed: v.get("installed").and_then(Value::as_bool).unwrap_or(false),
             cachyos: v.get("cachyos").and_then(Value::as_bool).unwrap_or(false),
-            repo: s(v, "repo"),
+            repo: [s(v, "repo"), s(v, "bucket")]
+                .into_iter()
+                .find(|t| !t.is_empty())
+                .unwrap_or_default(),
+            available: s(v, "available"),
             id,
         })
     }
@@ -138,6 +167,32 @@ mod tests {
         assert_eq!(l[2].free, None);
         assert_eq!(l[3].title, "arch-install-scripts");
         assert!(l[3].installed);
+    }
+
+    #[test]
+    fn parses_windows_sources() {
+        let v = json!({"items": [
+            {"id": "Mozilla.Firefox", "nm": "Mozilla Firefox", "ver": "133.0", "source": "winget"},
+            {"id": "scoop:extras/everything", "name": "everything", "nm": "everything", "ver": "1.4", "source": "scoop", "bucket": "extras"},
+            {"id": "choco:git", "name": "git", "nm": "git", "ver": "2.47.0", "available": "2.47.1", "source": "choco"},
+            {"id": "scoop:main/7zip", "source": "scoop"}
+        ]});
+        let l = AppItem::list(&v, Source::Flathub);
+        assert_eq!(l.len(), 4);
+        assert_eq!(l[0].source, Source::Winget);
+        assert_eq!(l[0].name, "Mozilla.Firefox");
+        assert_eq!(l[1].source, Source::Scoop);
+        assert_eq!(
+            (l[1].name.as_str(), l[1].repo.as_str()),
+            ("everything", "extras")
+        );
+        assert_eq!(l[2].source, Source::Choco);
+        assert_eq!(
+            (l[2].version.as_str(), l[2].available.as_str()),
+            ("2.47.0", "2.47.1")
+        );
+        assert_eq!(l[3].name, "7zip");
+        assert!(!Source::Scoop.is_pkg() && !Source::Choco.is_pkg());
     }
 
     #[test]

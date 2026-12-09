@@ -47,6 +47,59 @@ pub async fn call_all(cmds: Vec<Vec<String>>) -> Vec<Result<Value, String>> {
     iced::futures::future::join_all(jobs).await
 }
 
+/// Error text when a finished command reports failure inside its JSON
+/// (`"ok": false`, also per entry in `results`), as Scoop and Chocolatey do.
+pub fn failed(v: &Value) -> Option<String> {
+    let bad = |x: &Value| x.get("ok").and_then(Value::as_bool) == Some(false);
+    let step = std::iter::once(v)
+        .chain(
+            v.get("results")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .find(|x| bad(x))?;
+    let who = step
+        .get("names")
+        .and_then(Value::as_array)
+        .map(|n| {
+            n.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .or_else(|| {
+            step.get("name")
+                .or(step.get("id"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    let code = step
+        .get("code")
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "?".into());
+    Some(format!("{who} (exit code {code})").trim_start().to_string())
+}
+
+/// Runs commands one after another and stops at the first failure.
+/// Installers must not overlap, and every Chocolatey step shows its own UAC
+/// prompt.
+pub async fn call_chain(cmds: Vec<Vec<String>>) -> Result<Value, String> {
+    let mut done = Vec::new();
+    for cmd in cmds {
+        let v = call(cmd).await?;
+        if let Some(e) = failed(&v) {
+            return Err(e);
+        }
+        done.push(v);
+    }
+    Ok(match done.len() {
+        1 => done.remove(0),
+        _ => Value::Array(done),
+    })
+}
+
 pub fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
@@ -159,6 +212,44 @@ mod tests {
     fn arguments_are_parsed_like_the_cli() {
         assert!(parse(&args(&["search", "firefox"])).is_ok());
         assert!(parse(&args(&["no-such-command"])).is_err());
+    }
+
+    #[test]
+    fn windows_commands_parse_like_the_cli() {
+        for cmd in [
+            &["scoop", "search", "7zip"][..],
+            &["scoop", "detail", "extras/everything"],
+            &[
+                "scoop",
+                "install",
+                "main/7zip",
+                "extras/everything",
+                "--yes",
+            ],
+            &["scoop", "remove", "main/7zip", "--yes"],
+            &["scoop", "update", "7zip", "--yes"],
+            &["choco", "search", "git"],
+            &["choco", "install", "git", "--yes"],
+            &["choco", "update", "git", "--yes"],
+            &["update", "Mozilla.Firefox", "--yes"],
+        ] {
+            assert!(parse(&args(cmd)).is_ok(), "{cmd:?}");
+        }
+    }
+
+    #[test]
+    fn failures_inside_json_are_errors() {
+        use serde_json::json;
+        assert_eq!(failed(&json!({"ok": true, "names": ["7zip"]})), None);
+        assert_eq!(
+            failed(&json!({"ok": false, "code": 1, "names": ["7zip"]})).as_deref(),
+            Some("7zip (exit code 1)")
+        );
+        assert!(failed(
+            &json!({"results": [{"id": "a", "ok": true}, {"id": "b", "ok": false, "code": 5}]})
+        )
+        .is_some_and(|e| e.starts_with("b ")));
+        assert_eq!(failed(&json!({"message": "Alles aktuell"})), None);
     }
 
     #[test]
