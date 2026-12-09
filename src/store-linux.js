@@ -61,9 +61,7 @@
       updatesTitle: 'Updates', updatesMute: 'Updates for apps in your account.', noUpdates: 'Everything is up to date.', updateAll: 'Update all', update: 'Update',
       checking: 'Checking for updates …',
       removeTitle: 'Remove {name}?', removeText: 'The app is removed from your account. Personal data in ~/.var/app stays unless you delete it.',
-      noFlatpak: 'Flatpak is not installed. Install it with your package manager, then restart Appmenu.',
-      noFlathub: 'Flathub is not set up for your account yet.', addFlathub: 'Set up Flathub',
-      addTitle: 'Add Flathub for your account?', addText: 'Appmenu adds the official source https://dl.flathub.org for your user account only (flatpak remote-add --user).',
+      noFlatpak: 'Flatpak is not installed. Install it with your package manager, then restart Appmenu.', flathubBusy: 'Setting up Flathub for your account …', flathubFailed: 'Flathub could not be set up automatically:', retry: 'Try again', installFlatpak: 'Install Flatpak', flatpakMissing2: 'Flatpak is not installed yet. Install it to get Flathub apps; repository packages already work.',
       root: 'Appmenu runs as root. Installing is disabled; please start it as a normal user.',
       demo: 'Demo data: nothing is installed in this preview.', launched: 'Start command sent.', viaApi: 'Flathub', viaLocal: 'local Flatpak data'
     },
@@ -96,9 +94,7 @@
       updatesTitle: 'Updates', updatesMute: 'Updates für Apps in deinem Benutzerkonto.', noUpdates: 'Alles ist aktuell.', updateAll: 'Alle aktualisieren', update: 'Aktualisieren',
       checking: 'Suche nach Updates …',
       removeTitle: '{name} entfernen?', removeText: 'Die App wird aus deinem Benutzerkonto entfernt. Persönliche Daten in ~/.var/app bleiben erhalten, bis du sie löschst.',
-      noFlatpak: 'Flatpak ist nicht installiert. Installiere es über deinen Paketmanager und starte Appmenu neu.',
-      noFlathub: 'Flathub ist für dein Benutzerkonto noch nicht eingerichtet.', addFlathub: 'Flathub einrichten',
-      addTitle: 'Flathub für dein Benutzerkonto hinzufügen?', addText: 'Appmenu fügt die offizielle Quelle https://dl.flathub.org nur für dein Benutzerkonto hinzu (flatpak remote-add --user).',
+      noFlatpak: 'Flatpak ist nicht installiert. Installiere es über deinen Paketmanager und starte Appmenu neu.', flathubBusy: 'Flathub wird für dein Benutzerkonto eingerichtet …', flathubFailed: 'Flathub konnte nicht automatisch eingerichtet werden:', retry: 'Erneut versuchen', installFlatpak: 'Flatpak installieren', flatpakMissing2: 'Flatpak ist noch nicht installiert. Installiere es, um Flathub-Apps zu bekommen; Repo-Pakete funktionieren schon.',
       root: 'Appmenu läuft als root. Installationen sind gesperrt; bitte als normaler Benutzer starten.',
       demo: 'Demo-Daten: In dieser Vorschau wird nichts installiert.', launched: 'Startbefehl gesendet.', viaApi: 'Flathub', viaLocal: 'lokale Flatpak-Daten'
     },
@@ -131,9 +127,7 @@
       updatesTitle: 'Mises à jour', updatesMute: 'Mises à jour des apps de votre compte.', noUpdates: 'Tout est à jour.', updateAll: 'Tout mettre à jour', update: 'Mettre à jour',
       checking: 'Recherche de mises à jour …',
       removeTitle: 'Supprimer {name} ?', removeText: 'L’app est supprimée de votre compte. Les données personnelles dans ~/.var/app sont conservées.',
-      noFlatpak: 'Flatpak n’est pas installé. Installez-le avec votre gestionnaire de paquets, puis redémarrez Appmenu.',
-      noFlathub: 'Flathub n’est pas encore configuré pour votre compte.', addFlathub: 'Configurer Flathub',
-      addTitle: 'Ajouter Flathub pour votre compte ?', addText: 'Appmenu ajoute la source officielle https://dl.flathub.org pour votre compte uniquement (flatpak remote-add --user).',
+      noFlatpak: 'Flatpak n’est pas installé. Installez-le avec votre gestionnaire de paquets, puis redémarrez Appmenu.', flathubBusy: 'Configuration de Flathub pour votre compte …', flathubFailed: 'Flathub n’a pas pu être configuré automatiquement :', retry: 'Réessayer', installFlatpak: 'Installer Flatpak', flatpakMissing2: 'Flatpak n’est pas encore installé. Installez-le pour obtenir les apps Flathub ; les paquets des dépôts fonctionnent déjà.',
       root: 'Appmenu fonctionne en root. L’installation est désactivée ; lancez-le en utilisateur normal.',
       demo: 'Données de démo : rien n’est installé dans cet aperçu.', launched: 'Commande de lancement envoyée.', viaApi: 'Flathub', viaLocal: 'données Flatpak locales'
     }
@@ -166,8 +160,7 @@
     tagKeyword: 'Tag · AUR keyword', tagPages: 'Page {p} of {n}', tagAllCat: 'All apps in this category', pkgsCount: '{n} packages',
     flathubApps: 'Flathub apps', pkgsTitle: 'System packages', pkgsMute: 'Packages you installed explicitly with pacman or an AUR helper.',
     pkgsFilter: 'Filter packages …', pkgsShown: '{n} of {total}', pkgUpdMute: 'Arch only supports updating the whole system at once.',
-    pkgUpdNone: 'All system packages are up to date.', pkgUpdNoExact: 'Based on the local package database, which may be out of date.',
-    flatpakMissingPkg: 'Flatpak is not installed, so Flathub apps cannot be installed. Repository packages work.'
+    pkgUpdNone: 'All system packages are up to date.', pkgUpdNoExact: 'Based on the local package database, which may be out of date.'
   });
   Object.assign(T.de, {
     eyebrowPkg: 'Linux · Flathub · Repos · AUR', mutePkg: 'Flathub-Apps für dein Benutzerkonto, dazu Pakete aus deinen pacman-Repos (z. B. CachyOS, extra) und auf Wunsch aus dem AUR.',
@@ -196,8 +189,7 @@
     tagKeyword: 'Tag · AUR-Schlagwort', tagPages: 'Seite {p} von {n}', tagAllCat: 'Alle Apps dieser Kategorie', pkgsCount: '{n} Pakete',
     flathubApps: 'Flathub-Apps', pkgsTitle: 'Systempakete', pkgsMute: 'Pakete, die du ausdrücklich mit pacman oder einem AUR-Helfer installiert hast.',
     pkgsFilter: 'Pakete filtern …', pkgsShown: '{n} von {total}', pkgUpdMute: 'Arch unterstützt nur Updates des ganzen Systems auf einmal.',
-    pkgUpdNone: 'Alle Systempakete sind aktuell.', pkgUpdNoExact: 'Beruht auf der lokalen Paketdatenbank, die veraltet sein kann.',
-    flatpakMissingPkg: 'Flatpak ist nicht installiert, daher lassen sich keine Flathub-Apps installieren. Repo-Pakete funktionieren.'
+    pkgUpdNone: 'Alle Systempakete sind aktuell.', pkgUpdNoExact: 'Beruht auf der lokalen Paketdatenbank, die veraltet sein kann.'
   });
   Object.assign(T.fr, {
     eyebrowPkg: 'Linux · Flathub · Dépôts · AUR', mutePkg: 'Des apps Flathub pour votre compte, plus les paquets de vos dépôts pacman (p. ex. CachyOS, extra) et, sur demande, de l’AUR.',
@@ -226,8 +218,7 @@
     tagKeyword: 'Tag · mot-clé AUR', tagPages: 'Page {p} sur {n}', tagAllCat: 'Toutes les apps de cette catégorie', pkgsCount: '{n} paquets',
     flathubApps: 'Apps Flathub', pkgsTitle: 'Paquets système', pkgsMute: 'Paquets installés explicitement avec pacman ou un assistant AUR.',
     pkgsFilter: 'Filtrer les paquets …', pkgsShown: '{n} sur {total}', pkgUpdMute: 'Arch ne prend en charge que la mise à jour de tout le système en une fois.',
-    pkgUpdNone: 'Tous les paquets système sont à jour.', pkgUpdNoExact: 'D’après la base de paquets locale, qui peut être obsolète.',
-    flatpakMissingPkg: 'Flatpak n’est pas installé : les apps Flathub ne peuvent pas être installées. Les paquets des dépôts fonctionnent.'
+    pkgUpdNone: 'Tous les paquets système sont à jour.', pkgUpdNoExact: 'D’après la base de paquets locale, qui peut être obsolète.'
   });
   const PERM = {
     en: {network: 'Network access', ipc: 'Shared memory with the host (IPC)', display: 'Shows windows (Wayland)', x11: 'X11 display (can read other windows)', audio: 'Sound', printing: 'Printing',
@@ -329,10 +320,11 @@
     if (DEMO) return `<div class="info">${t('demo')}</div>`;
     const st = L.status;
     if (!st) return '';
-    if (!st.flatpak && hasPacman()) return st.root ? `<div class="bad">${t('root')}</div>` : `<div class="warn">${t('flatpakMissingPkg')}</div>`;
+    if (!st.flatpak && hasPacman()) return st.root ? `<div class="bad">${t('root')}</div>` : `<div class="warn" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1">${t('flatpakMissing2')}</span>${canPkg() ? `<button class="btn" onclick="lsPkgInstallDialog('pkg:extra/flatpak')">${t('installFlatpak')}</button>` : ''}</div>`;
     if (!st.flatpak) return `<div class="bad">${t('noFlatpak')}<pre>Arch / CachyOS:  sudo pacman -S flatpak\nDebian / Ubuntu: sudo apt install flatpak\nFedora:          sudo dnf install flatpak</pre></div>`;
     if (st.root) return `<div class="bad">${t('root')}</div>`;
-    if (!st.flathub) return `<div class="warn" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1">${t('noFlathub')}</span><button class="btn" onclick="lsAddRemoteDialog()">${t('addFlathub')}</button></div>`;
+    if (!st.flathub && L.flathubErr) return `<div class="warn" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1">${t('flathubFailed')} ${esc(L.flathubErr)}</span><button class="btn" onclick="lsAddRemote()">${t('retry')}</button></div>`;
+    if (!st.flathub) return `<div class="info"><span class="spin"></span>${t('flathubBusy')}</div>`;
     return '';
   }
   const canInstall = () => DEMO || (L.status && L.status.flatpak && L.status.flathub && !L.status.root);
@@ -352,7 +344,7 @@
     const head = L.results ? t('results', {q: esc(L.q)}) : t(L.section);
     let h = `<div class="ls-hero"><div class="eye" style="margin:0">${t(hasPacman() ? 'eyebrowPkg' : 'eyebrow')}</div><h1>${t('title')}</h1><div class="mute">${t(hasPacman() ? 'mutePkg' : 'mute')}</div></div>
       <div class="ls-search" style="margin-top:16px">${ic('search', 22)}<input id="ls-q" value="${esc(L.q)}" placeholder="${esc(t(hasPacman() ? 'searchAll' : 'search'))}" aria-label="${esc(t(hasPacman() ? 'searchAll' : 'search'))}" onkeydown="lsKey(event)" oninput="window.AppmenuLinuxStore.q=this.value">${L.results ? `<button class="ib" title="${esc(t('clear'))}" aria-label="${esc(t('clear'))}" onclick="lsClear()">${ic('plus', 16).replace('<svg', '<svg style="transform:rotate(45deg);width:16px;height:16px"')}</button>` : ''}<kbd>Enter</kbd></div>
-      <div class="ls-hint" style="margin-top:8px"><span><kbd>Enter</kbd> ${t('hintEnter')}</span><span><kbd>Tab</kbd> ${t('hintTab')}</span><span><kbd>${tr('kbd.ctrlK')}</kbd></span></div>
+      <div class="ls-hint" style="margin-top:8px"><span><kbd>Enter</kbd> ${t('hintEnter')}</span><span><kbd>Tab</kbd> ${t('hintTab')}</span></div>
       ${banner()}
       <div class="ls-chips" role="tablist">${SECTIONS.concat(CATEGORIES).map(s => `<button class="ls-chip ${!L.results && L.section === s ? 'on' : ''}" role="tab" aria-selected="${!L.results && L.section === s}" onclick="lsSection('${s}')">${t(s)}</button>`).join('')}</div>
       <div class="ls-section"><h2>${head}</h2>${L.source === 'flatpak-local' && L.results ? `<span class="ls-tag">${t('viaLocal')}</span>` : ''}${!L.results && CATEGORIES.includes(L.section) ? `<button class="ls-tagbtn" onclick="lsTag('flathub','${L.section}')">${ic('tag', 11)} ${t('tagAllCat')}</button>` : ''}<span class="ls-count">${L.loading ? '' : (list.length === 1 ? t('app1') : t('apps', {n: list.length}))}</span></div>${srcFilter()}`;
@@ -570,6 +562,7 @@
         await (src === 'pkg' ? loadPkgInstalled() : loadInstalled());
         if (kind === 'update') L.updates = null;
         if (src === 'pkg') { L.pkgUpd = null; for (const i of ids) delete L.det[i]; }
+        if (src === 'pkg' && ids.some(i => pkgName(i) === 'flatpak')) refreshStatus();
         if (S.v === 'storeJob') draw();
         break;
       }
@@ -609,14 +602,22 @@
     const r = await safe('store_uninstall', {id, confirmed: true});
     if (r) { toast(r.message); await loadInstalled(); draw(); }
   };
-  window.lsAddRemoteDialog = function () {
-    modal(`<b style="font-size:17px">${t('addTitle')}</b><p class="mute">${t('addText')}</p><div class="bar"><button class="btn g2" onclick="closeM()">${t('dlgCancel')}</button><div style="flex:1"></div><button class="btn" onclick="lsAddRemote()">${t('addFlathub')}</button></div>`);
-  };
+  // Flathub is part of the store: the official source is added for the user
+  // automatically (flatpak remote-add --user), no dialog and no account needed.
   window.lsAddRemote = async function () {
-    closeM();
-    const r = await safe('store_add_remote', {confirmed: true});
-    if (r) { toast(r.message); L.status = await safe('store_status') || L.status; draw(); }
+    if (DEMO || !L.status || !L.status.flatpak || L.status.flathub || L.status.root || L.flathubBusy) return;
+    L.flathubBusy = true; L.flathubErr = null; draw();
+    try { await call('store_add_remote', {confirmed: true}); } catch (e) { L.flathubErr = (e && e.message) || String(e); }
+    L.flathubBusy = false;
+    L.status = await safe('store_status') || L.status;
+    if (L.status.flathub) { await loadInstalled(); loadSection(L.section || 'popular'); }
+    if (L.on) draw();
   };
+  async function refreshStatus() {
+    L.status = await safe('store_status') || L.status;
+    await lsAddRemote();
+    if (L.on) draw();
+  }
   async function loadInstalled() {
     if (!L.status || !L.status.flatpak) return;
     const r = await safe('store_installed');
@@ -831,11 +832,11 @@
     const dock = el.querySelector('.fd-dock');
     if (dock) {
       const item = (v, icon, label) => `<button class="fd-item ${S.v === v || (v === 'store' && (S.v === 'storeApp' || S.v === 'storeTag')) ? 'on' : ''}" onclick="lsGo('${v}')" aria-label="${esc(label)}" title="${esc(label)}">${ic(icon)}<span>${esc(label)}</span></button>`;
-      dock.insertAdjacentHTML('afterbegin', item('store', 'store', t('nav')) + item('storeInstalled', 'box', t('navInstalled')) + item('ai', 'spark', t('navAi')));
+      dock.insertAdjacentHTML('afterbegin', item('store', 'store', t('nav')) + item('storeInstalled', 'box', t('navInstalled')) + item('storeUpdates', 'up', t('navUpdates')) + item('ai', 'spark', t('navAi')));
       return;
     }
     const n = Object.keys(L.installed).length, u = (L.updates ? L.updates.length : 0) + (L.pkgUpd ? L.pkgUpd.items.length : 0);
-    el.insertAdjacentHTML('afterbegin', navButton('store', 'store', t('nav')) + navButton('storeInstalled', 'box', t('navInstalled'), n || '') + navButton('storeUpdates', 'up', t('navUpdates'), u || '') + navButton('ai', 'spark', t('navAi')) + `<div class="lab">${esc(tr('nav.home'))}</div>`);
+    el.insertAdjacentHTML('afterbegin', navButton('store', 'store', t('nav')) + navButton('storeInstalled', 'box', t('navInstalled'), n || '') + navButton('storeUpdates', 'up', t('navUpdates'), u || '') + navButton('ai', 'spark', t('navAi')));
   };
   const baseBack = back;
   back = function () {
@@ -846,11 +847,6 @@
     if (S.v === 'storeInstalled' || S.v === 'storeUpdates') { S.v = 'store'; draw(); return; }
     if (S.v === 'store') return;
     return baseBack();
-  };
-  const baseOpen = open_;
-  open_ = function (id) {
-    if (L.on && (id === 'search' || id === 'plan' || id === 'details')) { lsGo('store'); return; }
-    return baseOpen(id);
   };
   // The AI Overview's own search box: on Linux, program searches go to Flathub instead of winget.
   const baseApi = api;
@@ -880,6 +876,7 @@
     document.body.classList.add('linux-store');
     const sub = document.querySelector('.top .sub'); if (sub) sub.textContent = 'Linux';
     S.v = 'store'; draw();
+    lsAddRemote();
     Promise.all([loadInstalled(), loadPkgInstalled()]).then(() => { if (L.on) draw(); });
     loadSection('popular');
   }

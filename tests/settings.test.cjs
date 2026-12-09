@@ -10,26 +10,24 @@ function boot(saved = null) {
   const storage = new Map([['am_editor_v4',saved]]), classes = new Set(), vars = new Map(), elements = new Map(), events = {};
   const media = {matches:false,addEventListener:(_,fn) => media.change = fn};
   const element = id => {
-    if (!elements.has(id)) elements.set(id,{innerHTML:'',focus(){}});
+    if (!elements.has(id)) elements.set(id,{innerHTML:'',focus(){},querySelectorAll:() => []});
     return elements.get(id);
   };
   const ctx = {
     console, URL, Blob, setTimeout:() => 0,
     ACC:{glas:['Blau','#0078d4','#60cdff']},
-    F:[['search','Suchen','inst','search','Suche','search'],['plan','Plan','inst','box','Plan','plan'],['local','Dateien','dat','file','Dateien','local'],['sig','Prüfen','pruef','shield','Prüfen','local'],['rights','Rechte','sys','lock','Rechte','rights']],
-    CATS:{inst:[],dat:[],pruef:[],sys:[]},
-    S:{v:'set',acc:'glas',light:false,fav:[],lim:5},
-    V:{set:() => '<h1>Einstellungen</h1><h2>Systemstatus</h2><p>Demo</p><h2>Akzentfarbe</h2>Alt',home:() => 'HUB'},
+    S:{v:'set',acc:'glas',light:false,lim:5},
+    V:{set:() => '<h1>Einstellungen</h1><h2>Systemstatus</h2><p>Demo</p><h2>Akzentfarbe</h2>Alt'},
     localStorage:{getItem:k => storage.get(k) ?? null,setItem:(k,v) => storage.set(k,String(v))},
     document:{currentScript:{src:'https://example.invalid/src/themes.js'},readyState:'loading',
       head:{appendChild(){}},createElement:() => ({}),getElementById:element,
       addEventListener:(name,fn) => events[name] = fn,
       body:{dataset:{},classList:{toggle(k,v){v?classes.add(k):classes.delete(k)}},style:{setProperty:(k,v) => vars.set(k,v)}}},
     matchMedia:() => media,
-    ic:() => '<svg></svg>',pin:f => f[1],fav(){},toast(){},
+    ic:() => '<svg></svg>',toast(){},
   };
   ctx.document.documentElement = {style:{setProperty:(k,v) => vars.set(k,v)}};
-  ctx.$ = element; ctx.fx = id => ctx.F.find(f => f[0] === id);
+  ctx.$ = element;
   ctx.theme = () => {const accent = ctx.ACC[ctx.S.acc]; assert.ok(accent); vars.set('--accent',accent[1]); ctx.document.body.classList.toggle('light',ctx.S.light)};
   ctx.nav = () => {element('nav').innerHTML = 'SIDEBAR'};
   ctx.draw = () => {ctx.theme();ctx.nav();ctx.html = ctx.V[ctx.S.v]()};
@@ -65,14 +63,12 @@ test('layout, dock and navigation controls update the actual DOM state', () => {
 });
 test('corrupt or obsolete storage is migrated and clamped', () => {
   for (const value of [null,'null','[]','invalid json']) assert.doesNotThrow(() => boot(value));
-  const b=boot(JSON.stringify({surface:'frostly',light:true,side:9999,gap:-10,accent:'custom',accentColor:'#123456',dock:['search','missing','search']}));
-  const c=b.config();assert.equal(c.surface,'frosted-blue');assert.equal(c.appearance,'light');assert.equal(c.side,300);assert.equal(c.gap,4);assert.deepEqual(c.dock,['search']);
+  const b=boot(JSON.stringify({surface:'frostly',light:true,side:9999,gap:-10,accent:'custom',accentColor:'#123456',favorites:['search'],dock:['search']}));
+  const c=b.config();assert.equal(c.surface,'frosted-blue');assert.equal(c.appearance,'light');assert.equal(c.side,300);assert.equal(c.gap,4);assert.equal(c.favorites,undefined);assert.equal(c.dock,undefined);
 });
-test('favorites and dock selections survive reload and can be reordered', () => {
-  const b=boot();b.ctx.edPin('search');assert.ok(!b.config().favorites.includes('search'));
-  b.ctx.edDock('search');assert.ok(!b.config().dock.includes('search'));
-  b.ctx.edMove('favorites','rights',-1);assert.equal(b.config().favorites[2],'rights');
-  const restored=boot(b.storage.get('am_editor_v4'));assert.deepEqual(restored.config().favorites,b.config().favorites);
+test('design tab shows extras from other modules, such as the KDE glass toggle', () => {
+  const b=boot();b.ctx.appmenuDesignExtra=() => 'KWIN_TOGGLE';b.ctx.settingsTab('design');
+  assert.match(b.ctx.html,/KWIN_TOGGLE/);
 });
 test('demo decorations are confined to the System tab', () => {
   const b=boot(),before=b.ctx.V.set;

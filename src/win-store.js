@@ -140,10 +140,10 @@
     if (!el || el.querySelector('[data-ws-nav]')) return;
     const b = `<button class="nv ${S.v === 'winpkgs' ? 'on' : ''}" data-ws-nav onclick="go('winpkgs')">${ic('box')}<span>${esc(tr('ws.nav'))}</span></button>`;
     const dock = el.querySelector('.fd-dock');
-    if (dock) { dock.insertAdjacentHTML('beforeend', b.replace('class="nv', 'class="fd-item')); return; }
-    const ai = el.querySelector('[data-ai-nav]');
-    if (ai) ai.insertAdjacentHTML('afterend', b);
-    else el.insertAdjacentHTML('beforeend', b);
+    if (dock) { dock.querySelector('.fd-sep').insertAdjacentHTML('beforebegin', b.replace('class="nv', 'class="fd-item').replace('data-ws-nav', 'data-ws-nav aria-label="' + esc(tr('ws.nav')) + '" title="' + esc(tr('ws.nav')) + '"')); return; }
+    const after = el.querySelector('[data-ai-nav]') || el.querySelector('.nv');
+    if (after) after.insertAdjacentHTML('afterend', b);
+    else el.insertAdjacentHTML('afterbegin', b);
   };
   window.wsChoco = function () {
     W.choco = !W.choco;
