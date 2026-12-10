@@ -182,6 +182,7 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("ai.rejected", "{n} passage(s) dropped: not found word for word in the source.", "{n} Stelle(n) verworfen: nicht wörtlich in der Quelle.", "{n} passage(s) écarté(s) : introuvable(s) mot pour mot dans la source."),
     ("ai.sources", "Sources", "Quellen", "Sources"),
     ("ai.footer", "AI Overviews can be wrong. Check the source before you install anything.", "KI-Übersichten können Fehler enthalten. Prüfe die Quelle, bevor du etwas installierst.", "Les aperçus IA peuvent contenir des erreurs. Vérifiez la source avant d’installer quoi que ce soit."),
+    ("ai.experimental", "Experimental local AI. This feature has not been fully validated. Responses may be inaccurate or incomplete. Verify important information before acting.", "Experimentelle lokale KI. Diese Funktion ist noch nicht vollständig geprüft. Antworten können ungenau oder unvollständig sein. Prüfe wichtige Informationen, bevor du handelst.", "IA locale expérimentale. Cette fonction n’a pas encore été entièrement validée. Les réponses peuvent être inexactes ou incomplètes. Vérifiez les informations importantes avant d’agir."),
     ("ai.freeRam", "{ram} MiB free memory", "{ram} MiB freier Arbeitsspeicher", "{ram} Mio de mémoire libre"),
     ("ai.download", "Not installed yet: ollama pull {model}", "Noch nicht installiert: ollama pull {model}", "Pas encore installé : ollama pull {model}"),
     ("home.tagline", "YOUR TOOLBOX", "DEIN WERKZEUGKASTEN", "VOTRE BOÎTE À OUTILS"),
@@ -304,6 +305,22 @@ mod tests {
                 e.0
             );
         }
+    }
+
+    #[test]
+    fn experimental_ai_notice_is_the_required_text() {
+        assert_eq!(
+            t(Lang::En, "ai.experimental"),
+            "Experimental local AI. This feature has not been fully validated. Responses may be inaccurate or incomplete. Verify important information before acting."
+        );
+        assert_ne!(
+            t(Lang::De, "ai.experimental"),
+            t(Lang::En, "ai.experimental")
+        );
+        assert_ne!(
+            t(Lang::Fr, "ai.experimental"),
+            t(Lang::En, "ai.experimental")
+        );
     }
 
     #[test]

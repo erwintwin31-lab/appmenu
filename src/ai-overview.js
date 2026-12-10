@@ -89,7 +89,7 @@
         <div class="t"><b>${esc(s.title || s.nm || s.id)}</b><div>${esc(s.summary || s.id)}</div></div>
         <span class="badge">${esc(s.id)}</span></div>`).join('');
     }
-    return h + `<div class="mute" style="margin-top:14px">${tr('ai.footer')}</div>`;
+    return h + `<div class="mute ai-experimental" style="margin-top:14px">${tr('ai.experimental')}</div><div class="mute" style="margin-top:6px">${tr('ai.footer')}</div>`;
   }
 
   function modelCard() {
@@ -127,6 +127,7 @@
     loadModels();
     return `<div class="eye">${tr('ai.eyebrow')}</div><h1>${tr('ai.title')}</h1>
 <div class="mute" style="margin-bottom:14px">${tr('ai.mute')}</div>
+<div class="warn ai-experimental" role="note" style="margin-bottom:14px">${tr('ai.experimental')}</div>
 <div class="sbar">${ic('spark', 22)}<input id="ai-q" value="${esc(A.q)}" placeholder="${esc(tr('ai.placeholder'))}" onkeydown="if(event.key=='Enter')aiAsk(this.value)"><button class="btn" onclick="aiAsk(document.getElementById('ai-q').value)">${tr('ai.ask')}</button></div>
 ${result()}${modelCard()}`;
   };
