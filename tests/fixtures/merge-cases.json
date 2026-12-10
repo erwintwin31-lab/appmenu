@@ -1,0 +1,59 @@
+{
+  "_note": "Shared by tests/store-merge.test.cjs and cli/src/merge.rs. Each case lists the input and the expected groups (primary id first).",
+  "cases": [
+    {
+      "name": "GIMP from Flathub and extra, devel build stays separate",
+      "items": [
+        {"id": "org.gimp.GIMP", "nm": "GNU Image Manipulation Program"},
+        {"id": "pkg:extra/gimp", "name": "gimp", "source": "repo", "repo": "extra"},
+        {"id": "pkg:cachyos/gimp-devel", "name": "gimp-devel", "source": "repo", "repo": "cachyos"}
+      ],
+      "groups": [["org.gimp.GIMP", "pkg:extra/gimp"], ["pkg:cachyos/gimp-devel"]]
+    },
+    {
+      "name": "installed repo package becomes the card",
+      "items": [
+        {"id": "org.mozilla.firefox", "nm": "Firefox"},
+        {"id": "pkg:extra/firefox", "name": "firefox", "source": "repo", "repo": "extra", "installed": true}
+      ],
+      "groups": [["pkg:extra/firefox", "org.mozilla.firefox"]]
+    },
+    {
+      "name": "AUR -bin matches the Flathub name",
+      "items": [
+        {"id": "com.visualstudio.code", "nm": "Visual Studio Code"},
+        {"id": "aur:visual-studio-code-bin", "name": "visual-studio-code-bin", "source": "aur"}
+      ],
+      "groups": [["com.visualstudio.code", "aur:visual-studio-code-bin"]]
+    },
+    {
+      "name": "generic ID part does not join unrelated apps",
+      "items": [
+        {"id": "com.spotify.Client", "nm": "Spotify"},
+        {"id": "aur:spotify", "name": "spotify", "source": "aur"},
+        {"id": "aur:spotify-adblock", "name": "spotify-adblock", "source": "aur"},
+        {"id": "pkg:extra/client", "name": "client", "source": "repo", "repo": "extra"}
+      ],
+      "groups": [["com.spotify.Client", "aur:spotify"], ["aur:spotify-adblock"], ["pkg:extra/client"]]
+    },
+    {
+      "name": "three sources, Flathub first",
+      "items": [
+        {"id": "aur:steam-native", "name": "steam-native", "source": "aur"},
+        {"id": "pkg:multilib/steam", "name": "steam", "source": "repo", "repo": "multilib"},
+        {"id": "com.valvesoftware.Steam", "nm": "Steam"},
+        {"id": "aur:steam-git", "name": "steam-git", "source": "aur"}
+      ],
+      "groups": [["aur:steam-native"], ["com.valvesoftware.Steam", "pkg:multilib/steam", "aur:steam-git"]]
+    },
+    {
+      "name": "two Flathub apps with the same name stay apart",
+      "items": [
+        {"id": "org.example.Notes", "nm": "Notes"},
+        {"id": "com.other.Notes", "nm": "Notes"},
+        {"id": "pkg:extra/notes", "name": "notes", "source": "repo", "repo": "extra"}
+      ],
+      "groups": [["org.example.Notes"], ["com.other.Notes"], ["pkg:extra/notes"]]
+    }
+  ]
+}

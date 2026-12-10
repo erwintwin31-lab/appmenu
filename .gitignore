@@ -1,3 +1,8 @@
 node_modules
 src-tauri/target
 src-tauri/gen
+native/target
+cli/target
+src-tauri/icons
+src-tauri/app-icon.png
+cli/dist

@@ -1,0 +1,260 @@
+//! Bridge to the real Appmenu backend. The native beta does not reimplement
+//! anything: every store action goes through the same core as the CLI
+//! (`appmenu_cli::execute`), which in turn shares its Flatpak/pacman code with
+//! the desktop app.
+use appmenu_cli::{execute, Cli};
+use clap_free::parse;
+use iced::futures::channel::oneshot;
+use serde_json::Value;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+mod clap_free {
+    use appmenu_cli::Cli;
+
+    /// Parses fixed argument lists built by this app (never user shell text).
+    pub fn parse(args: &[String]) -> Result<Cli, String> {
+        use clap::Parser;
+        let mut full = vec![
+            "appmenu-cli".to_string(),
+            "--json".to_string(),
+            "--timeout".to_string(),
+            "300".to_string(),
+        ];
+        full.extend(args.iter().cloned());
+        Cli::try_parse_from(full).map_err(|e| e.to_string())
+    }
+}
+
+fn run(args: &[String]) -> Result<Value, String> {
+    let cli: Cli = parse(args)?;
+    execute(&cli, Arc::new(AtomicBool::new(false))).map_err(|f| f.message)
+}
+
+/// Runs one backend command on a worker thread.
+pub async fn call(args: Vec<String>) -> Result<Value, String> {
+    let (tx, rx) = oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(run(&args));
+    });
+    rx.await
+        .map_err(|_| "Backend stopped unexpectedly.".to_string())?
+}
+
+/// Runs several commands in parallel and returns their results in order.
+pub async fn call_all(cmds: Vec<Vec<String>>) -> Vec<Result<Value, String>> {
+    let jobs: Vec<_> = cmds.into_iter().map(call).collect();
+    iced::futures::future::join_all(jobs).await
+}
+
+/// Error text when a finished command reports failure inside its JSON
+/// (`"ok": false`, also per entry in `results`), as Scoop and Chocolatey do.
+pub fn failed(v: &Value) -> Option<String> {
+    let bad = |x: &Value| x.get("ok").and_then(Value::as_bool) == Some(false);
+    let step = std::iter::once(v)
+        .chain(
+            v.get("results")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .find(|x| bad(x))?;
+    let who = step
+        .get("names")
+        .and_then(Value::as_array)
+        .map(|n| {
+            n.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .or_else(|| {
+            step.get("name")
+                .or(step.get("id"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    let code = step
+        .get("code")
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "?".into());
+    Some(format!("{who} (exit code {code})").trim_start().to_string())
+}
+
+/// Runs commands one after another and stops at the first failure.
+/// Installers must not overlap, and every Chocolatey step shows its own UAC
+/// prompt.
+pub async fn call_chain(cmds: Vec<Vec<String>>) -> Result<Value, String> {
+    let mut done = Vec::new();
+    for cmd in cmds {
+        let v = call(cmd).await?;
+        if let Some(e) = failed(&v) {
+            return Err(e);
+        }
+        done.push(v);
+    }
+    Ok(match done.len() {
+        1 => done.remove(0),
+        _ => Value::Array(done),
+    })
+}
+
+pub fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+const ICON_HOSTS: [&str; 2] = ["https://dl.flathub.org/", "https://flathub.org/"];
+const ICON_MAX: usize = 1 << 20;
+
+/// Downloads an app icon from Flathub (HTTPS only, size limited).
+pub async fn icon(url: String) -> Result<Vec<u8>, String> {
+    if !ICON_HOSTS.iter().any(|h| url.starts_with(h)) {
+        return Err("icon host not allowed".into());
+    }
+    let (tx, rx) = oneshot::channel();
+    std::thread::spawn(move || {
+        let res = (|| {
+            use std::io::Read;
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(20))
+                .user_agent("appmenu-native")
+                .build()
+                .map_err(|e| e.to_string())?;
+            let resp = client.get(&url).send().map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("HTTP {}", resp.status()));
+            }
+            let mut buf = Vec::new();
+            resp.take(ICON_MAX as u64 + 1)
+                .read_to_end(&mut buf)
+                .map_err(|e| e.to_string())?;
+            if buf.len() > ICON_MAX {
+                return Err("icon too large".into());
+            }
+            Ok(buf)
+        })();
+        let _ = tx.send(res);
+    });
+    rx.await.map_err(|_| "icon download stopped".to_string())?
+}
+
+/// Package names as pacman accepts them; nothing else reaches a terminal.
+pub fn valid_pkg_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "@._+-".contains(c))
+}
+
+/// Opens a visible terminal that runs `argv` and waits for Enter afterwards.
+/// The command is passed as separate arguments, never through a shell string.
+#[cfg(target_os = "linux")]
+pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    const HOLD: &str =
+        "\"$@\"; s=$?; printf '\\n[Appmenu] Exit code %s. Press Enter to close.' \"$s\"; read -r _";
+    let mut inner = vec![
+        "sh".to_string(),
+        "-c".to_string(),
+        HOLD.to_string(),
+        "sh".to_string(),
+    ];
+    inner.extend(argv.iter().cloned());
+    let terms: [(&str, &[&str]); 8] = [
+        ("konsole", &["-e"]),
+        ("gnome-terminal", &["--"]),
+        ("ptyxis", &["--"]),
+        ("kgx", &["--"]),
+        ("kitty", &[]),
+        ("alacritty", &["-e"]),
+        ("foot", &[]),
+        ("xterm", &["-e"]),
+    ];
+    for (bin, pre) in terms {
+        let found = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
+            .unwrap_or(false);
+        if !found {
+            continue;
+        }
+        Command::new(bin)
+            .args(pre)
+            .args(&inner)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(bin.to_string());
+    }
+    Err("no terminal".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_names_are_strict() {
+        assert!(valid_pkg_name("gimp"));
+        assert!(valid_pkg_name("lib32-mesa"));
+        assert!(valid_pkg_name("python-pip"));
+        assert!(!valid_pkg_name("-Syu"));
+        assert!(!valid_pkg_name("gimp; rm -rf ~"));
+        assert!(!valid_pkg_name("Gimp"));
+        assert!(!valid_pkg_name(""));
+    }
+
+    #[test]
+    fn arguments_are_parsed_like_the_cli() {
+        assert!(parse(&args(&["search", "firefox"])).is_ok());
+        assert!(parse(&args(&["no-such-command"])).is_err());
+    }
+
+    #[test]
+    fn windows_commands_parse_like_the_cli() {
+        for cmd in [
+            &["scoop", "search", "7zip"][..],
+            &["scoop", "detail", "extras/everything"],
+            &[
+                "scoop",
+                "install",
+                "main/7zip",
+                "extras/everything",
+                "--yes",
+            ],
+            &["scoop", "remove", "main/7zip", "--yes"],
+            &["scoop", "update", "7zip", "--yes"],
+            &["choco", "search", "git"],
+            &["choco", "install", "git", "--yes"],
+            &["choco", "update", "git", "--yes"],
+            &["update", "Mozilla.Firefox", "--yes"],
+        ] {
+            assert!(parse(&args(cmd)).is_ok(), "{cmd:?}");
+        }
+    }
+
+    #[test]
+    fn failures_inside_json_are_errors() {
+        use serde_json::json;
+        assert_eq!(failed(&json!({"ok": true, "names": ["7zip"]})), None);
+        assert_eq!(
+            failed(&json!({"ok": false, "code": 1, "names": ["7zip"]})).as_deref(),
+            Some("7zip (exit code 1)")
+        );
+        assert!(failed(
+            &json!({"results": [{"id": "a", "ok": true}, {"id": "b", "ok": false, "code": 5}]})
+        )
+        .is_some_and(|e| e.starts_with("b ")));
+        assert_eq!(failed(&json!({"message": "Alles aktuell"})), None);
+    }
+
+    #[test]
+    fn icons_only_from_flathub() {
+        let r = iced::futures::executor::block_on(icon("http://example.com/x.png".into()));
+        assert!(r.is_err());
+    }
+}

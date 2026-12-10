@@ -1,0 +1,53 @@
+# Adds an entry to the "Recent updates" block in README.md after a pull request
+# is merged into main. Closed-but-unmerged PRs and Dependabot PRs are skipped.
+# The commit is pushed with GITHUB_TOKEN, which does not trigger further workflows.
+# If branch protection rejects the push, the job only reports a warning and never
+# affects the merge. To allow the push, add "GitHub Actions" to the bypass list of
+# the rule or ruleset that protects main.
+name: README updates
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-updates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event.pull_request.merged == true && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Add entry to README
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: python3 .github/scripts/update_readme.py
+
+      - name: Commit and push
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "README unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: add PR #${PR_NUMBER} to recent updates"
+          git pull --rebase origin main || true
+          if ! git push origin HEAD:main; then
+            echo "::warning::Could not push the README update to main (branch protection?). The merge is not affected."
+          fi

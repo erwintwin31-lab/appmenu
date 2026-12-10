@@ -1,0 +1,247 @@
+/* Appmenu: mattes Glass, Frosted Blue, cleanes Dock und erweiterbarer KI-Chat */
+
+:root {
+  --frost-blur: 18px;
+  --frost-sat: 140%;
+  --frost-glass-bg: rgba(255, 255, 255, 0.10);
+  --frost-glass-border: rgba(255, 255, 255, 0.18);
+  --frost-blue-bg: rgba(96, 165, 250, 0.12);
+  --frost-blue-border: rgba(147, 197, 253, 0.24);
+  --frost-accent: var(--accent, #60a5fa);
+}
+
+body[data-surface="frosted-blue"] {
+  --frost-glass-bg: rgba(96, 165, 250, 0.10);
+  --frost-glass-border: rgba(147, 197, 253, 0.20);
+}
+
+/* Mattes, nicht vollkommen klares Glas */
+.glass, .glass-card, .card, .panel, .searchbar, .sbar, .ai, .ai-overview {
+  backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-sat));
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-sat));
+  background: var(--frost-glass-bg);
+  border: 1px solid var(--frost-glass-border);
+  box-shadow: 0 12px 34px rgba(2, 6, 23, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+body[data-surface="frosted-blue"] .glass,
+body[data-surface="frosted-blue"] .glass-card,
+body[data-surface="frosted-blue"] .card,
+body[data-surface="frosted-blue"] .panel,
+body[data-surface="frosted-blue"] .searchbar,
+body[data-surface="frosted-blue"] .sbar,
+body[data-surface="frosted-blue"] .ai,
+body[data-surface="frosted-blue"] .ai-overview {
+  background: var(--frost-blue-bg);
+  border-color: var(--frost-blue-border);
+}
+
+/* Cleanes, halbtransparentes Dock */
+.win {
+  position: relative;
+}
+
+body[data-mode="dock"] nav {
+  background: transparent;
+  border: 0;
+  padding: 8px 12px;
+}
+
+.dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--frost-glass-border);
+  border-radius: 16px;
+  background: var(--frost-glass-bg);
+  backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-sat));
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-sat));
+}
+
+.dock .dock-item {
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.dock .dock-item svg {
+  width: 18px;
+  height: 18px;
+  color: var(--at);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock .dock-item span {
+  display: inline-block;
+  transform-origin: center;
+}
+
+.dock .dock-item:hover,
+.dock .dock-item.on {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dock .dock-item:hover svg {
+  transform: scale(1.1);
+}
+
+.dock .dock-item:hover span {
+  animation: frost-letter-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes frost-letter-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* Mehr-dazu-Button unter der KI-Übersicht */
+.frost-more {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid var(--frost-glass-border);
+  border-radius: 999px;
+  background: var(--frost-glass-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  backdrop-filter: blur(var(--frost-blur));
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.frost-more:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--frost-accent) 14%, transparent);
+}
+
+/* Chat in der Größe des Appmenu-Fensters */
+.frost-chat {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 18px;
+  border-radius: inherit;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--frost-glass-bg) 78%, rgba(2, 6, 23, 0.32));
+  backdrop-filter: blur(28px) saturate(150%);
+  opacity: 0;
+  transform: translateY(14px) scale(0.99);
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.frost-chat.open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.frost-chat-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.frost-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--frost-glass-border);
+  border-radius: 10px;
+  background: var(--frost-glass-bg);
+  color: inherit;
+  cursor: pointer;
+  backdrop-filter: blur(var(--frost-blur));
+}
+
+.frost-nav:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.frost-chat-logo {
+  margin-left: 6px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.frost-chat-log {
+  overflow-y: auto;
+  padding: 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.frost-msg {
+  max-width: min(680px, 86%);
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--frost-glass-border);
+  background: var(--frost-glass-bg);
+  backdrop-filter: blur(var(--frost-blur));
+  white-space: pre-wrap;
+}
+
+.frost-msg.user {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--frost-accent) 18%, transparent);
+}
+
+.frost-chat-form {
+  display: flex;
+  gap: 8px;
+}
+
+.frost-chat-input {
+  flex: 1;
+  min-height: 42px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--frost-glass-border);
+  background: var(--frost-glass-bg);
+  color: inherit;
+  font: inherit;
+  backdrop-filter: blur(var(--frost-blur));
+}
+
+.frost-chat-send {
+  padding: 0 16px;
+  border: 1px solid var(--frost-glass-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--frost-accent) 20%, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.frost-chat-note {
+  margin-top: 7px;
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+/* Suchansicht ausblenden, während der Chat offen ist */
+body.frost-chat-open .body,
+body.frost-chat-open footer {
+  opacity: 0;
+  transform: scale(0.99);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}

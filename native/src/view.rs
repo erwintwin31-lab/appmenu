@@ -1,0 +1,2004 @@
+//! All screens, 1:1 after the web layout (header, sidebar, main, footer).
+use crate::model::{AppItem, Source};
+use crate::theme::{self as th, Pal, Surface, ACCENTS};
+use crate::{
+    is_main_category, sections, Message, Modal, Page, State, TagKind, LIMIT, LINUX, MAIN_ID,
+    SEARCH_ID, SECTIONS,
+};
+use iced::widget::{
+    button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
+    svg, text, text_input, toggler, Column, Row,
+};
+use iced::{font, Alignment, Color, Element, Fill, Font, Length, Padding};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+type El<'a> = Element<'a, Message>;
+
+const BOLD: Font = Font {
+    weight: font::Weight::Bold,
+    ..Font::DEFAULT
+};
+const SEMI: Font = Font {
+    weight: font::Weight::Semibold,
+    ..Font::DEFAULT
+};
+
+thread_local! {
+    static SVGS: RefCell<HashMap<&'static str, svg::Handle>> = RefCell::new(HashMap::new());
+}
+
+fn handle(name: &'static str) -> svg::Handle {
+    SVGS.with(|m| {
+        m.borrow_mut()
+            .entry(name)
+            .or_insert_with(|| {
+                let doc = format!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{}</svg>"#,
+                    crate::icons::path(name)
+                );
+                svg::Handle::from_memory(doc.into_bytes())
+            })
+            .clone()
+    })
+}
+
+fn ico<'a>(name: &'static str, size: f32, color: Color) -> El<'a> {
+    svg(handle(name))
+        .width(size)
+        .height(size)
+        .style(th::tint(color))
+        .into()
+}
+
+fn label<'a>(s: impl text::IntoFragment<'a>, size: f32, color: Color) -> text::Text<'a> {
+    text(s).size(size).color(color)
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!(
+            "{}…",
+            s.chars()
+                .take(max.saturating_sub(1))
+                .collect::<String>()
+                .trim_end()
+        )
+    }
+}
+
+fn kbd<'a>(p: Pal, s: &'a str) -> El<'a> {
+    container(label(s, 12.0, p.mute).font(Font::MONOSPACE))
+        .padding([2, 7])
+        .style(move |_: &iced::Theme| container::Style {
+            border: iced::Border {
+                color: p.line,
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn h1<'a>(p: Pal, s: String) -> El<'a> {
+    label(s, 30.0, p.text).font(BOLD).into()
+}
+
+fn h2<'a>(p: Pal, s: String) -> El<'a> {
+    label(s, 16.0, p.text).font(BOLD).into()
+}
+
+fn mute<'a>(p: Pal, s: String) -> El<'a> {
+    label(s, 14.5, p.mute).into()
+}
+
+fn eye<'a>(p: Pal, s: String) -> El<'a> {
+    label(s.to_uppercase(), 11.5, p.mute).into()
+}
+
+fn note<'a>(p: Pal, kind: &'static str, s: String) -> El<'a> {
+    container(label(s, 13.5, p.text))
+        .padding([12, 14])
+        .width(Fill)
+        .style(th::note(p, kind))
+        .into()
+}
+
+fn chip_tag<'a>(p: Pal, kind: &'static str, icon: Option<&'static str>, s: String) -> El<'a> {
+    let fg = match kind {
+        "ok" => p.at,
+        "warn" => th::hex("#e0a43a"),
+        "repo" => th::hex("#7cb7ff"),
+        "aur" => th::hex("#f6c453"),
+        _ => p.mute,
+    };
+    let mut r = row![].spacing(3).align_y(Alignment::Center);
+    if let Some(i) = icon {
+        r = r.push(ico(i, 11.0, fg));
+    }
+    container(r.push(label(s, 11.0, fg)))
+        .padding([2, 8])
+        .style(th::tag(p, kind))
+        .into()
+}
+
+fn spinner_text<'a>(p: Pal, s: String) -> El<'a> {
+    row![ico("circ", 14.0, p.at), label(s, 14.0, p.mute)]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+fn primary<'a>(p: Pal, s: String, msg: Option<Message>) -> El<'a> {
+    button(label(s, 14.0, Color::WHITE).font(SEMI))
+        .padding([10, 18])
+        .style(th::primary(p))
+        .on_press_maybe(msg)
+        .into()
+}
+
+fn secondary<'a>(p: Pal, s: String, msg: Option<Message>) -> El<'a> {
+    button(label(s, 14.0, p.text))
+        .padding([10, 18])
+        .style(th::secondary(p))
+        .on_press_maybe(msg)
+        .into()
+}
+
+// ---- frame ---------------------------------------------------------------
+
+pub fn view(s: &State) -> El<'_> {
+    let p = s.pal();
+    let t_page = s.page_anim.interpolate(0.0f32, 1.0, s.now);
+    let content = column![
+        header(s, p),
+        hline(p),
+        row![sidebar(s, p), vline(p), main(s, p, t_page)].height(Fill),
+        hline(p),
+        footer(s, p),
+    ];
+    let win = container(content)
+        .width(Fill)
+        .height(Fill)
+        .style(th::window(p));
+    let base = container(win)
+        .width(Fill)
+        .height(Fill)
+        .style(th::backdrop(p));
+    let mut layers = stack![base].width(Fill).height(Fill);
+    if let Some(m) = &s.modal {
+        layers = layers.push(modal(s, p, m));
+    }
+    if let Some(msg) = &s.toast {
+        let t = s.toast_anim.interpolate(0.0f32, 1.0, s.now);
+        let toast = container(label(msg.clone(), 13.5, p.text).color(Color { a: t, ..p.text }))
+            .padding([11, 18])
+            .max_width(560)
+            .style(th::toast(p, t));
+        layers = layers.push(
+            container(toast)
+                .width(Fill)
+                .height(Fill)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::End)
+                .padding(Padding {
+                    bottom: 50.0 - 16.0 * (1.0 - t),
+                    ..Padding::ZERO
+                }),
+        );
+    }
+    layers.into()
+}
+
+fn hline<'a>(p: Pal) -> El<'a> {
+    container(space())
+        .width(Fill)
+        .height(1)
+        .style(th::divider(p))
+        .into()
+}
+
+fn vline<'a>(p: Pal) -> El<'a> {
+    container(space())
+        .width(1)
+        .height(Fill)
+        .style(th::divider(p))
+        .into()
+}
+
+fn header(s: &State, p: Pal) -> El<'_> {
+    let logo = row![
+        ico("grid", 26.0, p.at),
+        label("appmenu", 17.0, p.text).font(BOLD)
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+    let sub = row![
+        container(space()).width(1).height(20).style(th::divider(p)),
+        label(if LINUX { "Linux" } else { "Windows" }, 13.0, p.mute)
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center);
+    let loc = row![
+        ico("lap", 15.0, p.mute),
+        label(s.trf("status.local", &[("user", &s.user)]), 12.5, p.mute)
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let ib = |icon: &'static str, msg: Message| {
+        button(center(ico(icon, 20.0, p.mute)))
+            .width(36)
+            .height(36)
+            .padding(0)
+            .style(th::icon_button(p))
+            .on_press(msg)
+    };
+    let bar = row![
+        logo,
+        sub,
+        space::horizontal(),
+        loc,
+        ib(if s.light() { "circ" } else { "sun" }, Message::ToggleLight),
+        ib("sl", Message::Nav(Page::Settings)),
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center)
+    .padding([0, 24]);
+    container(bar).height(64).align_y(Alignment::Center).into()
+}
+
+fn footer(s: &State, p: Pal) -> El<'_> {
+    let theme = s.tr(&format!("theme.{}", s.cfg.surface.key()));
+    container(
+        row![
+            container(label(s.tr("foot.left"), 12.5, p.mute)).width(Fill),
+            label(s.tr("foot.mid"), 12.5, p.mute),
+            container(label(theme, 12.5, p.mute))
+                .width(Fill)
+                .align_x(Alignment::End),
+        ]
+        .align_y(Alignment::Center),
+    )
+    .height(36)
+    .padding([0, 22])
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn sidebar(s: &State, p: Pal) -> El<'_> {
+    let item = |key: &'static str,
+                icon: &'static str,
+                name: String,
+                count: Option<usize>,
+                page: Page|
+     -> El<'_> {
+        let on = s
+            .nav_anim
+            .get(key)
+            .map(|a| a.interpolate(0.0f32, 1.0, s.now))
+            .unwrap_or(0.0);
+        let selected = s.page.nav_key() == key;
+        let mut r = row![
+            ico(icon, 20.0, if selected { p.text } else { p.mute }),
+            label(name, 14.5, p.text)
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        if let Some(n) = count.filter(|n| *n > 0) {
+            r = r
+                .push(space::horizontal())
+                .push(label(n.to_string(), 12.5, p.mute));
+        }
+        button(r)
+            .width(Fill)
+            .padding([11, 12])
+            .style(th::nav(p, on))
+            .on_press(Message::Nav(page))
+            .into()
+    };
+    let lab = |s: String| -> El<'_> {
+        container(label(s, 12.5, p.mute))
+            .padding(Padding {
+                top: 22.0,
+                bottom: 8.0,
+                left: 12.0,
+                right: 12.0,
+            })
+            .into()
+    };
+    let inst = s.installed.apps.len() + s.installed.pkgs.len();
+    let upd = s.updates.apps.len() + s.updates.pkgs.len();
+    let col = column![
+        item("store", "store", s.tr("nav.store"), None, Page::Store),
+        item(
+            "installed",
+            "box",
+            s.tr("nav.installed"),
+            Some(inst),
+            Page::Installed
+        ),
+        item(
+            "updates",
+            "up",
+            s.tr("nav.updates"),
+            Some(upd),
+            Page::Updates
+        ),
+        item("ai", "spark", s.tr("nav.ai"), None, Page::Ai),
+        lab(s.tr("nav.home")),
+        item("home", "home", s.tr("nav.home"), None, Page::Home),
+        item(
+            "all",
+            "grid",
+            s.tr("nav.all"),
+            Some(FEATURES.len()),
+            Page::All
+        ),
+        item(
+            "fav",
+            "star",
+            s.tr("nav.favorites"),
+            Some(PINNED.len()),
+            Page::Favorites
+        ),
+        lab(s.tr("nav.categories")),
+        item(
+            "cat:inst",
+            "box",
+            s.tr("cat.inst"),
+            None,
+            Page::Category("inst")
+        ),
+        item(
+            "cat:dat",
+            "file",
+            s.tr("cat.dat"),
+            None,
+            Page::Category("dat")
+        ),
+        item(
+            "cat:pruef",
+            "shield",
+            s.tr("cat.pruef"),
+            None,
+            Page::Category("pruef")
+        ),
+        item(
+            "cat:sys",
+            "lock",
+            s.tr("cat.sys"),
+            None,
+            Page::Category("sys")
+        ),
+        space::vertical(),
+        item("settings", "sl", s.tr("nav.settings"), None, Page::Settings),
+        button(
+            row![
+                ico("kb", 20.0, p.mute),
+                label(s.tr("nav.shortcuts"), 14.5, p.text),
+                space::horizontal(),
+                label("?", 12.5, p.mute)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+        )
+        .width(Fill)
+        .padding([11, 12])
+        .style(th::nav(p, 0.0))
+        .on_press(Message::ShowKeys),
+    ]
+    .spacing(4)
+    .padding(Padding {
+        top: 20.0,
+        right: 12.0,
+        bottom: 12.0,
+        left: 12.0,
+    })
+    .height(Fill);
+    container(col).width(200).height(Fill).into()
+}
+
+fn main(s: &State, base: Pal, t: f32) -> El<'_> {
+    let p = base.faded(t);
+    let body: El<'_> = match &s.page {
+        Page::Store => store(s, p),
+        Page::App(a) => detail(s, p, a),
+        Page::Tag(kind, name) => tag_page(s, p, *kind, name),
+        Page::Installed => installed(s, p),
+        Page::Updates => updates(s, p),
+        Page::Ai => ai(s, p),
+        Page::Home => home(s, p),
+        Page::All => features(s, p, s.tr("nav.all"), FEATURES.iter().collect()),
+        Page::Favorites => features(
+            s,
+            p,
+            s.tr("nav.favorites"),
+            FEATURES.iter().filter(|f| PINNED.contains(&f.0)).collect(),
+        ),
+        Page::Category(c) => features(
+            s,
+            p,
+            s.tr(&format!("cat.{c}")),
+            FEATURES.iter().filter(|f| f.2 == *c).collect(),
+        ),
+        Page::Settings => settings(s, p),
+    };
+    let offset = 6.0 * (1.0 - t);
+    let scroll = scrollable(container(body).width(Fill).padding(Padding {
+        top: 24.0 + offset,
+        right: 32.0,
+        bottom: 24.0,
+        left: 32.0,
+    }))
+    .id(MAIN_ID)
+    .height(Fill)
+    .width(Fill)
+    .style(th::scroll(base));
+    let mut col = column![scroll].width(Fill).height(Fill);
+    if matches!(s.page, Page::Store) && (LINUX || !s.store.selected.is_empty()) {
+        let n = s.store.selected.len();
+        let bar = row![
+            label(
+                s.trf("store.selected", &[("n", &n.to_string())]),
+                15.0,
+                base.mute
+            ),
+            space::horizontal(),
+            primary(
+                base,
+                s.tr("store.installSelected"),
+                (n > 0).then_some(Message::InstallSelected)
+            ),
+        ]
+        .align_y(Alignment::Center)
+        .padding([12, 32]);
+        col = col.push(hline(base)).push(bar);
+    }
+    container(col).width(Fill).height(Fill).into()
+}
+
+// ---- store ---------------------------------------------------------------
+
+fn columns(s: &State) -> usize {
+    let w = (s.width - 200.0 - 64.0).max(300.0);
+    ((w + 10.0) / 340.0).floor().clamp(1.0, 4.0) as usize
+}
+
+fn grid<'a>(s: &'a State, p: Pal, items: Vec<AppItem>, installed_view: bool) -> El<'a> {
+    let cols = columns(s);
+    let mut grid = Column::new().spacing(10);
+    let mut cards: Vec<El<'a>> = items
+        .into_iter()
+        .map(|a| card(s, p, a, installed_view))
+        .collect();
+    while !cards.is_empty() {
+        let rest = cards.split_off(cards.len().min(cols));
+        let mut r = Row::new().spacing(10);
+        let n = cards.len();
+        for c in cards {
+            r = r.push(container(c).width(Length::FillPortion(1)));
+        }
+        for _ in n..cols {
+            r = r.push(space().width(Length::FillPortion(1)));
+        }
+        grid = grid.push(r);
+        cards = rest;
+    }
+    grid.into()
+}
+
+fn app_icon<'a>(s: &'a State, p: Pal, a: &AppItem, size: f32) -> El<'a> {
+    let inner: El<'a> = match a
+        .icon
+        .as_ref()
+        .and_then(|u| s.icons.get(u))
+        .and_then(|h| h.clone())
+    {
+        Some(h) => image(h).width(size).height(size).into(),
+        None => ico(
+            if a.source.is_pkg() { "box" } else { "plus" },
+            size * 0.42,
+            p.mute,
+        ),
+    };
+    container(center(inner))
+        .width(size)
+        .height(size)
+        .style(th::icon_box(p, size * 0.27))
+        .into()
+}
+
+fn tags<'a>(s: &State, p: Pal, a: &AppItem) -> El<'a> {
+    let mut r = Row::new().spacing(6);
+    match a.source {
+        Source::Repo => {
+            r = r.push(chip_tag(
+                p,
+                "repo",
+                None,
+                if a.cachyos {
+                    s.tr("tag.cachyos")
+                } else {
+                    format!("Repo · {}", a.repo)
+                },
+            ))
+        }
+        Source::Aur => r = r.push(chip_tag(p, "aur", None, s.tr("src.aur"))),
+        Source::Winget => r = r.push(chip_tag(p, "repo", None, s.tr("src.winget"))),
+        Source::Scoop => {
+            let name = s.tr("src.scoop");
+            r = r.push(chip_tag(
+                p,
+                "repo",
+                None,
+                if a.repo.is_empty() {
+                    name
+                } else {
+                    format!("{name} · {}", a.repo)
+                },
+            ))
+        }
+        Source::Choco => r = r.push(chip_tag(p, "warn", None, s.tr("src.choco"))),
+        Source::Flathub => {}
+    }
+    if a.verified {
+        r = r.push(chip_tag(p, "ok", Some("check"), s.tr("tag.verified")));
+    }
+    match a.free {
+        Some(true) => r = r.push(chip_tag(p, "", None, s.tr("tag.free"))),
+        Some(false) => r = r.push(chip_tag(p, "warn", None, s.tr("tag.proprietary"))),
+        None => {}
+    }
+    if a.installed {
+        r = r.push(chip_tag(p, "ok", None, s.tr("tag.installed")));
+    }
+    r.wrap().into()
+}
+
+fn checkbox<'a>(p: Pal, on: bool, msg: Message) -> El<'a> {
+    let inner: El<'a> = if on {
+        ico("check", 14.0, Color::WHITE)
+    } else {
+        space().into()
+    };
+    button(center(inner))
+        .width(20)
+        .height(20)
+        .padding(0)
+        .style(move |_: &iced::Theme, _| button::Style {
+            background: on.then_some(iced::Background::Color(p.accent)),
+            border: iced::Border {
+                color: if on { p.accent } else { p.mute },
+                width: 1.5,
+                radius: 6.0.into(),
+            },
+            ..Default::default()
+        })
+        .on_press(msg)
+        .into()
+}
+
+fn card<'a>(s: &'a State, p: Pal, a: AppItem, installed_view: bool) -> El<'a> {
+    let selected = s.store.selected.iter().any(|x| x.id == a.id);
+    let selectable = !installed_view && !a.installed && !a.source.is_pkg();
+    let mut meta = column![label(clip(&a.title, 40), 14.5, p.text).font(SEMI)].spacing(2);
+    if !a.developer.is_empty() {
+        meta = meta.push(label(clip(&a.developer, 44), 12.0, p.mute));
+    } else if !a.available.is_empty() {
+        let v = format!("{} → {}", a.version, a.available);
+        meta = meta.push(label(clip(&v, 44), 12.0, p.mute));
+    } else if !a.version.is_empty() {
+        meta = meta.push(label(clip(&a.version, 44), 12.0, p.mute));
+    }
+    if !a.summary.is_empty() {
+        meta = meta.push(label(clip(&a.summary, 90), 12.5, p.mute));
+    }
+    meta = meta.push(container(tags(s, p, &a)).padding(Padding {
+        top: 4.0,
+        ..Padding::ZERO
+    }));
+    if !a.also.is_empty() {
+        let list: Vec<String> = a.also.iter().map(source_label).collect();
+        meta = meta.push(label(
+            format!("{} {}", s.tr("store.alsoIn"), list.join(" · ")),
+            11.5,
+            p.at,
+        ));
+    }
+    let mut r = row![].spacing(14).align_y(Alignment::Center);
+    if selectable {
+        r = r.push(checkbox(p, selected, Message::Toggle(a.id.clone())));
+    } else {
+        r = r.push(space().width(if installed_view { 0 } else { 20 }));
+    }
+    r = r
+        .push(app_icon(s, p, &a, 52.0))
+        .push(container(meta).width(Fill));
+    let action = if !LINUX && !a.available.is_empty() {
+        Some(("dl", Message::AskUpdate(vec![a.clone()])))
+    } else if a.installed || installed_view {
+        // `launch` only exists for Flatpak/pacman; Windows apps start from
+        // the Start menu.
+        LINUX.then(|| ("play", Message::Launch(a.clone())))
+    } else if a.source.is_pkg() {
+        Some(("dl", Message::Open(Box::new(a.clone()))))
+    } else {
+        Some(("dl", Message::AskInstall(vec![a.clone()])))
+    };
+    if let Some((icon, msg)) = action {
+        r = r.push(
+            button(center(ico(icon, 18.0, p.at)))
+                .width(38)
+                .height(38)
+                .padding(0)
+                .style(th::round(p))
+                .on_press(msg),
+        );
+    }
+    button(r)
+        .width(Fill)
+        .padding(14)
+        .style(th::card_button(p, selected))
+        .on_press(Message::Open(Box::new(a)))
+        .into()
+}
+
+/// Short source name for "Also in": Flathub, the repository name or AUR.
+fn source_label(a: &AppItem) -> String {
+    match a.source {
+        Source::Aur => "AUR".into(),
+        Source::Repo if !a.repo.is_empty() && a.repo != "local" => a.repo.clone(),
+        Source::Repo => "Repo".into(),
+        _ => "Flathub".into(),
+    }
+}
+
+fn search_bar<'a>(s: &'a State, p: Pal) -> El<'a> {
+    let input = text_input(&s.tr("store.placeholder"), &s.store.query)
+        .id(SEARCH_ID)
+        .on_input(Message::Query)
+        .on_submit(Message::Submit)
+        .size(15)
+        .padding(0)
+        .style(th::search(p));
+    container(
+        row![ico("search", 22.0, p.mute), input, kbd(p, "Enter")]
+            .spacing(12)
+            .align_y(Alignment::Center),
+    )
+    .height(50)
+    .padding([0, 18])
+    .align_y(Alignment::Center)
+    .style(th::search_box(p, false))
+    .into()
+}
+
+fn store(s: &State, p: Pal) -> El<'_> {
+    let mut col = column![
+        eye(
+            p,
+            s.tr(if LINUX {
+                "store.eye.linux"
+            } else {
+                "store.eye.windows"
+            })
+        ),
+        h1(p, s.tr("store.title")),
+        mute(
+            p,
+            s.tr(if LINUX {
+                "store.mute.linux"
+            } else {
+                "store.mute.windows"
+            })
+        ),
+        space().height(6),
+        search_bar(s, p),
+        row![
+            kbd(p, "Enter"),
+            label(s.tr("keys.search"), 12.5, p.mute),
+            kbd(p, "Ctrl K")
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(10);
+    let mut chips = Row::new().spacing(8);
+    for &sec in sections() {
+        let on = s.store.results.is_none() && s.store.section == sec;
+        chips = chips.push(
+            button(label(s.tr(&format!("sec.{sec}")), 13.0, p.text))
+                .padding([7, 13])
+                .style(th::chip(p, on))
+                .on_press(Message::Section(sec.to_string())),
+        );
+    }
+    col = col.push(container(chips.wrap().vertical_spacing(8)).padding([8, 0]));
+    if let Some(e) = &s.store.error {
+        col = col.push(note(p, "bad", e.clone()));
+    }
+    let (head, busy) = match &s.store.results {
+        Some((q, _)) => (s.trf("store.results", &[("q", q)]), s.store.searching),
+        None => (s.tr(&format!("sec.{}", s.store.section)), s.store.loading),
+    };
+    let items = s.visible_items();
+    let mut head_row = row![h2(p, head)].spacing(10).align_y(Alignment::Center);
+    let tag_link = if LINUX {
+        SECTIONS[4..].contains(&s.store.section.as_str())
+    } else {
+        s.store.section != "popular"
+    };
+    if s.store.results.is_none() && tag_link {
+        head_row = head_row.push(
+            button(
+                row![
+                    ico("tag", 11.0, p.mute),
+                    label(s.tr("tag.all"), 12.5, p.mute)
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            )
+            .style(th::link(p))
+            .on_press(Message::OpenTag(TagKind::Flathub, s.store.section.clone())),
+        );
+    }
+    head_row = head_row.push(space::horizontal()).push(label(
+        s.trf("store.apps", &[("n", &items.len().to_string())]),
+        12.5,
+        p.mute,
+    ));
+    col = col.push(container(head_row).padding(Padding {
+        top: 12.0,
+        ..Padding::ZERO
+    }));
+    if let Some((_, all)) = &s.store.results {
+        let count = |src: Option<Source>| match src {
+            None => s.store.merged.len(),
+            Some(x) => all.iter().filter(|a| a.source == x).count(),
+        };
+        let mut f = Row::new().spacing(8);
+        let filters = if LINUX {
+            [
+                (None, "src.all"),
+                (Some(Source::Flathub), "src.flathub"),
+                (Some(Source::Repo), "src.repo"),
+                (Some(Source::Aur), "src.aur"),
+            ]
+        } else {
+            [
+                (None, "src.all"),
+                (Some(Source::Winget), "src.winget"),
+                (Some(Source::Scoop), "src.scoop"),
+                (Some(Source::Choco), "src.choco"),
+            ]
+        };
+        for (src, key) in filters {
+            let off = (src == Some(Source::Aur) && !s.cfg.aur)
+                || (src == Some(Source::Choco) && !s.cfg.choco);
+            let n = if off {
+                "–".to_string()
+            } else {
+                count(src).to_string()
+            };
+            f = f.push(
+                button(row![label(s.tr(key), 13.0, p.text), label(n, 12.0, p.mute)].spacing(6))
+                    .padding([7, 13])
+                    .style(th::chip(p, s.store.src == src))
+                    .on_press(Message::Src(src)),
+            );
+        }
+        col = col.push(f.wrap());
+    }
+    if busy {
+        col = col.push(spinner_text(
+            p,
+            s.tr(if s.store.searching {
+                "store.searching"
+            } else {
+                "store.loading"
+            }),
+        ));
+    } else if items.is_empty() {
+        col = col.push(container(mute(p, s.tr("store.none"))).padding([28, 0]));
+    } else {
+        col = col.push(grid(s, p, items, false));
+    }
+    col.into()
+}
+
+fn back<'a>(s: &State, p: Pal) -> El<'a> {
+    button(
+        row![
+            ico("chevl", 16.0, p.mute),
+            label(s.tr("act.back"), 13.0, p.mute)
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .style(th::link(p))
+    .on_press(Message::Back)
+    .into()
+}
+
+fn fact<'a>(p: Pal, k: String, v: String) -> El<'a> {
+    row![
+        container(label(k, 13.0, p.mute)).width(110),
+        label(v, 13.0, p.text)
+    ]
+    .spacing(14)
+    .into()
+}
+
+fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
+    let v = s.detail.as_ref().and_then(|r| r.as_ref().ok());
+    let str_of = |k: &str| {
+        v.and_then(|v| v.get(k))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let installed = v
+        .and_then(|v| v.get("installed"))
+        .and_then(Value::as_bool)
+        .unwrap_or(a.installed);
+    let protected = v
+        .and_then(|v| v.get("protected"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut item = a.clone();
+    item.installed = installed;
+    if let Some(v) = v {
+        if let Some(full) = AppItem::from_value(v, a.source) {
+            item.verified = full.verified || item.verified;
+            item.free = full.free.or(item.free);
+            if item.icon.is_none() {
+                item.icon = full.icon;
+            }
+        }
+    }
+    let title = Some(str_of("name"))
+        .filter(|n| !n.is_empty() && !a.source.is_pkg())
+        .unwrap_or_else(|| a.title.clone());
+    let dev = Some(str_of("developer"))
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| a.developer.clone());
+    let mut actions = Row::new().spacing(8);
+    if a.source.is_pkg() {
+        if installed {
+            actions = actions.push(primary(
+                p,
+                s.tr("act.launch"),
+                Some(Message::Launch(item.clone())),
+            ));
+            if !protected {
+                actions = actions.push(secondary(
+                    p,
+                    s.tr("act.remove"),
+                    Some(Message::Terminal(item.clone())),
+                ));
+            }
+        } else {
+            actions = actions.push(primary(
+                p,
+                s.tr("act.installTerminal"),
+                Some(Message::Terminal(item.clone())),
+            ));
+        }
+    } else if installed {
+        if LINUX {
+            actions = actions.push(primary(
+                p,
+                s.tr("act.launch"),
+                Some(Message::Launch(item.clone())),
+            ));
+        }
+        actions = actions.push(secondary(
+            p,
+            s.tr("act.remove"),
+            Some(Message::AskRemove(item.clone())),
+        ));
+    } else {
+        actions = actions.push(primary(
+            p,
+            s.tr("act.install"),
+            Some(Message::AskInstall(vec![item.clone()])),
+        ));
+    }
+    let head = row![
+        app_icon(s, p, &item, 96.0),
+        column![
+            label(title, 30.0, p.text).font(BOLD),
+            label(dev, 14.0, p.mute),
+            tags(s, p, &item)
+        ]
+        .spacing(6)
+        .width(Fill),
+        actions,
+    ]
+    .spacing(20)
+    .align_y(Alignment::Center);
+    let mut col = column![back(s, p), head].spacing(18);
+    if !a.also.is_empty() {
+        let mut r = Row::new()
+            .spacing(8)
+            .push(label(s.tr("detail.alsoFrom"), 13.0, p.mute));
+        for o in &a.also {
+            r = r.push(
+                button(label(
+                    format!("{} · {}", source_label(o), o.title),
+                    13.0,
+                    p.text,
+                ))
+                .padding([6, 12])
+                .style(th::chip(p, false))
+                .on_press(Message::Open(Box::new(o.clone()))),
+            );
+        }
+        col = col.push(r.wrap());
+    }
+    match &s.detail {
+        None => return col.push(spinner_text(p, s.tr("store.loading"))).into(),
+        Some(Err(e)) => return col.push(note(p, "bad", e.clone())).into(),
+        Some(Ok(_)) => {}
+    }
+    if a.source == Source::Aur {
+        col = col.push(note(p, "warn", s.tr("detail.aurWarn")));
+    } else if a.source == Source::Repo && !installed {
+        col = col.push(note(p, "info", s.tr("detail.pkgNote")));
+    } else if a.source == Source::Scoop {
+        col = col.push(note(p, "info", s.tr("detail.scoopNote")));
+    } else if a.source == Source::Choco {
+        col = col.push(note(p, "warn", s.tr("detail.chocoNote")));
+    }
+    // Left column: description, tags, dependencies.
+    let mut left = column![].spacing(12).width(Fill);
+    let desc = [str_of("description"), str_of("summary")]
+        .into_iter()
+        .find(|d| !d.is_empty())
+        .unwrap_or_default();
+    if !desc.is_empty() {
+        left = left
+            .push(h2(p, s.tr("detail.description")))
+            .push(label(reflow(&desc), 14.0, p.text).line_height(1.55));
+    }
+    let list = |k: &str| -> Vec<String> {
+        v.and_then(|v| v.get(k))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let with = |l: Vec<String>, k: TagKind| l.into_iter().map(move |t| (t, k));
+    // Repo and AUR packages also carry the shared main categories (AppStream, groups, keywords).
+    let shared = with(list("categories"), TagKind::Flathub)
+        .filter(|(c, _)| a.source.is_pkg() && is_main_category(c));
+    let tag_list: Vec<(String, TagKind)> = match a.source {
+        Source::Flathub => with(list("categories"), TagKind::Flathub).collect(),
+        Source::Aur => shared
+            .chain(with(list("keywords"), TagKind::Keyword))
+            .collect(),
+        // WinGet tags; Chocolatey tags are searched in WinGet as well.
+        Source::Winget | Source::Choco => with(list("tags"), TagKind::Flathub).collect(),
+        Source::Scoop => Vec::new(),
+        Source::Repo => shared.chain(with(list("groups"), TagKind::Group)).collect(),
+    };
+    if !tag_list.is_empty() {
+        let mut r = Row::new().spacing(8);
+        for (tg, kind) in tag_list {
+            r = r.push(
+                button(
+                    row![ico("tag", 11.0, p.mute), label(tg.clone(), 13.0, p.text)]
+                        .spacing(5)
+                        .align_y(Alignment::Center),
+                )
+                .padding([6, 12])
+                .style(th::chip(p, false))
+                .on_press(Message::OpenTag(kind, tg)),
+            );
+        }
+        left = left
+            .push(h2(p, s.tr("detail.tags")))
+            .push(r.wrap().vertical_spacing(8));
+    }
+    let deps = list("depends");
+    if !deps.is_empty() {
+        let mut r = Row::new().spacing(6);
+        for d in deps.into_iter().filter(|d| !d.contains(".so")).take(40) {
+            r = r.push(chip_tag(p, "", None, d));
+        }
+        left = left
+            .push(h2(p, s.tr("detail.depends")))
+            .push(r.wrap().vertical_spacing(6));
+    }
+    // Right column: permissions (Flatpak) and facts.
+    let mut right = column![].spacing(12).width(320);
+    if a.source == Source::Flathub && LINUX {
+        let risk = v
+            .and_then(|v| v.get("risk"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(2);
+        let dot_color = |r: u64| th::hex(["#2fa36b", "#e0a43a", "#e05264"][r.min(2) as usize]);
+        let mut perms = column![
+            label(s.tr("detail.permissions"), 14.0, p.text).font(BOLD),
+            row![
+                container(space())
+                    .width(10)
+                    .height(10)
+                    .style(th::dot(dot_color(risk))),
+                label(s.tr(&format!("risk.{risk}")), 14.0, p.text).font(SEMI)
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8);
+        let items = v
+            .and_then(|v| v.get("permissions"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if items.is_empty() {
+            perms = perms.push(label(s.tr("detail.none"), 13.0, p.mute));
+        }
+        for it in items.iter().take(24) {
+            let key = it.get("key").and_then(Value::as_str).unwrap_or("?");
+            let r = it.get("risk").and_then(Value::as_u64).unwrap_or(0);
+            let name = s.tr(&format!("perm.{key}"));
+            let name = if name.starts_with("perm.") {
+                key.to_string()
+            } else {
+                name
+            };
+            perms = perms.push(
+                row![
+                    container(space())
+                        .width(10)
+                        .height(10)
+                        .style(th::dot(dot_color(r))),
+                    label(name, 13.0, p.text)
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            );
+        }
+        right = right.push(
+            container(perms)
+                .padding(16)
+                .width(Fill)
+                .style(th::card(p, false)),
+        );
+    }
+    let mut facts = column![label(s.tr("detail.facts"), 14.0, p.text).font(BOLD)].spacing(6);
+    for (k, key) in [
+        ("detail.version", "version"),
+        ("detail.license", "license"),
+        ("detail.size", "downloadSize"),
+    ] {
+        let val = str_of(key);
+        if !val.is_empty() {
+            facts = facts.push(fact(p, s.tr(k), val));
+        }
+    }
+    let src = match a.source {
+        Source::Flathub => "Flathub".to_string(),
+        Source::Repo => format!("pacman · {}", str_of("repo")),
+        Source::Aur => "AUR".into(),
+        Source::Winget => "WinGet".into(),
+        Source::Scoop => format!("Scoop · {}", a.repo),
+        Source::Choco => "Chocolatey".into(),
+    };
+    let hosts = list("downloadHosts");
+    if !hosts.is_empty() {
+        facts = facts.push(fact(p, s.tr("detail.hosts"), hosts.join(", ")));
+    }
+    facts =
+        facts
+            .push(fact(p, s.tr("detail.source"), src))
+            .push(fact(p, "ID".into(), a.id.clone()));
+    right = right.push(
+        container(facts)
+            .padding(16)
+            .width(Fill)
+            .style(th::card(p, false)),
+    );
+    let cols: El<'a> = if s.width > 1050.0 {
+        row![left, right].spacing(24).into()
+    } else {
+        column![left, right.width(Fill)].spacing(24).into()
+    };
+    col.push(cols).into()
+}
+
+fn tag_page<'a>(s: &'a State, p: Pal, kind: TagKind, name: &'a str) -> El<'a> {
+    let eye_key = match kind {
+        TagKind::Flathub if !LINUX => "tag.winget",
+        TagKind::Flathub => "tag.flathub",
+        TagKind::Group => "tag.group",
+        TagKind::Keyword => "tag.keyword",
+    };
+    let shown = if kind == TagKind::Flathub && SECTIONS.contains(&name) {
+        s.tr(&format!("sec.{name}"))
+    } else {
+        name.to_string()
+    };
+    let mut col = column![
+        back(s, p),
+        eye(p, s.tr(eye_key)),
+        h1(p, shown),
+        mute(p, s.tr("tag.mute"))
+    ]
+    .spacing(10);
+    if let Some(e) = &s.tag.error {
+        col = col.push(note(p, "bad", e.clone()));
+    }
+    if s.tag.items.is_empty() && s.tag.loading {
+        return col.push(spinner_text(p, s.tr("store.loading"))).into();
+    }
+    // Shared main category: Flathub apps and repo/AUR packages, same app merged.
+    let items = if s.tag.pkgs.is_empty() {
+        s.tag.items.clone()
+    } else {
+        let mut all = s.tag.items.clone();
+        all.extend(s.tag.pkgs.iter().cloned());
+        AppItem::merged(&all)
+    };
+    col = col.push(label(
+        s.trf("store.apps", &[("n", &items.len().to_string())]),
+        12.5,
+        p.mute,
+    ));
+    if !s.tag.via.is_empty() {
+        col = col.push(label(
+            s.tr(if s.tag.via == "appstream" {
+                "tag.viaAppstream"
+            } else {
+                "tag.viaGroups"
+            }),
+            12.0,
+            p.mute,
+        ));
+    }
+    col = col.push(grid(s, p, items, false));
+    if s.tag.page < s.tag.pages {
+        col = col.push(
+            container(secondary(
+                p,
+                s.tr(if s.tag.loading {
+                    "store.loading"
+                } else {
+                    "tag.more"
+                }),
+                (!s.tag.loading).then_some(Message::TagMore),
+            ))
+            .center_x(Fill),
+        );
+    }
+    col.into()
+}
+
+fn pkg_rows<'a>(p: Pal, items: &'a [AppItem]) -> El<'a> {
+    let mut col = column![].spacing(8);
+    for a in items.iter().take(300) {
+        let mut r = row![
+            container(ico("box", 20.0, p.at))
+                .width(38)
+                .height(38)
+                .center_x(38)
+                .center_y(38)
+                .style(th::icon_box(p, 10.0)),
+            column![
+                label(a.title.clone(), 14.5, p.text).font(SEMI),
+                label(a.version.clone(), 12.5, p.mute)
+            ]
+            .spacing(2)
+            .width(Fill),
+        ]
+        .spacing(14)
+        .align_y(Alignment::Center);
+        if a.source == Source::Aur || a.repo == "aur" {
+            r = r.push(chip_tag(p, "aur", None, "AUR".into()));
+        }
+        col = col.push(
+            button(r)
+                .width(Fill)
+                .padding([10, 16])
+                .style(th::card_button(p, false))
+                .on_press(Message::Open(Box::new(AppItem {
+                    installed: true,
+                    ..a.clone()
+                }))),
+        );
+    }
+    if items.len() > 300 {
+        col = col.push(label(format!("+ {}", items.len() - 300), 12.5, p.mute));
+    }
+    col.into()
+}
+
+/// Platform text: `key` on Linux, `key` + "Win" on Windows.
+fn tr_os(s: &State, key: &str) -> String {
+    s.tr(&if LINUX {
+        key.to_string()
+    } else {
+        format!("{key}Win")
+    })
+}
+
+fn notes<'a>(p: Pal, mut col: Column<'a, Message>, list: &[String]) -> Column<'a, Message> {
+    for n in list {
+        col = col.push(note(p, "info", n.clone()));
+    }
+    col
+}
+
+fn installed(s: &State, p: Pal) -> El<'_> {
+    let col = column![h1(p, s.tr("inst.title")), mute(p, tr_os(s, "inst.mute"))].spacing(10);
+    let l = &s.installed;
+    let mut col = col.push(row![
+        space::horizontal(),
+        secondary(p, s.tr("act.refresh"), Some(Message::Nav(Page::Installed)))
+    ]);
+    if l.loading && !l.loaded {
+        return col.push(spinner_text(p, s.tr("store.loading"))).into();
+    }
+    if let Some(e) = &l.error {
+        col = col.push(note(p, "bad", e.clone()));
+    }
+    col = notes(p, col, &l.notes);
+    if l.apps.is_empty() && l.pkgs.is_empty() {
+        return col.push(mute(p, s.tr("inst.none"))).into();
+    }
+    col = col
+        .push(h2(p, format!("{} · {}", s.tr("inst.apps"), l.apps.len())))
+        .push(grid(s, p, l.apps.clone(), true));
+    if !l.pkgs.is_empty() {
+        col = col
+            .push(h2(p, format!("{} · {}", s.tr("inst.pkgs"), l.pkgs.len())))
+            .push(pkg_rows(p, &l.pkgs));
+    }
+    col.into()
+}
+
+fn updates(s: &State, p: Pal) -> El<'_> {
+    let col = column![h1(p, s.tr("upd.title")), mute(p, tr_os(s, "upd.mute"))].spacing(10);
+    let l = &s.updates;
+    let main_action = if LINUX {
+        primary(p, s.tr("act.systemUpdate"), Some(Message::SystemUpdate))
+    } else {
+        primary(
+            p,
+            s.tr("act.updateApps"),
+            (!l.apps.is_empty()).then(|| Message::AskUpdate(l.apps.clone())),
+        )
+    };
+    let mut col = col.push(
+        row![
+            main_action,
+            secondary(p, s.tr("act.refresh"), Some(Message::Nav(Page::Updates))),
+        ]
+        .spacing(8),
+    );
+    if l.loading && !l.loaded {
+        return col.push(spinner_text(p, s.tr("store.loading"))).into();
+    }
+    if let Some(e) = &l.error {
+        col = col.push(note(p, "bad", e.clone()));
+    }
+    col = notes(p, col, &l.notes);
+    if l.apps.is_empty() && l.pkgs.is_empty() {
+        return col.push(note(p, "ok", s.tr("upd.none"))).into();
+    }
+    if !l.apps.is_empty() {
+        col = col
+            .push(h2(p, format!("{} · {}", s.tr("inst.apps"), l.apps.len())))
+            .push(grid(s, p, l.apps.clone(), true));
+    }
+    if !l.pkgs.is_empty() {
+        col = col
+            .push(h2(p, format!("{} · {}", s.tr("inst.pkgs"), l.pkgs.len())))
+            .push(pkg_rows(p, &l.pkgs));
+    }
+    col.into()
+}
+
+fn ai(s: &State, p: Pal) -> El<'_> {
+    let mut col = column![
+        eye(p, "Ollama".into()),
+        h1(p, s.tr("ai.title")),
+        mute(p, s.tr("ai.mute"))
+    ]
+    .spacing(10);
+    let input = text_input(&s.tr("ai.placeholder"), &s.ai_q)
+        .on_input(Message::AiQuery)
+        .on_submit(Message::AiAsk)
+        .size(15)
+        .padding(0)
+        .style(th::search(p));
+    col = col.push(
+        container(
+            row![
+                ico("spark", 22.0, p.mute),
+                input,
+                primary(p, s.tr("ai.ask"), (!s.ai_busy).then_some(Message::AiAsk))
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .height(54)
+        .padding([0, 10])
+        .align_y(Alignment::Center)
+        .style(th::search_box(p, false)),
+    );
+    col = col.push(ai_result(s, p));
+    let Some(res) = &s.ai else {
+        return col.push(spinner_text(p, s.tr("store.loading"))).into();
+    };
+    let mut models = column![label(s.tr("ai.models"), 14.0, p.text).font(BOLD)].spacing(8);
+    match res.first() {
+        Some(Ok(v)) => {
+            let list = v
+                .get("models")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if list.is_empty() {
+                models = models.push(label(s.tr("ai.noModels"), 13.0, p.mute));
+            }
+            for m in list {
+                let name = m
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .or_else(|| m.as_str())
+                    .unwrap_or("?")
+                    .to_string();
+                models = models.push(
+                    row![ico("spark", 16.0, p.at), label(name, 13.5, p.text)]
+                        .spacing(10)
+                        .align_y(Alignment::Center),
+                );
+            }
+        }
+        _ => models = models.push(label(s.tr("ai.offline"), 13.0, p.mute)),
+    }
+    col = col.push(
+        container(models)
+            .padding(16)
+            .width(Fill)
+            .style(th::card(p, false)),
+    );
+    if let Some(Ok(v)) = res.get(1) {
+        let g = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let mut rec = column![label(s.tr("ai.recommend"), 14.0, p.text).font(BOLD)].spacing(6);
+        let model = g("model");
+        if !model.is_empty() {
+            rec = rec.push(label(model.clone(), 20.0, p.at).font(BOLD));
+        }
+        if let Some(ram) = v.get("available_ram_mb").and_then(Value::as_u64) {
+            rec = rec.push(label(
+                s.trf("ai.freeRam", &[("ram", &ram.to_string())]),
+                13.0,
+                p.text,
+            ));
+        }
+        if !model.is_empty() && v.get("installed").and_then(Value::as_bool) != Some(true) {
+            rec = rec.push(label(
+                s.trf("ai.download", &[("model", &model)]),
+                13.0,
+                p.text,
+            ));
+        }
+        rec = rec.push(label(g("reason"), 13.0, p.mute));
+        col = col.push(
+            container(rec)
+                .padding(16)
+                .width(Fill)
+                .style(th::card(p, false)),
+        );
+    }
+    col.into()
+}
+
+/// Result of an AI Overview question: status, verified quotes, sources.
+fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
+    if s.ai_busy {
+        return spinner_text(p, s.tr("ai.running"));
+    }
+    let v = match &s.ai_res {
+        None => return space().height(0).into(),
+        Some(Err(e)) => return note(p, "bad", e.clone()),
+        Some(Ok(v)) => v,
+    };
+    let str_of = |x: &Value| x.as_str().unwrap_or_default().to_string();
+    let (kind, text) = match v["ai"].as_str().unwrap_or("") {
+        "ok" => ("ok", s.trf("ai.ok", &[("model", &str_of(&v["model"]))])),
+        "offline" => ("info", s.tr("ai.offlineHits")),
+        "no_model" => (
+            "warn",
+            s.trf(
+                "ai.noModel",
+                &[("model", v["recommended"].as_str().unwrap_or("qwen3:1.7b"))],
+            ),
+        ),
+        "model_missing" => ("warn", s.tr("ai.modelMissing")),
+        "no_sources" => ("info", s.tr("ai.noSources")),
+        _ => ("warn", s.tr("ai.failed")),
+    };
+    let mut col = column![note(p, kind, text)].spacing(10);
+    for q in v["quotes"].as_array().into_iter().flatten() {
+        let n = q["source_id"].as_u64().unwrap_or(0);
+        col = col.push(
+            button(
+                column![
+                    label(format!("“{}”", str_of(&q["quote"])), 15.0, p.text).line_height(1.5),
+                    label(format!("— [{n}] {}", str_of(&q["title"])), 12.5, p.mute)
+                ]
+                .spacing(6),
+            )
+            .width(Fill)
+            .padding(14)
+            .style(th::card_button(p, false))
+            .on_press(Message::AiOpen(n)),
+        );
+    }
+    if let Some(n) = v["rejected"].as_u64().filter(|n| *n > 0) {
+        col = col.push(label(
+            s.trf("ai.rejected", &[("n", &n.to_string())]),
+            12.5,
+            p.mute,
+        ));
+    }
+    let sources = v["sources"].as_array().cloned().unwrap_or_default();
+    if !sources.is_empty() {
+        col = col.push(h2(p, s.tr("ai.sources")));
+        for src in sources {
+            let n = src["source_id"].as_u64().unwrap_or(0);
+            col = col.push(
+                button(
+                    row![
+                        container(label(n.to_string(), 14.0, p.at).font(BOLD))
+                            .width(38)
+                            .height(38)
+                            .center_x(38)
+                            .center_y(38)
+                            .style(th::icon_box(p, 10.0)),
+                        column![
+                            label(str_of(&src["title"]), 14.5, p.text).font(SEMI),
+                            label(clip(&str_of(&src["summary"]), 90), 12.5, p.mute)
+                        ]
+                        .spacing(2)
+                        .width(Fill),
+                        label(str_of(&src["id"]), 12.0, p.mute)
+                    ]
+                    .spacing(14)
+                    .align_y(Alignment::Center),
+                )
+                .width(Fill)
+                .padding([10, 16])
+                .style(th::card_button(p, false))
+                .on_press(Message::AiOpen(n)),
+            );
+        }
+    }
+    col.push(label(s.tr("ai.footer"), 12.5, p.mute)).into()
+}
+
+// ---- overview ------------------------------------------------------------
+
+/// (id, i18n key, category, icon)
+pub const FEATURES: [(&str, &str, &str, &str); 7] = [
+    ("store", "feat.store", "inst", "store"),
+    ("installed", "feat.installed", "inst", "box"),
+    ("updates", "feat.updates", "inst", "up"),
+    ("files", "feat.files", "dat", "file"),
+    ("ai", "feat.ai", "pruef", "spark"),
+    ("rights", "feat.rights", "sys", "lock"),
+    ("settings", "feat.settings", "sys", "sl"),
+];
+pub const PINNED: [&str; 5] = ["store", "installed", "updates", "ai", "settings"];
+
+fn feature_target(id: &str) -> Option<Page> {
+    Some(match id {
+        "store" => Page::Store,
+        "installed" => Page::Installed,
+        "updates" => Page::Updates,
+        "ai" => Page::Ai,
+        "settings" => Page::Settings,
+        _ => return None,
+    })
+}
+
+fn feature_msg(id: &str) -> Message {
+    feature_target(id)
+        .map(Message::Nav)
+        .unwrap_or(Message::Nav(Page::Category(match id {
+            "files" => "dat",
+            _ => "sys",
+        })))
+}
+
+fn home(s: &State, p: Pal) -> El<'_> {
+    let bar = button(
+        container(
+            row![
+                ico("search", 22.0, p.mute),
+                label(s.tr("store.placeholder"), 15.0, p.mute),
+                space::horizontal(),
+                kbd(p, "Ctrl K")
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .height(50)
+        .padding([0, 18])
+        .align_y(Alignment::Center)
+        .style(th::search_box(p, false)),
+    )
+    .padding(0)
+    .style(|_: &iced::Theme, _| button::Style::default())
+    .on_press(Message::Nav(Page::Store));
+    let mut pins = Row::new().spacing(8);
+    for id in PINNED {
+        let f = FEATURES.iter().find(|f| f.0 == id).expect("pinned feature");
+        pins = pins.push(
+            button(
+                column![
+                    ico(f.3, 26.0, p.at),
+                    label(s.tr(f.1), 13.0, p.text).font(SEMI)
+                ]
+                .spacing(12)
+                .align_x(Alignment::Center),
+            )
+            .width(Length::FillPortion(1))
+            .padding([18, 6])
+            .style(th::card_button(p, false))
+            .on_press(feature_msg(f.0)),
+        );
+    }
+    let mut groups = Row::new().spacing(16);
+    for cat in ["inst", "dat", "pruef", "sys"] {
+        let mut g = Column::new().spacing(8).align_x(Alignment::Center);
+        for f in FEATURES.iter().filter(|f| f.2 == cat).take(3) {
+            g = g.push(
+                button(
+                    column![ico(f.3, 22.0, p.at), label(s.tr(f.1), 13.0, p.text)]
+                        .spacing(10)
+                        .align_x(Alignment::Center),
+                )
+                .width(Fill)
+                .padding([8, 2])
+                .style(th::nav(p, 0.0))
+                .on_press(feature_msg(f.0)),
+            );
+        }
+        let panel = container(g)
+            .width(Fill)
+            .height(168)
+            .padding([20, 8])
+            .center_y(168)
+            .style(th::card(p, false));
+        let link = button(
+            row![
+                label(s.tr(&format!("cat.{cat}")), 13.0, p.text),
+                ico("chev", 11.0, p.text)
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .style(th::link(p))
+        .on_press(Message::Nav(Page::Category(cat)));
+        groups = groups.push(
+            column![panel, link]
+                .spacing(20)
+                .align_x(Alignment::Center)
+                .width(Length::FillPortion(1)),
+        );
+    }
+    let show_all = button(
+        row![
+            label(s.tr("home.showAll"), 12.5, p.mute),
+            ico("ext", 12.0, p.mute)
+        ]
+        .spacing(8),
+    )
+    .style(th::link(p))
+    .on_press(Message::Nav(Page::All));
+    column![
+        bar,
+        space().height(24),
+        eye(p, s.tr("home.tagline")),
+        h1(p, s.tr("home.title")),
+        mute(p, s.tr("home.mute")),
+        space().height(20),
+        h2(p, s.tr("home.pinned")),
+        pins,
+        space().height(20),
+        row![h2(p, s.tr("home.discover")), space::horizontal(), show_all]
+            .align_y(Alignment::Center),
+        groups,
+    ]
+    .spacing(10)
+    .into()
+}
+
+fn features<'a>(
+    s: &'a State,
+    p: Pal,
+    title: String,
+    list: Vec<&'a (&'static str, &'static str, &'static str, &'static str)>,
+) -> El<'a> {
+    let mut col = column![
+        h1(p, title),
+        mute(
+            p,
+            s.trf("store.apps", &[("n", &list.len().to_string())])
+                .replace("Apps", "")
+                .replace("apps", "")
+                .trim()
+                .to_string()
+        ),
+        space().height(8)
+    ]
+    .spacing(8);
+    for f in list {
+        let soon = feature_target(f.0).is_none();
+        let row_ = row![
+            container(ico(f.3, 20.0, p.at))
+                .width(38)
+                .height(38)
+                .center_x(38)
+                .center_y(38)
+                .style(move |_: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(p.asoft)),
+                    border: iced::Border {
+                        radius: 10.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            column![
+                label(s.tr(f.1), 14.5, p.text).font(SEMI),
+                label(s.tr(&format!("{}.desc", f.1)), 12.5, p.mute)
+            ]
+            .spacing(2)
+            .width(Fill),
+            ico(
+                "star",
+                20.0,
+                if PINNED.contains(&f.0) { p.at } else { p.mute }
+            ),
+        ]
+        .spacing(14)
+        .align_y(Alignment::Center);
+        col = col.push(
+            button(row_)
+                .width(Fill)
+                .padding([13, 16])
+                .style(th::card_button(p, false))
+                .on_press(feature_msg(f.0)),
+        );
+        if soon && f.2 != "sys" {
+            col = col.push(note(p, "info", s.tr("feat.soon")));
+        }
+    }
+    col.into()
+}
+
+// ---- settings ------------------------------------------------------------
+
+fn settings(s: &State, p: Pal) -> El<'_> {
+    let mut themes = Row::new().spacing(12);
+    for surf in Surface::ALL {
+        let prev = Pal::new(surf, s.light(), &s.cfg.accent);
+        let selected = s.cfg.surface == surf;
+        let swatch = |c: Color, w: f32| {
+            container(space())
+                .width(w)
+                .height(40)
+                .style(move |_: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(c)),
+                    ..Default::default()
+                })
+        };
+        let preview = container(row![
+            swatch(Color { a: 1.0, ..prev.bg }, 40.0),
+            swatch(Color { a: 1.0, ..prev.win }, 40.0),
+            swatch(prev.accent, 16.0)
+        ])
+        .clip(true)
+        .style(move |_: &iced::Theme| container::Style {
+            border: iced::Border {
+                color: p.line,
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..Default::default()
+        });
+        let mut head = row![
+            label(s.tr(&format!("theme.{}", surf.key())), 14.5, p.text).font(BOLD),
+            space::horizontal()
+        ]
+        .align_y(Alignment::Center);
+        if selected {
+            head = head.push(ico("check", 16.0, p.at));
+        }
+        themes = themes.push(
+            button(
+                column![
+                    preview,
+                    head,
+                    label(s.tr(&format!("theme.{}.desc", surf.key())), 12.5, p.mute)
+                ]
+                .spacing(10),
+            )
+            .width(Length::FillPortion(1))
+            .padding(14)
+            .style(th::theme_card(p, selected))
+            .on_press(crate::Message::SetSurface(surf)),
+        );
+    }
+    let mut modes = Row::new().spacing(8);
+    for (m, key) in [
+        (th::Appearance::System, "mode.system"),
+        (th::Appearance::Light, "mode.light"),
+        (th::Appearance::Dark, "mode.dark"),
+    ] {
+        modes = modes.push(
+            button(label(s.tr(key), 14.0, p.text))
+                .padding([9, 16])
+                .style(th::chip(p, s.cfg.appearance == m))
+                .on_press(Message::SetAppearance(m)),
+        );
+    }
+    let mut accents = Row::new().spacing(12);
+    for (key, c, _) in ACCENTS {
+        accents = accents.push(
+            button(space())
+                .width(32)
+                .height(32)
+                .style(th::swatch(th::hex(c), s.cfg.accent == key, p.text))
+                .on_press(Message::SetAccent(key.to_string())),
+        );
+    }
+    let mut langs = Row::new().spacing(8);
+    for l in crate::i18n::Lang::ALL {
+        langs = langs.push(
+            button(label(l.name(), 14.0, p.text))
+                .padding([9, 16])
+                .style(th::chip(p, s.cfg.lang == l))
+                .on_press(Message::SetLang(l)),
+        );
+    }
+    let mut col = column![
+        h1(p, s.tr("set.title")),
+        note(p, "info", s.tr("set.beta")),
+        space().height(8),
+        h2(p, s.tr("set.theme")),
+        themes,
+        space().height(8),
+        h2(p, s.tr("set.mode")),
+        modes,
+        space().height(8),
+        h2(p, s.tr("set.accent")),
+        accents,
+        space().height(8),
+        h2(p, s.tr("set.language")),
+        langs,
+    ]
+    .spacing(12);
+    if LINUX {
+        col = col
+            .push(space().height(8))
+            .push(h2(p, s.tr("set.store")))
+            .push(
+                toggler(s.cfg.aur)
+                    .label(s.tr("set.aur"))
+                    .on_toggle(Message::SetAur),
+            )
+            .push(label(s.tr("set.aurNote"), 12.5, p.mute));
+    } else {
+        col = col
+            .push(space().height(8))
+            .push(h2(p, s.tr("set.store")))
+            .push(
+                toggler(s.cfg.choco)
+                    .label(s.tr("set.choco"))
+                    .on_toggle(Message::SetChoco),
+            )
+            .push(label(s.tr("set.chocoNote"), 12.5, p.mute));
+    }
+    col.push(space().height(8))
+        .push(h2(p, s.tr("set.motion")))
+        .push(
+            toggler(s.cfg.motion)
+                .label(s.tr("set.motionOn"))
+                .on_toggle(Message::SetMotion),
+        )
+        .into()
+}
+
+// ---- modal ---------------------------------------------------------------
+
+fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
+    let t = s.modal_anim.interpolate(0.0f32, 1.0, s.now);
+    let close = Message::CloseModal;
+    let body: Column<'a, Message> = match m {
+        Modal::Install(list) | Modal::Update(list) => {
+            let update = matches!(m, Modal::Update(_));
+            let title = if update {
+                s.trf("modal.updateTitle", &[("n", &list.len().to_string())])
+            } else if list.len() == 1 {
+                s.trf("modal.installOne", &[("name", &list[0].title)])
+            } else {
+                s.trf("modal.installTitle", &[("n", &list.len().to_string())])
+            };
+            let mut c = column![label(title, 17.0, p.text).font(BOLD)].spacing(12);
+            // One line per backend that will run, so every scope is visible.
+            let has = |src: Source| list.iter().any(|a| a.source == src);
+            for (src, key) in [
+                (Source::Flathub, "modal.installText"),
+                (Source::Winget, "modal.installWin"),
+                (Source::Scoop, "modal.installScoop"),
+            ] {
+                if has(src) {
+                    c = c.push(label(s.tr(key), 13.5, p.mute));
+                }
+            }
+            if has(Source::Choco) {
+                c = c.push(note(p, "warn", s.tr("modal.installChoco")));
+            }
+            let shown = if update { 12 } else { LIMIT };
+            for a in list.iter().take(shown) {
+                let right = if a.available.is_empty() {
+                    a.id.clone()
+                } else {
+                    format!("{} → {}", a.version, a.available)
+                };
+                c = c.push(
+                    row![
+                        app_icon(s, p, a, 32.0),
+                        label(a.title.clone(), 14.0, p.text),
+                        space::horizontal(),
+                        label(right, 12.0, p.mute)
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                );
+            }
+            c.push(
+                row![
+                    space::horizontal(),
+                    secondary(p, s.tr("act.cancel"), Some(close)),
+                    primary(
+                        p,
+                        s.tr(if update { "act.update" } else { "act.install" }),
+                        Some(Message::Confirm)
+                    )
+                ]
+                .spacing(10),
+            )
+        }
+        Modal::Remove(a) => column![
+            label(
+                s.trf("modal.removeTitle", &[("name", &a.title)]),
+                17.0,
+                p.text
+            )
+            .font(BOLD),
+            if a.source == Source::Choco {
+                note(p, "warn", s.tr("modal.removeChoco"))
+            } else {
+                label(s.tr("modal.removeText"), 13.5, p.mute).into()
+            },
+            row![
+                space::horizontal(),
+                secondary(p, s.tr("act.cancel"), Some(close)),
+                primary(p, s.tr("act.remove"), Some(Message::Confirm))
+            ]
+            .spacing(10),
+        ]
+        .spacing(12),
+        Modal::Job { title, done } => {
+            let mut c = column![label(title.clone(), 17.0, p.text).font(BOLD)].spacing(12);
+            match done {
+                None => c = c.push(spinner_text(p, s.tr("job.running"))),
+                Some(Ok(sum)) => {
+                    c = c.push(note(
+                        p,
+                        "ok",
+                        if sum.is_empty() {
+                            s.tr("job.done")
+                        } else {
+                            format!("{} {}", s.tr("job.done"), sum)
+                        },
+                    ));
+                    c = c.push(row![
+                        space::horizontal(),
+                        primary(p, s.tr("act.done"), Some(close))
+                    ]);
+                }
+                Some(Err(e)) => {
+                    c = c.push(note(p, "bad", s.tr("job.failed")));
+                    c = c.push(
+                        container(label(e.clone(), 12.5, th::hex("#d6e2f0")).font(Font::MONOSPACE))
+                            .padding(14)
+                            .width(Fill)
+                            .style(th::code_box(p)),
+                    );
+                    c = c.push(row![
+                        space::horizontal(),
+                        secondary(p, s.tr("act.close"), Some(close))
+                    ]);
+                }
+            }
+            c
+        }
+        Modal::Keys => {
+            let line = |k: &'a str, d: String| {
+                row![container(kbd(p, k)).width(80), label(d, 14.0, p.text)]
+                    .align_y(Alignment::Center)
+            };
+            column![
+                label(s.tr("keys.title"), 17.0, p.text).font(BOLD),
+                line("Ctrl K", s.tr("keys.search")),
+                line("Enter", s.tr("keys.search")),
+                line("Esc", s.tr("keys.back")),
+                line("?", s.tr("keys.help")),
+                row![
+                    space::horizontal(),
+                    secondary(p, s.tr("act.close"), Some(close))
+                ],
+            ]
+            .spacing(12)
+        }
+    };
+    let boxed = container(body)
+        .padding(22)
+        .width(480)
+        .style(th::modal_box(p));
+    let shifted = container(boxed).padding(Padding {
+        top: 12.0 * (1.0 - t),
+        ..Padding::ZERO
+    });
+    let scrim = mouse_area(
+        container(center(opaque(shifted)))
+            .width(Fill)
+            .height(Fill)
+            .style(th::scrim(t)),
+    )
+    .on_press(Message::CloseModal);
+    opaque(scrim)
+}
+
+/// Flathub descriptions contain hard line breaks inside paragraphs. The web
+/// version collapses them like HTML does; keep only paragraph breaks.
+fn reflow(text: &str) -> String {
+    text.split("\n\n")
+        .map(|para| para.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|para| !para.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reflow;
+
+    #[test]
+    fn reflow_keeps_paragraphs_only() {
+        assert_eq!(reflow("a b\nc\n\n d  e "), "a b c\n\nd e");
+    }
+}

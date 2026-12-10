@@ -1,0 +1,314 @@
+//! Interface texts. English is the original; German and French follow the web
+//! catalogs (src/i18n/catalogs.js, src/store-linux.js).
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    De,
+    Fr,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 3] = [Lang::En, Lang::De, Lang::Fr];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::De => "de",
+            Lang::Fr => "fr",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::De => "Deutsch",
+            Lang::Fr => "Français",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "de" => Lang::De,
+            "fr" => Lang::Fr,
+            _ => Lang::En,
+        }
+    }
+
+    /// Picks the interface language from LANG / LC_ALL, English otherwise.
+    pub fn detect() -> Self {
+        let v = std::env::var("LC_ALL")
+            .or_else(|_| std::env::var("LANG"))
+            .unwrap_or_default();
+        Lang::from_key(v.get(..2).unwrap_or(""))
+    }
+}
+
+// key, English, Deutsch, Français
+const T: &[(&str, &str, &str, &str)] = &[
+    ("nav.store", "Store", "Store", "Store"),
+    ("nav.installed", "Installed", "Installiert", "Installées"),
+    ("nav.updates", "Updates", "Updates", "Mises à jour"),
+    ("nav.ai", "AI Overview", "AI Overview", "AI Overview"),
+    ("nav.home", "Overview", "Übersicht", "Vue d’ensemble"),
+    ("nav.all", "All features", "Alle Funktionen", "Toutes les fonctionnalités"),
+    ("nav.favorites", "Favorites", "Favoriten", "Favoris"),
+    ("nav.categories", "Categories", "Kategorien", "Catégories"),
+    ("nav.settings", "Settings", "Einstellungen", "Paramètres"),
+    ("nav.shortcuts", "Keyboard shortcuts", "Tastenkürzel", "Raccourcis clavier"),
+    ("cat.inst", "Install", "Installieren", "Installer"),
+    ("cat.dat", "Files", "Dateien", "Fichiers"),
+    ("cat.pruef", "Check", "Prüfen", "Vérifier"),
+    ("cat.sys", "System", "System", "Système"),
+    ("store.eye.linux", "LINUX · FLATHUB", "LINUX · FLATHUB", "LINUX · FLATHUB"),
+    ("store.eye.windows", "WINDOWS · WINGET · SCOOP · CHOCOLATEY", "WINDOWS · WINGET · SCOOP · CHOCOLATEY", "WINDOWS · WINGET · SCOOP · CHOCOLATEY"),
+    ("store.title", "Find and install apps", "Apps finden und installieren", "Trouver et installer des apps"),
+    ("store.mute.linux", "Real apps from Flathub, the Arch/CachyOS repositories and optionally the AUR. Flatpaks are installed for your account only.", "Echte Apps von Flathub, aus den Arch-/CachyOS-Repos und optional aus dem AUR. Flatpaks werden nur für dein Konto installiert.", "De vraies apps depuis Flathub, les dépôts Arch/CachyOS et, en option, l’AUR. Les Flatpaks sont installés pour votre compte uniquement."),
+    ("store.mute.windows", "Programs from WinGet and Scoop, installed for your account only. Chocolatey is optional (settings).", "Programme aus WinGet und Scoop, nur für dein Konto installiert. Chocolatey ist optional (Einstellungen).", "Programmes de WinGet et Scoop, installés pour votre compte uniquement. Chocolatey est optionnel (paramètres)."),
+    ("store.placeholder", "Search apps …", "Apps suchen …", "Rechercher des apps …"),
+    ("store.results", "Results for “{q}”", "Treffer für „{q}“", "Résultats pour « {q} »"),
+    ("store.apps", "{n} apps", "{n} Apps", "{n} apps"),
+    ("store.loading", "Loading …", "Lädt …", "Chargement …"),
+    ("store.searching", "Searching …", "Suche läuft …", "Recherche …"),
+    ("store.none", "No apps found.", "Keine Apps gefunden.", "Aucune app trouvée."),
+    ("store.alsoIn", "Also in", "Auch in", "Aussi dans"),
+    ("tag.viaAppstream", "Repository packages matched via the Arch AppStream catalog.", "Repo-Pakete zugeordnet über den AppStream-Katalog von Arch.", "Paquets des dépôts associés via le catalogue AppStream d’Arch."),
+    ("tag.viaGroups", "Repository packages matched via pacman groups. Install archlinux-appstream-data for a complete list.", "Repo-Pakete zugeordnet über pacman-Gruppen. Mit archlinux-appstream-data wird die Liste vollständig.", "Paquets associés via les groupes pacman. Installez archlinux-appstream-data pour une liste complète."),
+    ("detail.alsoFrom", "Also available from", "Auch verfügbar über", "Également disponible via"),
+    ("store.prompt", "Enter a search term and press Enter.", "Suchbegriff eingeben und Enter drücken.", "Saisissez un terme et appuyez sur Entrée."),
+    ("store.min", "At least 2 characters", "Mindestens 2 Zeichen", "Au moins 2 caractères"),
+    ("store.selected", "{n} / 5 selected", "{n} / 5 gewählt", "{n} / 5 sélectionnés"),
+    ("store.installSelected", "Install selected", "Auswahl installieren", "Installer la sélection"),
+    ("store.limit", "Limit reached: at most 5 apps", "Limit erreicht: höchstens 5 Apps", "Limite atteinte : 5 apps au maximum"),
+    ("sec.popular", "Popular", "Beliebt", "Populaires"),
+    ("sec.trending", "Trending", "Im Trend", "Tendances"),
+    ("sec.recently-updated", "Updated", "Aktualisiert", "Mises à jour"),
+    ("sec.recently-added", "New", "Neu", "Nouveautés"),
+    ("sec.AudioVideo", "Audio & Video", "Audio & Video", "Audio et vidéo"),
+    ("sec.Development", "Development", "Entwicklung", "Développement"),
+    ("sec.Education", "Education", "Bildung", "Éducation"),
+    ("sec.Game", "Games", "Spiele", "Jeux"),
+    ("sec.Graphics", "Graphics", "Grafik", "Graphisme"),
+    ("sec.Network", "Internet", "Internet", "Internet"),
+    ("sec.Office", "Office", "Büro", "Bureautique"),
+    ("sec.Science", "Science", "Wissenschaft", "Science"),
+    ("sec.System", "System", "System", "Système"),
+    ("sec.Utility", "Utilities", "Werkzeuge", "Utilitaires"),
+    ("sec.browser", "Browsers", "Browser", "Navigateurs"),
+    ("sec.development", "Development", "Entwicklung", "Développement"),
+    ("sec.games", "Games", "Spiele", "Jeux"),
+    ("sec.graphics", "Graphics", "Grafik", "Graphisme"),
+    ("sec.video", "Video", "Video", "Vidéo"),
+    ("sec.music", "Music", "Musik", "Musique"),
+    ("sec.office", "Office", "Büro", "Bureautique"),
+    ("sec.communication", "Communication", "Kommunikation", "Communication"),
+    ("sec.security", "Security", "Sicherheit", "Sécurité"),
+    ("sec.utilities", "Utilities", "Werkzeuge", "Utilitaires"),
+    ("src.all", "All", "Alle", "Toutes"),
+    ("src.flathub", "Flathub", "Flathub", "Flathub"),
+    ("src.repo", "Repos", "Repos", "Dépôts"),
+    ("src.aur", "AUR", "AUR", "AUR"),
+    ("src.winget", "WinGet", "WinGet", "WinGet"),
+    ("src.scoop", "Scoop", "Scoop", "Scoop"),
+    ("src.choco", "Chocolatey", "Chocolatey", "Chocolatey"),
+    ("tag.verified", "Verified", "Verifiziert", "Vérifié"),
+    ("tag.free", "Free license", "Freie Lizenz", "Licence libre"),
+    ("tag.proprietary", "Proprietary", "Proprietär", "Propriétaire"),
+    ("tag.installed", "Installed", "Installiert", "Installée"),
+    ("tag.cachyos", "CachyOS", "CachyOS", "CachyOS"),
+    ("tag.all", "All apps with this tag", "Alle Apps mit diesem Tag", "Toutes les apps avec ce tag"),
+    ("tag.mute", "All apps with this tag.", "Alle Apps mit diesem Tag.", "Toutes les apps avec ce tag."),
+    ("tag.more", "Load more", "Mehr laden", "Charger plus"),
+    ("tag.flathub", "Tag · Flathub category", "Tag · Flathub-Kategorie", "Tag · catégorie Flathub"),
+    ("tag.group", "Tag · pacman group", "Tag · pacman-Gruppe", "Tag · groupe pacman"),
+    ("tag.keyword", "Tag · AUR keyword", "Tag · AUR-Schlagwort", "Tag · mot-clé AUR"),
+    ("tag.winget", "Tag · WinGet", "Tag · WinGet", "Tag · WinGet"),
+    ("act.install", "Install", "Installieren", "Installer"),
+    ("act.update", "Update", "Aktualisieren", "Mettre à jour"),
+    ("act.installTerminal", "Install in terminal", "Im Terminal installieren", "Installer dans le terminal"),
+    ("act.launch", "Open", "Öffnen", "Ouvrir"),
+    ("act.remove", "Remove", "Entfernen", "Supprimer"),
+    ("act.back", "Back", "Zurück", "Retour"),
+    ("act.cancel", "Cancel", "Abbrechen", "Annuler"),
+    ("act.close", "Close", "Schließen", "Fermer"),
+    ("act.done", "Done", "Fertig", "Terminé"),
+    ("act.refresh", "Refresh", "Aktualisieren", "Actualiser"),
+    ("act.systemUpdate", "Update system", "System aktualisieren", "Mettre à jour le système"),
+    ("act.updateApps", "Update all apps", "Alle Apps aktualisieren", "Mettre à jour toutes les apps"),
+    ("detail.description", "Description", "Beschreibung", "Description"),
+    ("detail.permissions", "Permissions", "Berechtigungen", "Autorisations"),
+    ("detail.facts", "Details", "Details", "Détails"),
+    ("detail.tags", "Tags", "Tags", "Tags"),
+    ("detail.depends", "Dependencies", "Abhängigkeiten", "Dépendances"),
+    ("detail.license", "License", "Lizenz", "Licence"),
+    ("detail.version", "Version", "Version", "Version"),
+    ("detail.developer", "Developer", "Entwickler", "Développeur"),
+    ("detail.source", "Source", "Quelle", "Source"),
+    ("detail.size", "Download size", "Downloadgröße", "Taille du téléchargement"),
+    ("detail.none", "No special permissions.", "Keine besonderen Berechtigungen.", "Aucune autorisation particulière."),
+    ("risk.0", "Low risk", "Geringes Risiko", "Risque faible"),
+    ("risk.1", "Medium risk", "Mittleres Risiko", "Risque moyen"),
+    ("risk.2", "High risk", "Hohes Risiko", "Risque élevé"),
+    ("detail.aurWarn", "AUR packages are maintained by users and not checked. Read the PKGBUILD before installing.", "AUR-Pakete werden von Nutzern gepflegt und nicht geprüft. Lies vor der Installation das PKGBUILD.", "Les paquets AUR sont maintenus par des utilisateurs et ne sont pas vérifiés. Lisez le PKGBUILD avant d’installer."),
+    ("detail.pkgNote", "System packages are installed with administrator rights in a terminal window, where pacman asks for your password.", "Systempakete werden mit Administratorrechten in einem Terminalfenster installiert; dort fragt pacman nach deinem Passwort.", "Les paquets système sont installés avec des droits d’administrateur dans un terminal, où pacman demande votre mot de passe."),
+    ("detail.scoopNote", "Scoop installs into your user folder without administrator rights. The download hosts below show where the files come from.", "Scoop installiert in deinen Benutzerordner, ohne Administratorrechte. Die Download-Hosts unten zeigen, woher die Dateien kommen.", "Scoop installe dans votre dossier utilisateur, sans droits d’administrateur. Les hôtes de téléchargement ci-dessous indiquent d’où viennent les fichiers."),
+    ("detail.chocoNote", "Chocolatey installs system-wide. Windows asks for administrator rights (UAC) before every change. Community packages are moderated, but not every version is checked.", "Chocolatey installiert systemweit. Windows fragt vor jeder Änderung nach Administratorrechten (UAC). Community-Pakete werden moderiert, aber nicht jede Version ist geprüft.", "Chocolatey installe pour tout le système. Windows demande les droits d’administrateur (UAC) avant chaque modification. Les paquets communautaires sont modérés, mais chaque version n’est pas vérifiée."),
+    ("detail.hosts", "Download hosts", "Download-Hosts", "Hôtes de téléchargement"),
+    ("inst.title", "Installed", "Installiert", "Installées"),
+    ("inst.mute", "Your Flatpak apps and explicitly installed system packages.", "Deine Flatpak-Apps und ausdrücklich installierte Systempakete.", "Vos apps Flatpak et les paquets système installés explicitement."),
+    ("inst.muteWin", "Programs from WinGet, Scoop and (if enabled) Chocolatey.", "Programme aus WinGet, Scoop und (falls eingeschaltet) Chocolatey.", "Programmes de WinGet, Scoop et (si activé) Chocolatey."),
+    ("inst.none", "Nothing installed yet.", "Noch nichts installiert.", "Rien d’installé pour l’instant."),
+    ("inst.apps", "Apps", "Apps", "Apps"),
+    ("inst.pkgs", "System packages", "Systempakete", "Paquets système"),
+    ("upd.title", "Updates", "Updates", "Mises à jour"),
+    ("upd.mute", "Available updates for your apps and the system.", "Verfügbare Updates für deine Apps und das System.", "Mises à jour disponibles pour vos apps et le système."),
+    ("upd.muteWin", "Available updates from WinGet, Scoop and (if enabled) Chocolatey. Scoop knows new versions after its buckets were refreshed.", "Verfügbare Updates aus WinGet, Scoop und (falls eingeschaltet) Chocolatey. Scoop kennt neue Versionen erst, nachdem seine Buckets aktualisiert wurden.", "Mises à jour disponibles de WinGet, Scoop et (si activé) Chocolatey. Scoop ne connaît les nouvelles versions qu’après l’actualisation de ses buckets."),
+    ("upd.none", "Everything is up to date.", "Alles ist aktuell.", "Tout est à jour."),
+    ("ai.title", "AI Overview", "AI Overview", "AI Overview"),
+    ("ai.mute", "Appmenu searches the store and gives the descriptions to a model on this computer. Only passages it copies word for word are shown. The AI never performs system actions.", "Appmenu durchsucht den Store und gibt die Beschreibungen an ein Modell auf diesem Computer. Angezeigt werden nur Stellen, die es wörtlich übernimmt. Die KI führt nie Systemaktionen aus.", "Appmenu cherche dans le store et transmet les descriptions à un modèle sur cet ordinateur. Seuls les passages copiés mot pour mot sont affichés. L’IA n’exécute jamais d’actions système."),
+    ("ai.models", "Installed models", "Installierte Modelle", "Modèles installés"),
+    ("ai.recommend", "Recommendation", "Empfehlung", "Recommandation"),
+    ("ai.offline", "Local Ollama is not reachable.", "Lokales Ollama ist nicht erreichbar.", "Ollama local n’est pas accessible."),
+    ("ai.noModels", "No models installed.", "Keine Modelle installiert.", "Aucun modèle installé."),
+    ("ai.placeholder", "For example: image editor for photos", "Zum Beispiel: Bildbearbeitung für Fotos", "Par exemple : éditeur d’images pour photos"),
+    ("ai.ask", "Ask", "Fragen", "Demander"),
+    ("ai.running", "Searching the store and asking the local model …", "Store wird durchsucht und das lokale Modell gefragt …", "Recherche dans le store et interrogation du modèle local …"),
+    ("ai.ok", "Model {model} · quotations checked word for word, claims not checked.", "Modell {model} · Zitate wörtlich geprüft, Aussagen nicht geprüft.", "Modèle {model} · citations vérifiées mot pour mot, affirmations non vérifiées."),
+    ("ai.offlineHits", "No local Ollama found. Here are the matching store results without AI.", "Kein lokales Ollama gefunden. Hier die passenden Store-Treffer ohne KI.", "Aucun Ollama local trouvé. Voici les résultats du store sans IA."),
+    ("ai.noModel", "Ollama is running but has no model. Suggested: ollama pull {model}", "Ollama läuft, hat aber kein Modell. Vorschlag: ollama pull {model}", "Ollama fonctionne mais n’a aucun modèle. Suggestion : ollama pull {model}"),
+    ("ai.modelMissing", "The selected model is not installed.", "Das gewählte Modell ist nicht installiert.", "Le modèle choisi n’est pas installé."),
+    ("ai.noSources", "No matching apps found.", "Keine passenden Apps gefunden.", "Aucune app correspondante."),
+    ("ai.failed", "The model did not quote the sources word for word, so nothing is shown from it.", "Das Modell hat die Quellen nicht wörtlich zitiert, deshalb wird nichts davon angezeigt.", "Le modèle n’a pas cité les sources mot pour mot, rien n’est donc affiché."),
+    ("ai.rejected", "{n} passage(s) dropped: not found word for word in the source.", "{n} Stelle(n) verworfen: nicht wörtlich in der Quelle.", "{n} passage(s) écarté(s) : introuvable(s) mot pour mot dans la source."),
+    ("ai.sources", "Sources", "Quellen", "Sources"),
+    ("ai.footer", "AI Overviews can be wrong. Check the source before you install anything.", "KI-Übersichten können Fehler enthalten. Prüfe die Quelle, bevor du etwas installierst.", "Les aperçus IA peuvent contenir des erreurs. Vérifiez la source avant d’installer quoi que ce soit."),
+    ("ai.freeRam", "{ram} MiB free memory", "{ram} MiB freier Arbeitsspeicher", "{ram} Mio de mémoire libre"),
+    ("ai.download", "Not installed yet: ollama pull {model}", "Noch nicht installiert: ollama pull {model}", "Pas encore installé : ollama pull {model}"),
+    ("home.tagline", "YOUR TOOLBOX", "DEIN WERKZEUGKASTEN", "VOTRE BOÎTE À OUTILS"),
+    ("home.title", "Everything in its place.", "Alles an seinem Platz.", "Tout est à sa place."),
+    ("home.mute", "Find programs, check files and add them safely. You always decide.", "Programme finden, Dateien prüfen und sicher einbinden. Entscheiden tust immer du.", "Trouvez des programmes, vérifiez des fichiers et intégrez-les en toute sécurité. C’est toujours vous qui décidez."),
+    ("home.pinned", "Pinned", "Angeheftet", "Épinglé"),
+    ("home.discover", "Discover features", "Funktionen entdecken", "Découvrir les fonctions"),
+    ("home.showAll", "Show all", "Alle anzeigen", "Tout afficher"),
+    ("feat.store", "App store", "App-Store", "Boutique d’apps"),
+    ("feat.store.desc", "Search, review and install apps.", "Apps suchen, prüfen und installieren.", "Rechercher, vérifier et installer des apps."),
+    ("feat.installed", "Installed apps", "Installierte Apps", "Apps installées"),
+    ("feat.installed.desc", "Open or remove what you installed.", "Installiertes öffnen oder entfernen.", "Ouvrir ou supprimer ce que vous avez installé."),
+    ("feat.updates", "Updates", "Updates", "Mises à jour"),
+    ("feat.updates.desc", "Keep apps and system up to date.", "Apps und System aktuell halten.", "Garder apps et système à jour."),
+    ("feat.ai", "AI Overview", "AI Overview", "AI Overview"),
+    ("feat.ai.desc", "Local models and advice, no system actions.", "Lokale Modelle und Rat, keine Systemaktionen.", "Modèles locaux et conseils, sans actions système."),
+    ("feat.settings", "Design", "Design", "Apparence"),
+    ("feat.settings.desc", "Themes, light and dark mode, accent colour.", "Themes, Hell- und Dunkelmodus, Akzentfarbe.", "Thèmes, mode clair et sombre, couleur d’accent."),
+    ("feat.files", "Local files", "Lokale Dateien", "Fichiers locaux"),
+    ("feat.files.desc", "Coming to the native beta soon.", "Kommt bald in die native Beta.", "Bientôt dans la bêta native."),
+    ("feat.rights", "Rights & policies", "Rechte & Richtlinien", "Droits et règles"),
+    ("feat.rights.desc", "What Appmenu may do with your permissions.", "Was Appmenu mit deinen Rechten darf.", "Ce qu’Appmenu peut faire avec vos autorisations."),
+    ("feat.soon", "This feature is still in the web version. It comes to the native beta step by step.", "Diese Funktion gibt es noch in der Web-Version. Sie kommt Schritt für Schritt in die native Beta.", "Cette fonction est encore dans la version web. Elle arrive progressivement dans la bêta native."),
+    ("set.title", "Settings", "Einstellungen", "Paramètres"),
+    ("set.theme", "Theme", "Design", "Thème"),
+    ("set.mode", "Mode", "Modus", "Mode"),
+    ("set.accent", "Accent colour", "Akzentfarbe", "Couleur d’accent"),
+    ("set.language", "Language", "Sprache", "Langue"),
+    ("set.store", "Store", "Store", "Store"),
+    ("set.aur", "Show AUR packages in the store", "AUR-Pakete im Store anzeigen", "Afficher les paquets AUR dans le store"),
+    ("set.aurNote", "The AUR is not checked by anyone. Only enable it if you read PKGBUILDs.", "Das AUR wird von niemandem geprüft. Nur einschalten, wenn du PKGBUILDs liest.", "L’AUR n’est vérifié par personne. Activez-le seulement si vous lisez les PKGBUILD."),
+    ("set.choco", "Use Chocolatey (optional)", "Chocolatey verwenden (optional)", "Utiliser Chocolatey (optionnel)"),
+    ("set.chocoNote", "Chocolatey installs system-wide and needs administrator rights; Windows asks via UAC each time. WinGet and Scoop work without it.", "Chocolatey installiert systemweit und braucht Administratorrechte; Windows fragt jedes Mal per UAC. WinGet und Scoop funktionieren ohne.", "Chocolatey installe pour tout le système et nécessite des droits d’administrateur ; Windows demande à chaque fois via UAC. WinGet et Scoop fonctionnent sans."),
+    ("set.motion", "Animations", "Animationen", "Animations"),
+    ("set.motionOn", "Smooth transitions", "Sanfte Übergänge", "Transitions douces"),
+    ("set.beta", "Native beta: the same design rebuilt in pure Rust (iced), without a WebView. Settings are stored separately from the web version.", "Native Beta: dasselbe Design in reinem Rust (iced) nachgebaut, ohne WebView. Einstellungen werden getrennt von der Web-Version gespeichert.", "Bêta native : le même design reconstruit en Rust pur (iced), sans WebView. Les paramètres sont enregistrés séparément de la version web."),
+    ("theme.glass", "Glass", "Glas", "Verre"),
+    ("theme.black", "Black", "Schwarz", "Noir"),
+    ("theme.midnight", "Midnight", "Mitternacht", "Minuit"),
+    ("theme.frosted-blue", "Frosted Blue", "Mattes Blau", "Bleu givré"),
+    ("theme.glass.desc", "Clear and calm, with selectable accent colour.", "Klar und ruhig, Akzentfarbe wählbar.", "Clair et calme, couleur d’accent au choix."),
+    ("theme.black.desc", "Black or white, with strong contrast.", "Schwarz oder Weiß, mit starkem Kontrast.", "Noir ou blanc, avec un contraste fort."),
+    ("theme.midnight.desc", "Deep blue and soft surfaces.", "Tiefes Blau und sanfte Flächen.", "Bleu profond et surfaces douces."),
+    ("theme.frosted-blue.desc", "Tinted glass with cool blue.", "Getöntes Glas mit kühlem Blau.", "Verre teinté avec bleu froid."),
+    ("mode.system", "System", "System", "Système"),
+    ("mode.light", "Light", "Hell", "Clair"),
+    ("mode.dark", "Dark", "Dunkel", "Sombre"),
+    ("modal.installTitle", "Install {n} apps?", "{n} Apps installieren?", "Installer {n} apps ?"),
+    ("modal.installOne", "Install {name}?", "{name} installieren?", "Installer {name} ?"),
+    ("modal.installText", "Flatpak installs the apps from Flathub for your account only (flatpak --user), without administrator rights. Runtimes may be downloaded as well.", "Flatpak installiert die Apps von Flathub nur für dein Konto (flatpak --user), ohne Administratorrechte. Eventuell werden Laufzeitumgebungen mitgeladen.", "Flatpak installe les apps depuis Flathub pour votre compte uniquement (flatpak --user), sans droits d’administrateur. Des runtimes peuvent aussi être téléchargés."),
+    ("modal.installWin", "WinGet installs the programs for your account only (--scope user). Installers may open their own window.", "WinGet installiert die Programme nur für dein Konto (--scope user). Installer können ein eigenes Fenster öffnen.", "WinGet installe les programmes pour votre compte uniquement (--scope user). Les installateurs peuvent ouvrir leur propre fenêtre."),
+    ("modal.installScoop", "Scoop installs the packages into your user folder, without administrator rights.", "Scoop installiert die Pakete in deinen Benutzerordner, ohne Administratorrechte.", "Scoop installe les paquets dans votre dossier utilisateur, sans droits d’administrateur."),
+    ("modal.installChoco", "Chocolatey installs system-wide. Windows will ask for administrator rights (UAC).", "Chocolatey installiert systemweit. Windows fragt gleich nach Administratorrechten (UAC).", "Chocolatey installe pour tout le système. Windows va demander les droits d’administrateur (UAC)."),
+    ("modal.updateTitle", "Update {n} apps?", "{n} Apps aktualisieren?", "Mettre à jour {n} apps ?"),
+    ("modal.removeTitle", "Remove {name}?", "{name} entfernen?", "Supprimer {name} ?"),
+    ("modal.removeText", "The app is removed from your account. Your personal data stays.", "Die App wird aus deinem Konto entfernt. Deine persönlichen Daten bleiben erhalten.", "L’app est supprimée de votre compte. Vos données personnelles restent."),
+    ("modal.removeChoco", "Chocolatey removes the program for all users. Windows will ask for administrator rights (UAC).", "Chocolatey entfernt das Programm für alle Benutzer. Windows fragt gleich nach Administratorrechten (UAC).", "Chocolatey supprime le programme pour tous les utilisateurs. Windows va demander les droits d’administrateur (UAC)."),
+    ("job.running", "Running …", "Läuft …", "En cours …"),
+    ("job.done", "Done.", "Fertig.", "Terminé."),
+    ("job.failed", "Finished with errors.", "Mit Fehlern beendet.", "Terminé avec des erreurs."),
+    ("toast.terminal", "A terminal window opened. Continue there.", "Ein Terminalfenster wurde geöffnet. Dort weitermachen.", "Une fenêtre de terminal s’est ouverte. Continuez-y."),
+    ("toast.noTerminal", "No terminal found (konsole, gnome-terminal, kitty, alacritty, foot, xterm).", "Kein Terminal gefunden (konsole, gnome-terminal, kitty, alacritty, foot, xterm).", "Aucun terminal trouvé (konsole, gnome-terminal, kitty, alacritty, foot, xterm)."),
+    ("toast.launched", "Started {name}.", "{name} gestartet.", "{name} démarré."),
+    ("toast.selectFirst", "Select apps first", "Erst Apps auswählen", "Sélectionnez d’abord des apps"),
+    ("keys.title", "Keyboard shortcuts", "Tastenkürzel", "Raccourcis clavier"),
+    ("keys.search", "Search", "Suchen", "Rechercher"),
+    ("keys.back", "Back / Close", "Zurück / Schließen", "Retour / Fermer"),
+    ("keys.help", "This help", "Diese Hilfe", "Cette aide"),
+    ("keys.tab", "AI Overview", "AI Overview", "AI Overview"),
+    ("foot.left", "Appmenu · Native Beta", "Appmenu · Native Beta", "Appmenu · Bêta native"),
+    ("foot.mid", "Search  Ctrl K  ·  Help  ?", "Suchen  Strg K  ·  Hilfe  ?", "Rechercher  Ctrl K  ·  Aide  ?"),
+    ("status.local", "Local · {user}", "Lokal · {user}", "Local · {user}"),
+    ("perm.network", "Network access", "Netzwerkzugriff", "Accès réseau"),
+    ("perm.files-host", "All files on the system", "Alle Dateien im System", "Tous les fichiers du système"),
+    ("perm.files-home", "Your home folder", "Dein Home-Ordner", "Votre dossier personnel"),
+    ("perm.devices-all", "All devices (e.g. webcam, USB)", "Alle Geräte (z. B. Webcam, USB)", "Tous les périphériques (webcam, USB …)"),
+    ("perm.x11", "X11 display (can read other windows)", "X11-Anzeige (kann andere Fenster lesen)", "Affichage X11 (peut lire d’autres fenêtres)"),
+    ("perm.wayland", "Wayland display", "Wayland-Anzeige", "Affichage Wayland"),
+    ("perm.pulseaudio", "Sound and microphone", "Ton und Mikrofon", "Son et microphone"),
+    ("perm.dri", "GPU acceleration", "GPU-Beschleunigung", "Accélération GPU"),
+    ("perm.ipc", "Shared memory with the host", "Gemeinsamer Speicher mit dem Host", "Mémoire partagée avec l’hôte"),
+    ("perm.session-bus", "Full session bus", "Voller Session-Bus", "Bus de session complet"),
+    ("perm.system-bus", "Full system bus", "Voller System-Bus", "Bus système complet"),
+    ("perm.bluetooth", "Bluetooth", "Bluetooth", "Bluetooth"),
+];
+
+pub fn t(lang: Lang, key: &str) -> String {
+    T.iter()
+        .find(|e| e.0 == key)
+        .map(|e| match lang {
+            Lang::En => e.1,
+            Lang::De => e.2,
+            Lang::Fr => e.3,
+        })
+        .unwrap_or(key)
+        .to_string()
+}
+
+/// Text with `{name}` placeholders replaced.
+pub fn tf(lang: Lang, key: &str, vars: &[(&str, &str)]) -> String {
+    let mut s = t(lang, key);
+    for (k, v) in vars {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_unique_and_filled() {
+        let mut seen = std::collections::HashSet::new();
+        for e in T {
+            assert!(seen.insert(e.0), "duplicate key {}", e.0);
+            assert!(
+                !e.1.is_empty() && !e.2.is_empty() && !e.3.is_empty(),
+                "{}",
+                e.0
+            );
+        }
+    }
+
+    #[test]
+    fn placeholders_are_replaced() {
+        assert_eq!(tf(Lang::De, "store.apps", &[("n", "3")]), "3 Apps");
+        assert_eq!(t(Lang::En, "missing.key"), "missing.key");
+    }
+}
