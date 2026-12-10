@@ -120,8 +120,11 @@ fn chip_tag<'a>(p: Pal, kind: &'static str, icon: Option<&'static str>, s: Strin
     if let Some(i) = icon {
         r = r.push(ico(i, 11.0, fg));
     }
-    container(r.push(label(s, 11.0, fg)))
-        .padding([2, 8])
+    // Fixed height with centered content: chips with and without an icon stay level.
+    container(r.push(label(s, 11.0, fg).line_height(1.0)))
+        .height(20)
+        .padding([0, 8])
+        .align_y(Alignment::Center)
         .style(th::tag(p, kind))
         .into()
 }
@@ -513,7 +516,7 @@ fn app_icon<'a>(s: &'a State, p: Pal, a: &AppItem, size: f32) -> El<'a> {
 }
 
 fn tags<'a>(s: &State, p: Pal, a: &AppItem) -> El<'a> {
-    let mut r = Row::new().spacing(6);
+    let mut r = Row::new().spacing(6).align_y(Alignment::Center);
     match a.source {
         Source::Repo => {
             r = r.push(chip_tag(
@@ -924,9 +927,11 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     .align_y(Alignment::Center);
     let mut col = column![back(s, p), head].spacing(18);
     if !a.also.is_empty() {
-        let mut r = Row::new()
-            .spacing(8)
-            .push(label(s.tr("detail.alsoFrom"), 13.0, p.mute));
+        let mut r = Row::new().spacing(8).align_y(Alignment::Center).push(label(
+            s.tr("detail.alsoFrom"),
+            13.0,
+            p.mute,
+        ));
         for o in &a.also {
             r = r.push(
                 button(label(
@@ -992,7 +997,7 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         Source::Repo => shared.chain(with(list("groups"), TagKind::Group)).collect(),
     };
     if !tag_list.is_empty() {
-        let mut r = Row::new().spacing(8);
+        let mut r = Row::new().spacing(8).align_y(Alignment::Center);
         for (tg, kind) in tag_list {
             r = r.push(
                 button(
@@ -1011,7 +1016,7 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     }
     let deps = list("depends");
     if !deps.is_empty() {
-        let mut r = Row::new().spacing(6);
+        let mut r = Row::new().spacing(6).align_y(Alignment::Center);
         for d in deps.into_iter().filter(|d| !d.contains(".so")).take(40) {
             r = r.push(chip_tag(p, "", None, d));
         }
