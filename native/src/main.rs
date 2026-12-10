@@ -77,6 +77,16 @@ pub const SEARCH_ID: &str = "store-search";
 pub const MAIN_ID: &str = "main-scroll";
 pub const LIMIT: usize = 5;
 
+/// The freedesktop main categories shared by Flathub, the repos and the AUR.
+#[cfg(target_os = "linux")]
+pub fn is_main_category(name: &str) -> bool {
+    appmenu_cli::categories::is_main(name)
+}
+#[cfg(not(target_os = "linux"))]
+pub fn is_main_category(_: &str) -> bool {
+    false
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
     Flathub,
@@ -152,6 +162,8 @@ pub enum Message {
     Detail(String, Result<Value, String>),
     OpenTag(TagKind, String),
     TagLoaded(bool, Result<Value, String>),
+    /// Repo (and AUR) packages for a shared main category.
+    TagPkgs(String, Result<Value, String>),
     TagMore,
     Toggle(String),
     AskInstall(Vec<AppItem>),
@@ -194,6 +206,8 @@ pub struct StoreState {
     pub loading: bool,
     pub query: String,
     pub results: Option<(String, Vec<AppItem>)>,
+    /// Search results with the same app from several sources merged (filter "All").
+    pub merged: Vec<AppItem>,
     pub searching: bool,
     pub src: Option<Source>,
     pub selected: Vec<AppItem>,
@@ -203,6 +217,10 @@ pub struct StoreState {
 #[derive(Default)]
 pub struct TagState {
     pub items: Vec<AppItem>,
+    /// Repo/AUR packages of a shared main category (Linux).
+    pub pkgs: Vec<AppItem>,
+    /// Where the repo packages came from: `appstream` or `groups`.
+    pub via: String,
     pub page: u32,
     pub pages: u32,
     pub loading: bool,
@@ -527,20 +545,35 @@ impl State {
             Message::Searched(q, results) => {
                 self.store.searching = false;
                 let mut items = Vec::new();
+                let mut values = Vec::new();
                 let mut errors = Vec::new();
                 for (i, r) in results.into_iter().enumerate() {
                     match r {
-                        Ok(v) => items.extend(AppItem::list(
-                            &v,
-                            if LINUX && i > 0 {
+                        Ok(v) => {
+                            let src = if LINUX && i > 0 {
                                 Source::Repo
                             } else {
                                 default_source()
-                            },
-                        )),
+                            };
+                            for mut x in v["items"].as_array().cloned().unwrap_or_default() {
+                                if x.get("source").and_then(Value::as_str).is_none() {
+                                    x["source"] = Value::from(src.key());
+                                }
+                                values.push(x);
+                            }
+                            items.extend(AppItem::list(&v, src));
+                        }
                         Err(e) => errors.push(e),
                     }
                 }
+                self.store.merged = if LINUX {
+                    appmenu_cli::merge::merge(&values)
+                        .iter()
+                        .filter_map(|v| AppItem::from_value(v, Source::Flathub))
+                        .collect()
+                } else {
+                    items.clone()
+                };
                 if items.is_empty() && !errors.is_empty() {
                     self.store.error = Some(errors.join(" · "));
                 }
@@ -585,11 +618,31 @@ impl State {
                     ..Default::default()
                 };
                 let cmd = Self::tag_args(kind, &name, 1);
+                let shared = LINUX && kind == TagKind::Flathub && is_main_category(&name);
+                let mut pkg = args(&["pkg", "category", &name]);
+                if self.cfg.aur {
+                    pkg.push("--aur".into());
+                }
+                let n2 = name.clone();
                 let t = self.go(Page::Tag(kind, name), true);
-                return Task::batch([
+                let mut tasks = vec![
                     t,
                     Task::perform(call(cmd), |r| Message::TagLoaded(false, r)),
-                ]);
+                ];
+                if shared {
+                    tasks.push(Task::perform(call(pkg), move |r| {
+                        Message::TagPkgs(n2.clone(), r)
+                    }));
+                }
+                return Task::batch(tasks);
+            }
+            Message::TagPkgs(name, r) => {
+                if matches!(&self.page, Page::Tag(TagKind::Flathub, n) if *n == name) {
+                    if let Ok(v) = r {
+                        self.tag.pkgs = AppItem::list(&v, Source::Repo);
+                        self.tag.via = v["via"].as_str().unwrap_or("").to_string();
+                    }
+                }
             }
             Message::TagMore => {
                 if let Page::Tag(kind, name) = self.page.clone() {
@@ -869,6 +922,7 @@ impl State {
     /// Items currently shown on the store page, after the source filter.
     pub fn visible_items(&self) -> Vec<AppItem> {
         let all = match &self.store.results {
+            Some(_) if self.store.src.is_none() => return self.store.merged.clone(),
             Some((_, items)) => items.clone(),
             None => self
                 .store

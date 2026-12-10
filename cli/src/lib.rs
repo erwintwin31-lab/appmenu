@@ -20,9 +20,14 @@ mod linux_store;
 mod pacman;
 #[cfg(target_os = "linux")]
 mod linux_pkg;
+/// Shared main categories (Flathub, repos via AppStream, AUR keywords) for the native beta.
+#[cfg(target_os = "linux")]
+pub use pacman::categories;
 /// Windows store: WinGet, Scoop and optional Chocolatey (parsers on every platform).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod windows_store;
+/// Groups hits from several sources that name the same app (shared rules with the interface).
+pub mod merge;
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -53,7 +58,8 @@ pub enum Action {
     /// Plattform, Prozessrechte und Funktionsumfang.
     Info,
     /// Apps suchen: Linux über Flathub, Windows über die offizielle WinGet-Quelle.
-    Search { query: String },
+    /// Linux mit --all: Flathub und Repos zusammen, gleiche Apps zu einem Eintrag zusammengefasst.
+    Search { query: String, #[arg(long)] all: bool, #[arg(long, requires = "all")] aur: bool },
     /// App-Details. Linux: Lizenz, Berechtigungen mit Risiko, Links. Windows: Benutzerinstallation prüfen.
     #[command(alias = "show")]
     Detail { id: String },
@@ -126,6 +132,9 @@ pub enum PkgAction {
     Group { name: String },
     /// AUR-Pakete mit einem Schlagwort (Tag).
     Keyword { word: String },
+    /// Repo-Pakete einer gemeinsamen Kategorie (Graphics, Game, …) aus dem AppStream-Katalog
+    /// von Arch, sonst über pacman-Gruppen; mit --aur auch AUR-Pakete mit passendem Schlagwort.
+    Category { name: String, #[arg(long)] aur: bool },
     /// Installiertes Paket über seinen Starteintrag öffnen.
     #[command(alias = "run")]
     Launch { name: String },
@@ -204,7 +213,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
     match cli.command.as_ref().ok_or_else(|| Failure::usage("Unterbefehl fehlt; --help oder menu verwenden."))? {
         Action::Info => information(&ctx),
         #[cfg(target_os = "linux")]
-        Action::Search { query } => linux_store::search(validate_query(query)?, &ctx),
+        Action::Search { query, all, aur } => if *all { search_all(validate_query(query)?, *aur, &ctx) } else { linux_store::search(validate_query(query)?, &ctx) },
         #[cfg(target_os = "linux")]
         Action::Detail { id } => linux_store::detail(id, &ctx),
         #[cfg(target_os = "linux")]
@@ -242,13 +251,14 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
             PkgAction::Upgrade { yes } => linux_pkg::upgrade(*yes, &ctx),
             PkgAction::Group { name } => linux_pkg::group(name, &ctx),
             PkgAction::Keyword { word } => linux_pkg::keyword(word, &ctx),
+            PkgAction::Category { name, aur } => linux_pkg::category(name, *aur, &ctx),
             PkgAction::Launch { name } => linux_pkg::launch(name, &ctx),
             PkgAction::Status => Ok(linux_pkg::status()),
         },
         #[cfg(target_os = "linux")]
         Action::Scoop { .. } | Action::Choco { .. } => Err(Failure::error("Scoop und Chocolatey gibt es nur unter Windows. Unter Linux: pkg für CachyOS/Arch-Repos und AUR.")),
         #[cfg(not(target_os = "linux"))]
-        Action::Search { query } => windows_store::ops::search(query, &ctx),
+        Action::Search { query, .. } => windows_store::ops::search(query, &ctx),
         #[cfg(not(target_os = "linux"))]
         Action::Detail { id } => windows_store::ops::detail(id, &ctx),
         #[cfg(not(target_os = "linux"))]
@@ -632,7 +642,23 @@ fn item_line(v: &Value) -> String {
     if !s("available").is_empty() { line.push_str(&format!(" → {}", s("available"))); }
     match s("source") { "aur" => line.push_str(" [AUR]"), "scoop" => line.push_str(" [Scoop]"), "choco" => line.push_str(" [Chocolatey]"), "repo" if !s("repo").is_empty() => line.push_str(&format!(" [{}]", s("repo"))), _ => {} }
     if v["installed"] == true && !s("source").is_empty() && v["scope"].is_null() { line.push_str(" [installiert]"); }
+    let also: Vec<String> = v["also"].as_array().into_iter().flatten().map(|a| match a["source"].as_str() { Some("aur") => format!("AUR {}", a["id"].as_str().unwrap_or("").trim_start_matches("aur:")), Some("repo") => a["id"].as_str().unwrap_or("").trim_start_matches("pkg:").to_string(), _ => format!("Flathub {}", a["id"].as_str().unwrap_or("")) }).collect();
+    if !also.is_empty() { line.push_str(&format!("\n    auch: {}", also.join(", "))); }
     line
+}
+/// Linux: Flathub and the pacman repositories (optionally the AUR) in one list.
+#[cfg(target_os = "linux")]
+fn search_all(query: &str, aur: bool, ctx: &Context) -> Result<Value> {
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    match linux_store::search(query, ctx) { Ok(v) => items.extend(v["items"].as_array().cloned().unwrap_or_default()), Err(e) => errors.push(json!(e.message)) }
+    ctx.check()?;
+    match linux_pkg::search(query, aur, ctx) {
+        Ok(v) => { items.extend(v["items"].as_array().cloned().unwrap_or_default()); errors.extend(v["errors"].as_array().cloned().unwrap_or_default()); }
+        Err(e) => errors.push(json!(e.message)),
+    }
+    if items.is_empty() { if let Some(e) = errors.first() { return Err(Failure::error(e.as_str().unwrap_or("Suche fehlgeschlagen.").to_string())); } }
+    Ok(json!({ "kind": "search-all", "items": merge::merge(&items), "errors": errors }))
 }
 #[cfg(target_os = "linux")]
 fn detail_text(v: &Value) -> String { linux_store::detail_text(v) }
@@ -709,7 +735,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
         let choice = {
             let linux = match choice.as_str() {
                 "2" => Some(Action::Browse { section: Some(prompt("Bereich (popular, trending, recently-updated, recently-added, Game, Graphics, …), leer = popular")?.unwrap_or_else(|| "popular".into())) }),
-                "3" => match prompt("Suchbegriff")? { Some(query) => Some(Action::Search { query }), None => continue },
+                "3" => match prompt("Suchbegriff (Flathub, Repos und AUR zusammen; mit + am Ende auch im AUR)")? { Some(q) => { let aur = q.ends_with('+'); Some(Action::Search { query: q.trim_end_matches('+').trim().to_string(), all: true, aur }) } None => continue },
                 "4" => match prompt("Flathub-App-ID, z. B. org.kde.krita")? { Some(id) => Some(Action::Detail { id }), None => continue },
                 "5" => match prompt("App-IDs, durch Leerzeichen getrennt")? { Some(s) => Some(Action::Install(Install { ids: s.split_whitespace().map(str::to_owned).collect(), dry_run: false, yes: false })), None => continue },
                 "6" => Some(Action::List),
@@ -720,8 +746,8 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
                 "14" => match prompt("Suchbegriff (mit + am Ende auch im AUR, z. B. spotify+)")? { Some(q) => { let aur = q.ends_with('+'); Some(Action::Pkg { command: PkgAction::Search { query: q.trim_end_matches('+').trim().to_string(), aur } }) } None => continue },
                 "15" => match prompt("Paketname (AUR: aur:name)")? { Some(n) => { let aur = n.starts_with("aur:"); Some(Action::Pkg { command: PkgAction::Install { names: vec![n.trim_start_matches("aur:").to_string()], aur, dry_run: false, yes: false } }) } None => continue },
                 "16" => Some(Action::Pkg { command: PkgAction::Upgrade { yes: false } }),
-                "17" => match prompt("Tag, z. B. Graphics, Graphics/2DGraphics, group:kde-applications, keyword:music")? {
-                    Some(t) => Some(if let Some(g) = t.strip_prefix("group:") { Action::Pkg { command: PkgAction::Group { name: g.into() } } } else if let Some(k) = t.strip_prefix("keyword:") { Action::Pkg { command: PkgAction::Keyword { word: k.into() } } } else { Action::Tag { tag: t, page: 1 } }),
+                "17" => match prompt("Tag, z. B. Graphics, Graphics/2DGraphics, group:kde-applications, keyword:music, cat:Graphics (Repo-Pakete)")? {
+                    Some(t) => Some(if let Some(g) = t.strip_prefix("group:") { Action::Pkg { command: PkgAction::Group { name: g.into() } } } else if let Some(k) = t.strip_prefix("keyword:") { Action::Pkg { command: PkgAction::Keyword { word: k.into() } } } else if let Some(c) = t.strip_prefix("cat:") { Action::Pkg { command: PkgAction::Category { name: c.into(), aur: false } } } else { Action::Tag { tag: t, page: 1 } }),
                     None => continue,
                 },
                 _ => None,
@@ -739,7 +765,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
         let action = match choice.as_str() {
             "0" | "q" => return Ok(()),
             "1" => Action::Info,
-            "2" => match prompt("Suchbegriff")? { Some(query) => Action::Search { query }, None => continue },
+            "2" => match prompt("Suchbegriff")? { Some(query) => Action::Search { query, all: false, aur: false }, None => continue },
             "3" => match prompt("Exakte Paket-ID")? { Some(id) => Action::Detail { id }, None => continue },
             "4" => match prompt("Exakte IDs, durch Leerzeichen getrennt")? { Some(s) => Action::Install(Install { ids: s.split_whitespace().map(str::to_owned).collect(), dry_run: false, yes: false }), None => continue },
             "5" => Action::Scan { dir: prompt("Ordner, leer = Downloads/Desktop")?.map(PathBuf::from), limit: 60 },

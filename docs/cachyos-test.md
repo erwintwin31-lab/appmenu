@@ -1,0 +1,69 @@
+# Test on real CachyOS hardware
+
+Roadmap #100, point F (from #88). Everything here has passed in CI, in an Arch chroot or in the browser demo, but not yet on a real CachyOS desktop. This list covers exactly what only real hardware can show. Tick it off in #100 or in a new issue; put errors there with a screenshot and the output of `appmenu-cli pkg status`.
+
+## Preparation
+
+```bash
+sudo pacman -S --needed flatpak xdotool archlinux-appstream-data
+npx tauri build --no-bundle
+(cd native && cargo build --release)
+```
+
+Note: KDE (Plasma, Wayland), GPU, the AUR helper (`paru` or `yay`) and the terminal in use.
+
+## 1. Repo installation via polkit (desktop app)
+
+- [ ] Store → search for `tree` → open the repo hit → Install: the **KDE polkit dialog** appears and asks for the password, there is no terminal prompt
+- [ ] Cancel the dialog: the app shows an error or a cancellation, and `pacman -Q tree` finds nothing
+- [ ] Confirm the dialog: the progress bar runs, then "Done"
+- [ ] Remove `tree` again: the polkit dialog appears again, `pacman -Q tree` finds nothing afterwards
+- [ ] Open the detail page of `linux-cachyos`: there is no "Remove" button (protected)
+- [ ] With pending updates (`checkupdates` shows something): the install is refused and the system update is offered instead (no partial update)
+
+## 2. Terminal detection (AUR, system update)
+
+Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `foot`, `xterm`, `x-terminal-emulator`.
+
+- [ ] Enable AUR in the store → open an AUR package → Install: **your** terminal opens with `paru -S …` (or `yay`), and the PKGBUILD was shown before
+- [ ] Updates → system update: the terminal opens with `paru -Syu` (or `sudo pacman -Syu`)
+- [ ] Optional: with a terminal that is not in the list, the app shows an understandable error
+
+## 3. Same app from several sources (new, A3)
+
+- [ ] Search for `gimp` with "All": **one** card "GNU Image Manipulation Program", underneath "Also in extra"; `gimp-devel` (cachyos) stays separate
+- [ ] Filter "Repos": `gimp` appears on its own again
+- [ ] Detail page of GIMP: the "Also available from" panel leads to the repo package
+- [ ] Firefox installed from the repo: the card shows the repo package first and Flathub under "Also in"
+- [ ] CLI: `appmenu-cli search --all gimp` shows `auch: extra/gimp`
+- [ ] Native beta: the same search shows "Also in extra" on the card
+
+## 4. Shared categories (new, B2)
+
+- [ ] Store → "Graphics" chip → "All apps in this category": the eyebrow says "Category · all sources", with Flathub apps **and** repo packages (GIMP, Krita, Gwenview …), and the note "Matched via the Arch AppStream catalog"
+- [ ] Without `archlinux-appstream-data` (remove it temporarily): the same page falls back to pacman groups, with the note about it
+- [ ] With AUR enabled: AUR packages with the keyword appear as well
+- [ ] Detail page of the repo package `krita`: the "Graphics" chip leads to the shared category page
+- [ ] CLI: `appmenu-cli pkg category Graphics` lists repo packages, and `--aur` adds AUR packages
+- [ ] Native beta: the category page shows repo packages and the note
+
+## 5. Animations (new, E)
+
+- [ ] Page changes fade in, cards appear one after another, cards lift slightly on hover
+- [ ] Selecting a card (checkbox) does **not** replay the page animation
+- [ ] Settings → Layout → "Animations" off: everything appears immediately, spinners keep turning
+- [ ] Check whether KDE system settings → animation speed "Instant" reaches the app as reduced motion (via the GTK setting `gtk-enable-animations`): then everything should appear immediately even without the switch in Appmenu
+
+## 6. Measurement (D2)
+
+```bash
+scripts/measure-ui.sh src-tauri/target/release/appmenu native/target/release/appmenu-native 5 10
+```
+
+- [ ] Add the table to `docs/native-vs-tauri.md` under "Results (CachyOS)", with CPU/GPU and the Plasma version
+
+## 7. General
+
+- [ ] Flathub install, start and removal work as before (user scope)
+- [ ] Light/dark and all four themes look right in the real window
+- [ ] Interface in EN/DE/FR: no German texts left in the English interface

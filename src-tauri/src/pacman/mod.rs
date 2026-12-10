@@ -2,6 +2,7 @@
 //! Reading runs as the user. Repo installs/removals go through polkit (`pkexec`),
 //! AUR builds and full system updates run visibly in a terminal.
 pub mod aur;
+pub mod categories;
 pub mod exec;
 pub mod parse;
 
@@ -9,7 +10,8 @@ use crate::flatpak::runner;
 use crate::flatpak::Store;
 use exec::{Query, Tools};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::OnceLock;
 use std::time::Duration;
 use tauri::State;
 
@@ -74,6 +76,37 @@ fn foreign_set(tools: &Tools) -> HashSet<String> {
     pacman(tools, &Query::Foreign)
         .map(|o| parse::parse_list(&o).into_iter().map(|(n, _)| n).collect())
         .unwrap_or_default()
+}
+
+use categories::Catalog;
+static APPSTREAM: OnceLock<Catalog> = OnceLock::new();
+
+/// The Arch AppStream catalog, read once per app start (empty without archlinux-appstream-data).
+fn appstream() -> &'static Catalog {
+    APPSTREAM.get_or_init(categories::load_appstream)
+}
+
+fn str_list(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Adds the shared main categories (AppStream, groups, keywords) to package details.
+fn add_categories(v: &mut Value, name: &str) {
+    let cats = categories::for_package(
+        appstream(),
+        name,
+        &str_list(v, "groups"),
+        &str_list(v, "keywords"),
+    );
+    v["categories"] = json!(cats);
 }
 
 /// `pkg:<repo>/<name>` or `aur:<name>`.
@@ -173,7 +206,10 @@ pub async fn pkg_detail(id: String, state: State<'_, Store>) -> Result<Value, St
                     .or_else(|| blocks.first())
                     .ok_or("Paket nicht gefunden.")?;
                 let installed = installed_set(&tools).contains(&name);
-                parse::info_json(block, installed).ok_or_else(|| "Paketdaten unvollständig.".into())
+                let mut v =
+                    parse::info_json(block, installed).ok_or("Paketdaten unvollständig.")?;
+                add_categories(&mut v, &name);
+                Ok(v)
             }
             Ref::Aur(name) => {
                 let mut v = aur::info(&name)?;
@@ -187,6 +223,7 @@ pub async fn pkg_detail(id: String, state: State<'_, Store>) -> Result<Value, St
                     }
                     Err(e) => v["pkgbuildError"] = json!(e),
                 }
+                add_categories(&mut v, &name);
                 Ok(v)
             }
         }
@@ -198,6 +235,61 @@ pub async fn pkg_detail(id: String, state: State<'_, Store>) -> Result<Value, St
         .collect();
     state.allow_links(&links)?;
     Ok(detail)
+}
+
+/// Repo packages in a shared main category (`Graphics`, ...): from the Arch AppStream
+/// catalog, without it from well-known pacman groups. AUR packages come from the keyword
+/// named in `keyword` (`pkg_tag` with kind `keyword`).
+#[tauri::command]
+pub async fn pkg_category(category: String) -> Result<Value, String> {
+    linux_only()?;
+    if !categories::is_main(&category) {
+        return Err(format!(
+            "Unbekannte Kategorie. Gültig: {}",
+            categories::MAIN.join(", ")
+        ));
+    }
+    blocking(move || {
+        let tools = Tools::detect();
+        let sync: HashSet<String> = pacman(&tools, &Query::SyncNames)?
+            .lines()
+            .map(|l| l.trim().to_string())
+            .collect();
+        let from_catalog = categories::catalog_names(appstream(), &category, &sync);
+        let (names, via) = if from_catalog.is_empty() {
+            let mut set = BTreeSet::new();
+            for g in categories::groups_for(&category) {
+                if let Ok(out) = pacman(&tools, &Query::Group(g)) {
+                    set.extend(parse::parse_group(&out, g));
+                }
+            }
+            (set.into_iter().collect::<Vec<_>>(), "groups")
+        } else {
+            (from_catalog, "appstream")
+        };
+        let installed = installed_set(&tools);
+        // Installed packages first, then by name; details for the first 120.
+        let mut names = names;
+        names.sort_by_key(|n| (!installed.contains(n), n.clone()));
+        let mut items = Vec::new();
+        for chunk in names.chunks(20).take(6) {
+            for block in parse::parse_info(&pacman(&tools, &Query::Info(chunk))?) {
+                let name = block.get("Name").cloned().unwrap_or_default();
+                if let Some(mut v) = parse::info_json(&block, installed.contains(&name)) {
+                    v["ver"] = v["version"].clone();
+                    items.push(v);
+                }
+            }
+        }
+        Ok(json!({
+            "category": category,
+            "items": items,
+            "total": names.len(),
+            "via": via,
+            "keyword": categories::keyword_for(&category),
+        }))
+    })
+    .await
 }
 
 /// Tag page for a pacman group (`kde-applications`, ...) or an AUR keyword.
