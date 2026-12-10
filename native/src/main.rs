@@ -94,6 +94,31 @@ pub enum TagKind {
     Keyword,
 }
 
+/// Tabs of the settings page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsTab {
+    #[default]
+    Design,
+    System,
+    Language,
+}
+
+impl SettingsTab {
+    pub const ALL: [SettingsTab; 3] = [
+        SettingsTab::Design,
+        SettingsTab::System,
+        SettingsTab::Language,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SettingsTab::Design => "set.tab.design",
+            SettingsTab::System => "set.tab.system",
+            SettingsTab::Language => "set.language",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Page {
     Store,
@@ -194,6 +219,7 @@ pub enum Message {
     SetAur(bool),
     SetChoco(bool),
     SetMotion(bool),
+    SettingsTab(SettingsTab),
     ToggleLight,
     SystemMode(iced::theme::Mode),
     Frame(Instant),
@@ -264,6 +290,7 @@ pub struct State {
     pub ai_busy: bool,
     pub ai_res: Option<Result<Value, String>>,
     ai_seq: u64,
+    pub settings_tab: SettingsTab,
     pub icons: HashMap<String, Option<image::Handle>>,
     pub width: f32,
     pub user: String,
@@ -312,6 +339,7 @@ impl State {
             ai_busy: false,
             ai_res: None,
             ai_seq: 0,
+            settings_tab: SettingsTab::default(),
             icons: HashMap::new(),
             width: 1190.0,
             user: format!("{user} @ {}", hostname()),
@@ -867,6 +895,7 @@ impl State {
                 self.cfg.motion = on;
                 self.cfg.save();
             }
+            Message::SettingsTab(tab) => self.settings_tab = tab,
             Message::ToggleLight => {
                 self.cfg.appearance = if self.light() {
                     Appearance::Dark

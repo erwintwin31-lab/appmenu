@@ -220,6 +220,9 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("set.aurNote", "The AUR is not checked by anyone. Only enable it if you read PKGBUILDs.", "Das AUR wird von niemandem geprüft. Nur einschalten, wenn du PKGBUILDs liest.", "L’AUR n’est vérifié par personne. Activez-le seulement si vous lisez les PKGBUILD."),
     ("set.choco", "Use Chocolatey (optional)", "Chocolatey verwenden (optional)", "Utiliser Chocolatey (optionnel)"),
     ("set.chocoNote", "Chocolatey installs system-wide and needs administrator rights; Windows asks via UAC each time. WinGet and Scoop work without it.", "Chocolatey installiert systemweit und braucht Administratorrechte; Windows fragt jedes Mal per UAC. WinGet und Scoop funktionieren ohne.", "Chocolatey installe pour tout le système et nécessite des droits d’administrateur ; Windows demande à chaque fois via UAC. WinGet et Scoop fonctionnent sans."),
+    ("set.tab.design", "Design", "Design", "Apparence"),
+    ("set.tab.system", "System", "System", "Système"),
+    ("lang.notice", "Please note: All interface languages other than English are machine-translated. Translations may contain errors or inaccuracies. The English version is the original.", "Bitte beachte: Alle Oberflächensprachen außer Englisch sind maschinell übersetzt. Die Übersetzungen können Fehler oder Ungenauigkeiten enthalten. Die englische Version ist das Original.", "Remarque : Toutes les langues de l’interface autres que l’anglais sont traduites automatiquement. Les traductions peuvent contenir des erreurs ou des imprécisions. La version anglaise est l’original."),
     ("set.motion", "Animations", "Animationen", "Animations"),
     ("set.motionOn", "Smooth transitions", "Sanfte Übergänge", "Transitions douces"),
     ("set.beta", "Native beta: the same design rebuilt in pure Rust (iced), without a WebView. Settings are stored separately from the web version.", "Native Beta: dasselbe Design in reinem Rust (iced) nachgebaut, ohne WebView. Einstellungen werden getrennt von der Web-Version gespeichert.", "Bêta native : le même design reconstruit en Rust pur (iced), sans WebView. Les paramètres sont enregistrés séparément de la version web."),
@@ -325,6 +328,23 @@ mod tests {
             t(Lang::Fr, "ai.experimental"),
             t(Lang::En, "ai.experimental")
         );
+    }
+
+    #[test]
+    fn settings_tabs_and_language_notice_are_translated() {
+        for key in [
+            "set.tab.design",
+            "set.tab.system",
+            "set.language",
+            "lang.notice",
+        ] {
+            assert!(T.iter().any(|e| e.0 == key), "{key}");
+        }
+        assert_eq!(
+            t(Lang::En, "lang.notice"),
+            "Please note: All interface languages other than English are machine-translated. Translations may contain errors or inaccuracies. The English version is the original."
+        );
+        assert_ne!(t(Lang::De, "lang.notice"), t(Lang::En, "lang.notice"));
     }
 
     #[test]

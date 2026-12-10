@@ -2,8 +2,8 @@
 use crate::model::{AppItem, Source};
 use crate::theme::{self as th, Pal, Surface, ACCENTS};
 use crate::{
-    is_main_category, sections, Message, Modal, Page, State, TagKind, LIMIT, LINUX, MAIN_ID,
-    SEARCH_ID, SECTIONS,
+    is_main_category, sections, Message, Modal, Page, SettingsTab, State, TagKind, LIMIT, LINUX,
+    MAIN_ID, SEARCH_ID, SECTIONS,
 };
 use iced::widget::{
     button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
@@ -1800,52 +1800,76 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                 .on_press(Message::SetLang(l)),
         );
     }
-    let mut col = column![
+    let mut tabs = Row::new().spacing(8);
+    for tab in SettingsTab::ALL {
+        tabs = tabs.push(
+            button(label(s.tr(tab.key()), 14.0, p.text))
+                .padding([9, 16])
+                .style(th::chip(p, s.settings_tab == tab))
+                .on_press(Message::SettingsTab(tab)),
+        );
+    }
+    let head = column![
         h1(p, s.tr("set.title")),
         note(p, "info", s.tr("set.beta")),
-        space().height(8),
-        h2(p, s.tr("set.theme")),
-        themes,
-        space().height(8),
-        h2(p, s.tr("set.mode")),
-        modes,
-        space().height(8),
-        h2(p, s.tr("set.accent")),
-        accents,
-        space().height(8),
-        h2(p, s.tr("set.language")),
-        langs,
+        tabs,
+        space().height(4)
     ]
     .spacing(12);
-    if LINUX {
-        col = col
-            .push(space().height(8))
-            .push(h2(p, s.tr("set.store")))
-            .push(
-                toggler(s.cfg.aur)
-                    .label(s.tr("set.aur"))
-                    .on_toggle(Message::SetAur),
-            )
-            .push(label(s.tr("set.aurNote"), 12.5, p.mute));
-    } else {
-        col = col
-            .push(space().height(8))
-            .push(h2(p, s.tr("set.store")))
-            .push(
-                toggler(s.cfg.choco)
-                    .label(s.tr("set.choco"))
-                    .on_toggle(Message::SetChoco),
-            )
-            .push(label(s.tr("set.chocoNote"), 12.5, p.mute));
-    }
-    col.push(space().height(8))
-        .push(h2(p, s.tr("set.motion")))
-        .push(
-            toggler(s.cfg.motion)
-                .label(s.tr("set.motionOn"))
-                .on_toggle(Message::SetMotion),
-        )
-        .into()
+    let body: Column<'_, Message> = match s.settings_tab {
+        SettingsTab::Design => column![
+            h2(p, s.tr("set.theme")),
+            themes,
+            space().height(8),
+            h2(p, s.tr("set.mode")),
+            modes,
+            space().height(8),
+            h2(p, s.tr("set.accent")),
+            accents,
+        ],
+        SettingsTab::System => {
+            let store = if LINUX {
+                column![
+                    h2(p, s.tr("set.store")),
+                    toggler(s.cfg.aur)
+                        .label(s.tr("set.aur"))
+                        .on_toggle(Message::SetAur),
+                    label(s.tr("set.aurNote"), 12.5, p.mute)
+                ]
+            } else {
+                column![
+                    h2(p, s.tr("set.store")),
+                    toggler(s.cfg.choco)
+                        .label(s.tr("set.choco"))
+                        .on_toggle(Message::SetChoco),
+                    label(s.tr("set.chocoNote"), 12.5, p.mute)
+                ]
+            };
+            column![
+                store.spacing(12),
+                space().height(8),
+                h2(p, s.tr("set.motion")),
+                toggler(s.cfg.motion)
+                    .label(s.tr("set.motionOn"))
+                    .on_toggle(Message::SetMotion),
+            ]
+        }
+        SettingsTab::Language => {
+            let mut c = column![h2(p, s.tr("set.language")), langs].spacing(12);
+            // The English notice always, plus the same notice in the chosen
+            // language when that is not English.
+            c = c.push(note(
+                p,
+                "info",
+                crate::i18n::t(crate::i18n::Lang::En, "lang.notice"),
+            ));
+            if s.cfg.lang != crate::i18n::Lang::En {
+                c = c.push(note(p, "info", s.tr("lang.notice")));
+            }
+            c
+        }
+    };
+    head.push(body.spacing(12)).into()
 }
 
 // ---- modal ---------------------------------------------------------------
