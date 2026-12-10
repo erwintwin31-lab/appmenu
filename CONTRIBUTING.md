@@ -1,9 +1,9 @@
-# Beitragen
+# Contributing
 
-1. Erstelle zuerst ein Issue für Bugs, Features oder größere Änderungen.
-2. Erstelle einen Branch, z. B. `feat/mein-feature`.
-3. Jeder Pull Request muss ein offenes Issue über `Closes #123` referenzieren.
-4. Halte Änderungen klein und beschreibe Tests im PR.
-5. CI muss grün sein: npm-Tests, Rustfmt, Clippy, Rust-Tests und Builds für Linux/Windows.
-6. Releases werden nur über versionierte Tags wie `v0.3.0` erstellt.
-7. Schlägt die CI in einem PR fehl, schreibt sie einen Fehlerbericht als Kommentar in den PR.
+1. Open an issue first for bugs, features or larger changes.
+2. Create a branch, for example `feat/my-feature`.
+3. Every pull request must reference an open issue using `Closes #123`.
+4. Keep changes small and describe your testing in the pull request.
+5. CI must pass: npm tests, Rustfmt, Clippy, Rust tests, and Linux/Windows builds.
+6. Releases are created only from version tags such as `v0.3.0`.
+7. If CI fails on a pull request, it posts a failure report as a comment on that pull request.
