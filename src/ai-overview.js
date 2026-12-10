@@ -50,6 +50,22 @@
     if (S.v === 'ai') draw();
   };
   window.aiModel = v => { A.model = v; };
+  // Cancel discards the running answer; the local request ends on its own.
+  window.aiCancel = function () {
+    if (!A.busy) return;
+    A.seq++; A.busy = false; A.res = null; A.err = '';
+    toast(tr('ai.cancelled'));
+    if (S.v === 'ai') draw();
+  };
+  window.aiUnload = async function (model) {
+    if (!model) return;
+    try {
+      if (!MOCK) await api('ai_unload', {model});
+      toast(tr('ai.unloaded', {model}));
+    } catch (e) {
+      toast(tr('ai.unloadFailed', {error: (e && e.message) || String(e)}));
+    }
+  };
   window.aiOpenSource = function (n) {
     const src = arr(A.res && A.res.sources).find(s => s.source_id === n);
     if (!src) return;
@@ -70,7 +86,8 @@
   };
 
   function result() {
-    if (A.busy) return `<div class="mute" style="margin-top:18px"><span class="spin"></span>${tr('ai.running')}</div>`;
+    if (A.busy) return `<div class="mute" style="margin-top:18px"><span class="spin"></span>${tr('ai.running')}
+      <button class="btn g" data-ai-cancel style="margin-left:12px" onclick="aiCancel()">${tr('action.cancel')}</button></div>`;
     if (A.err) return `<div class="bad">${esc(A.err)}</div>`;
     const r = A.res;
     if (!r) return '';
@@ -99,6 +116,8 @@
     else if (!A.models.length) h += `<div class="mute">${tr('ai.noModels')}</div>`;
     else h += `<select id="ai-model" class="ai-select" onchange="aiModel(this.value)" style="padding:6px 10px;border-radius:10px">
       <option value="">Auto</option>${A.models.map(m => `<option value="${esc(m)}" ${A.model === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
+    const used = A.model || (A.res && A.res.ai === 'ok' && A.res.model) || '';
+    if (used && A.models.includes(used)) h += ` <button class="btn g" data-ai-unload onclick="aiUnload(${esc(JSON.stringify(used))})">${esc(tr('ai.unload', {model: used}))}</button>`;
     const rec = A.rec;
     if (rec && rec.model) {
       h += `<div class="row"><div class="ic">${ic('spark')}</div><div class="t"><b>${tr('ai.recommend')}: ${esc(rec.model)}</b>

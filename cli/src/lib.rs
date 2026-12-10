@@ -195,6 +195,8 @@ pub enum AiAction {
     Recommend { #[arg(long, value_parser=clap::value_parser!(u64).range(1..=1048576))] available_ram_mb: Option<u64> },
     /// AI Overview: Store-Treffer als Quellen, das lokale Modell zitiert daraus; nur wörtlich geprüfte Zitate.
     Overview { question: String, #[arg(long)] model: Option<String>, #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(1..=8))] sources: u8 },
+    /// Installiertes Modell sofort aus dem Arbeitsspeicher entladen (keep_alive 0).
+    Unload { model: String },
     /// Zitate gegen bereitgestellte JSON-Quellen prüfen; keine Faktenprüfung.
     Validate { #[arg(long)] response: PathBuf, #[arg(long)] sources: PathBuf },
 }
@@ -610,6 +612,7 @@ fn ai_action(cmd: &AiAction, ctx: &Context) -> Result<Value> {
             v["sources"] = json!(trusted.iter().zip(&apps).map(|(t, a)| { let mut a = a.clone(); a["source_id"] = json!(t.id); a["title"] = json!(t.title); a["url"] = json!(t.url); a }).collect::<Vec<_>>());
             Ok(v)
         }
+        AiAction::Unload { model } => ai::unload_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
         AiAction::Validate { response, sources } => {
             let raw = bounded_text(response)?;
             let v: Value = serde_json::from_str(&bounded_text(sources)?).map_err(|e| Failure::usage(e.to_string()))?;

@@ -184,6 +184,9 @@ pub enum Message {
     AiAsk,
     AiDone(u64, Result<Value, String>),
     AiOpen(u64),
+    AiCancel,
+    AiUnload(String),
+    AiUnloaded(String, Result<Value, String>),
     SetSurface(Surface),
     SetAppearance(Appearance),
     SetAccent(String),
@@ -793,6 +796,27 @@ impl State {
                 return Task::perform(call(args(&["ai", "overview", &q])), move |r| {
                     Message::AiDone(seq, r)
                 });
+            }
+            Message::AiCancel => {
+                // The answer is discarded; the local request ends on its own.
+                if self.ai_busy {
+                    self.ai_seq += 1;
+                    self.ai_busy = false;
+                    self.ai_res = None;
+                    self.toast(self.tr("ai.cancelled"));
+                }
+            }
+            Message::AiUnload(model) => {
+                return Task::perform(call(args(&["ai", "unload", &model])), move |r| {
+                    Message::AiUnloaded(model.clone(), r)
+                });
+            }
+            Message::AiUnloaded(model, r) => {
+                let text = match r {
+                    Ok(_) => self.trf("ai.unloaded", &[("model", &model)]),
+                    Err(e) => self.trf("ai.unloadFailed", &[("e", &e)]),
+                };
+                self.toast(text);
             }
             Message::AiDone(seq, r) => {
                 if seq == self.ai_seq {
