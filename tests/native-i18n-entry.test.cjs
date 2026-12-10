@@ -31,3 +31,9 @@ test('native entry loads i18n dependencies before app.js', () => {
   assert.match(context.appmenuLanguageView(), /<option /);
   assert.equal(context.document.documentElement.lang, context.AppmenuI18n.getLocale());
 });
+
+test('demo footer is filled from the catalogs like the desktop footer', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /<footer>.*id=['"]ft-keys['"].*id=['"]ft-style['"].*<\/footer>/);
+  assert.doesNotMatch(html, /Suchen <kbd>Strg K<\/kbd>/);
+});

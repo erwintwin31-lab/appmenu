@@ -68,3 +68,13 @@ html:root body[data-surface=black] .theme-card.selected{box-shadow:0 0 0 1px var
 .nb-check .badge{margin-left:2px}
 .nb-box{display:grid;gap:12px}.nb-box .warn,.nb-box p{margin:0}.nb-box .bar{margin-top:4px}
 .nb-head{display:flex;align-items:center;gap:10px;font-size:17px}
+/* Layout tab: navigation cards with a small preview, settings grouped below. */
+.ed-group+.ed-group{margin-top:8px;border-top:1px solid var(--line)}
+.nav-grid{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.nav-preview{position:relative;display:grid;height:64px;padding:5px;gap:4px;box-sizing:border-box;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--text) 6%,transparent)}
+.nav-preview i,.nav-preview b{display:block;border-radius:5px;min-width:0}
+.nav-preview i{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+.nav-preview b{background:color-mix(in srgb,var(--text) 12%,transparent)}
+.nav-sidebar{grid-template-columns:34% 1fr}.nav-rail{grid-template-columns:12% 1fr}
+.nav-bar{grid-template-rows:20% 1fr}.nav-bottom{grid-template-rows:1fr 20%}.nav-bottom i{order:2}
+.nav-dock b{height:100%}.nav-dock i{position:absolute;left:30%;right:30%;bottom:7px;height:11px;border-radius:6px}

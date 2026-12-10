@@ -83,3 +83,24 @@ test('animations can be switched off and the choice survives reload', () => {
   const restored=boot(b.storage.get('am_editor_v4'));assert.equal(restored.config().motion,false);
   assert.equal(boot(JSON.stringify({motion:'nope'})).config().motion,true);
 });
+test('navigation cards set the stored layout and mark the current choice', () => {
+  const b=boot();b.ctx.settingsTab('layout');
+  const expected={sidebar:['window','top',false],rail:['window','top',true],bar:['window','bar',false],bottom:['window','bottom',false]};
+  for (const [card,[mode,tabs,icons]] of Object.entries(expected)) {
+    b.ctx.edNav(card);const c=b.config();
+    assert.deepEqual([c.mode,c.tabs,c.icons],[mode,tabs,icons],card);
+    assert.equal(b.ctx.document.body.dataset.tabs,tabs);
+    assert.match(b.ctx.html,new RegExp(`class="theme-card selected" aria-pressed="true" onclick="edNav\\('${card}'\\)"`),card);
+  }
+  b.ctx.edNav('dock');assert.equal(b.config().mode,'dock');assert.match(b.elements.get('nav').innerHTML,/fd-dock/);
+  b.ctx.edNav('unknown');assert.equal(b.config().mode,'dock');
+  for (const group of ['layout.navigation','layout.density','layout.tiles','layout.corners','layout.areas']) assert.match(b.ctx.html,new RegExp('<h2>'+group.replace('.','\\.')+'</h2>'));
+});
+test('layouts saved before the cards existed keep their navigation', () => {
+  const card = saved => {const b=boot(JSON.stringify(saved));b.ctx.settingsTab('layout');return /class="theme-card selected" aria-pressed="true" onclick="edNav\('(\w+)'\)"/.exec(b.ctx.html)[1];};
+  assert.equal(card({mode:'window',tabs:'top',icons:true}),'rail');
+  assert.equal(card({mode:'window',tabs:'bottom'}),'bottom');
+  assert.equal(card({mode:'dock',tabs:'bottom'}),'dock');
+  assert.equal(card({}),'sidebar');
+  const b=boot(JSON.stringify({tabs:'sideways'}));assert.equal(b.config().tabs,'top');
+});
