@@ -30,19 +30,17 @@ fn binary_name() -> String {
 /// A usable native binary: a non-empty regular file (dev builds ship an empty
 /// placeholder), executable on Unix.
 fn usable(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return false;
-        }
-    }
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0 && executable(&meta))
+}
+
+#[cfg(unix)]
+fn executable(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_: &std::fs::Metadata) -> bool {
     true
 }
 
