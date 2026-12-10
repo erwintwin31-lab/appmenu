@@ -431,6 +431,41 @@ pub fn toast(p: Pal, t: f32) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Floating labelled dock: calm, half-transparent bar with a thin border.
+pub fn dock(p: Pal) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(alpha(p.opaque_win(), 0.82))),
+        border: border(p.line, 1.0, 20.0),
+        text_color: Some(p.text),
+        shadow: Shadow {
+            color: hex("#00000040"),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 22.0,
+        },
+        snap: true,
+    }
+}
+
+/// Dock entry: a quiet accent surface when active, no zoom on hover.
+pub fn dock_item(p: Pal, on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if on {
+            p.asoft
+        } else if hover {
+            p.tile
+        } else {
+            Color::TRANSPARENT
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: p.text,
+            border: border(if on { p.aline } else { Color::TRANSPARENT }, 1.0, 14.0),
+            ..Default::default()
+        }
+    }
+}
+
 pub fn scrim(t: f32) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(hex("#00000099").scale_alpha(t))),

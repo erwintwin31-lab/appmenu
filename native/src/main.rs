@@ -99,13 +99,15 @@ pub enum TagKind {
 pub enum SettingsTab {
     #[default]
     Design,
+    Layout,
     System,
     Language,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 3] = [
+    pub const ALL: [SettingsTab; 4] = [
         SettingsTab::Design,
+        SettingsTab::Layout,
         SettingsTab::System,
         SettingsTab::Language,
     ];
@@ -113,6 +115,7 @@ impl SettingsTab {
     pub fn key(self) -> &'static str {
         match self {
             SettingsTab::Design => "set.tab.design",
+            SettingsTab::Layout => "set.tab.layout",
             SettingsTab::System => "set.tab.system",
             SettingsTab::Language => "set.language",
         }
@@ -220,6 +223,8 @@ pub enum Message {
     SetChoco(bool),
     SetMotion(bool),
     SettingsTab(SettingsTab),
+    SetDock(bool),
+    OpenSearch,
     ToggleLight,
     SystemMode(iced::theme::Mode),
     Frame(Instant),
@@ -896,6 +901,10 @@ impl State {
                 self.cfg.save();
             }
             Message::SettingsTab(tab) => self.settings_tab = tab,
+            Message::SetDock(on) => {
+                self.cfg.dock = on;
+                self.cfg.save();
+            }
             Message::ToggleLight => {
                 self.cfg.appearance = if self.light() {
                     Appearance::Dark
@@ -923,14 +932,19 @@ impl State {
                 match key.as_ref() {
                     keyboard::Key::Named(Named::Escape) => return self.update(Message::Back),
                     keyboard::Key::Character("k") if mods.command() => {
-                        let t = self.go(Page::Store, true);
-                        return Task::batch([t, operation::focus(SEARCH_ID)]);
+                        return self.update(Message::OpenSearch);
                     }
                     keyboard::Key::Character("?") => self.open_modal(Modal::Keys),
                     _ => {}
                 }
             }
             Message::ShowKeys => self.open_modal(Modal::Keys),
+            Message::OpenSearch => {
+                // Search has its own navigation entry: the store with the
+                // search field focused, keyboard access unchanged (Ctrl+K).
+                let t = self.go(Page::Store, true);
+                return Task::batch([t, operation::focus(SEARCH_ID)]);
+            }
         }
         Task::none()
     }

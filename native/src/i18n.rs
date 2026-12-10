@@ -47,6 +47,7 @@ impl Lang {
 // key, English, Deutsch, Français
 const T: &[(&str, &str, &str, &str)] = &[
     ("nav.store", "Store", "Store", "Store"),
+    ("nav.search", "Search", "Suchen", "Rechercher"),
     ("nav.installed", "Installed", "Installiert", "Installées"),
     ("nav.updates", "Updates", "Updates", "Mises à jour"),
     ("nav.ai", "AI Overview", "AI Overview", "AI Overview"),
@@ -221,6 +222,12 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("set.choco", "Use Chocolatey (optional)", "Chocolatey verwenden (optional)", "Utiliser Chocolatey (optionnel)"),
     ("set.chocoNote", "Chocolatey installs system-wide and needs administrator rights; Windows asks via UAC each time. WinGet and Scoop work without it.", "Chocolatey installiert systemweit und braucht Administratorrechte; Windows fragt jedes Mal per UAC. WinGet und Scoop funktionieren ohne.", "Chocolatey installe pour tout le système et nécessite des droits d’administrateur ; Windows demande à chaque fois via UAC. WinGet et Scoop fonctionnent sans."),
     ("set.tab.design", "Design", "Design", "Apparence"),
+    ("set.tab.layout", "Layout", "Layout", "Disposition"),
+    ("set.nav", "Navigation", "Navigation", "Navigation"),
+    ("set.navSidebar", "Sidebar", "Seitenleiste", "Barre latérale"),
+    ("set.navSidebarDesc", "All areas and categories on the left.", "Alle Bereiche und Kategorien links.", "Toutes les sections et catégories à gauche."),
+    ("set.navDock", "Dock", "Dock", "Dock"),
+    ("set.navDockDesc", "A floating bar with labelled icons at the bottom.", "Schwebende Leiste mit beschrifteten Icons unten.", "Une barre flottante avec des icônes légendées en bas."),
     ("set.tab.system", "System", "System", "Système"),
     ("lang.notice", "Please note: All interface languages other than English are machine-translated. Translations may contain errors or inaccuracies. The English version is the original.", "Bitte beachte: Alle Oberflächensprachen außer Englisch sind maschinell übersetzt. Die Übersetzungen können Fehler oder Ungenauigkeiten enthalten. Die englische Version ist das Original.", "Remarque : Toutes les langues de l’interface autres que l’anglais sont traduites automatiquement. Les traductions peuvent contenir des erreurs ou des imprécisions. La version anglaise est l’original."),
     ("set.motion", "Animations", "Animationen", "Animations"),

@@ -14,6 +14,8 @@ pub struct Config {
     /// Windows: Chocolatey is optional and needs UAC, so it is opt-in.
     pub choco: bool,
     pub motion: bool,
+    /// Navigation as a floating labelled dock instead of the sidebar.
+    pub dock: bool,
 }
 
 impl Default for Config {
@@ -26,6 +28,7 @@ impl Default for Config {
             aur: false,
             choco: false,
             motion: true,
+            dock: false,
         }
     }
 }
@@ -52,6 +55,7 @@ impl Config {
             aur: v.get("aur").and_then(Value::as_bool).unwrap_or(false),
             choco: v.get("choco").and_then(Value::as_bool).unwrap_or(false),
             motion: v.get("motion").and_then(Value::as_bool).unwrap_or(true),
+            dock: s("nav") == Some("dock"),
         }
     }
 
@@ -64,6 +68,7 @@ impl Config {
             "aur": self.aur,
             "choco": self.choco,
             "motion": self.motion,
+            "nav": if self.dock { "dock" } else { "sidebar" },
         })
     }
 
@@ -103,13 +108,17 @@ mod tests {
             aur: true,
             choco: true,
             motion: false,
+            dock: true,
         };
         let back = Config::from_value(&c.to_value());
         assert_eq!(back.surface, Surface::Midnight);
         assert_eq!(back.appearance, Appearance::Light);
         assert_eq!(back.accent, "violett");
         assert_eq!(back.lang, Lang::De);
-        assert!(back.aur && back.choco && !back.motion);
+        assert!(back.aur && back.choco && !back.motion && back.dock);
+        // Existing settings without the key keep the sidebar.
+        assert!(!Config::from_value(&json!({})).dock);
+        assert!(!Config::from_value(&json!({"nav": "weird"})).dock);
         assert!(!Config::from_value(&json!({})).choco);
         let bad = Config::from_value(&json!({"accent": "#evil", "surface": 3}));
         assert_eq!(bad.accent, "glas");
