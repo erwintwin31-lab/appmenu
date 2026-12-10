@@ -3,59 +3,65 @@ var NL=String.fromCharCode(10);
 var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
 var AI={model:'lokal-klein',ram:4,ctx:4096,temp:0.2,web:true};
 var dt=function(k){return window.AppmenuI18n?AppmenuI18n.t(k):k};
+/* Demo-only texts (demo/demo-texts.js), English fallback, {name} placeholders. */
+var DX=window.AppmenuDemoTexts||{en:{}};
+var dx=function(k,v){var l=window.AppmenuI18n?AppmenuI18n.getLocale():'en',t=(DX[l]&&DX[l][k])||DX.en[k]||k;return t.replace(/\{(\w+)\}/g,function(m,n){return v&&n in v?String(v[n]):m})};
+window.appmenuDemoText=dx;
 var AIM={ 'lokal-klein':['demo.ai.small','2–4 GB RAM'], 'lokal-mittel':['demo.ai.medium','6–8 GB RAM'], 'cloud':['demo.ai.cloud','demo.ai.external'] };
 try{var s=JSON.parse(localStorage.getItem('am_ai_v1')||'{}');if(AIM[s.model])AI.model=s.model;if(Number.isFinite(s.ram))AI.ram=Math.max(1,Math.min(32,s.ram));if(Number.isFinite(s.ctx))AI.ctx=Math.max(512,Math.min(32768,s.ctx));if(Number.isFinite(s.temp))AI.temp=Math.max(0,Math.min(1,s.temp));if(typeof s.web==='boolean')AI.web=s.web}catch(e){}
 function saveAI(){try{localStorage.setItem('am_ai_v1',JSON.stringify(AI))}catch(e){}}
 window.edAI=function(k,v){if(!(k in AI))return;AI[k]=k==='model'?v:(k==='web'?!!v:Number(v));if(k==='ram')AI.ram=Math.max(1,Math.min(32,AI.ram));if(k==='ctx')AI.ctx=Math.max(512,Math.min(32768,AI.ctx));if(k==='temp')AI.temp=Math.max(0,Math.min(1,AI.temp));saveAI();draw()};
 var DB={
- '7zip.7zip':{nm:'7-Zip',ver:'24.08',pub:'Igor Pavlov',lic:'LGPL',home:'https://www.7-zip.org/',desc:'ein freier Datei-Packer mit hoher Kompression für ZIP, 7z, TAR und weitere Formate',kw:['7zip','7-zip','zip','packer','archiv','archive','entpack']},
- 'VideoLAN.VLC':{nm:'VLC media player',ver:'3.0.21',pub:'VideoLAN',lic:'GPL',home:'https://www.videolan.org/',desc:'ein freier Medienplayer, der die meisten Audio- und Videoformate ohne zusätzliche Codecs abspielt',kw:['vlc','video','player','film','musik','media']},
- 'Notepad++.Notepad++':{nm:'Notepad++',ver:'8.7',pub:'Notepad++ Team',lic:'GPL',home:'https://notepad-plus-plus.org/',desc:'ein freier Quelltext-Editor mit Tabs, Syntaxhervorhebung und Plugins',kw:['notepad','editor','text','code']},
- 'Mozilla.Firefox':{nm:'Mozilla Firefox',ver:'131.0',pub:'Mozilla',lic:'MPL-2.0',home:'https://www.mozilla.org/firefox/',desc:'ein freier Webbrowser der Mozilla Foundation',kw:['firefox','browser','internet','web']},
- 'Git.Git':{nm:'Git',ver:'2.47.0',pub:'The Git Development Community',lic:'GPL-2.0',home:'https://git-scm.com/',desc:'ein verteiltes Versionsverwaltungssystem für Quelltext',kw:['git','version','github']},
- 'Microsoft.VisualStudioCode':{nm:'Visual Studio Code',ver:'1.95.0',pub:'Microsoft',lic:'Proprietär (kostenlos)',home:'https://code.visualstudio.com/',desc:'ein erweiterbarer Code-Editor von Microsoft',kw:['vscode','visual studio','code','editor','entwick']},
- 'Python.Python.3.12':{nm:'Python 3.12',ver:'3.12.7',pub:'Python Software Foundation',lic:'PSF-Lizenz',home:'https://www.python.org/',desc:'die Programmiersprache Python in Version 3.12',kw:['python','programmier','skript']},
- 'OBSProject.OBSStudio':{nm:'OBS Studio',ver:'30.2.3',pub:'OBS Project',lic:'GPL-2.0',home:'https://obsproject.com/',desc:'eine freie Software zum Aufnehmen und Streamen von Video',kw:['obs','stream','aufnahme','record','twitch']},
- 'Audacity.Audacity':{nm:'Audacity',ver:'3.7.0',pub:'Audacity Team',lic:'GPL-3.0',home:'https://www.audacityteam.org/',desc:'ein freier Audio-Editor zum Aufnehmen und Bearbeiten von Ton',kw:['audacity','audio','ton','sound','mikrofon']},
- 'GIMP.GIMP':{nm:'GIMP',ver:'2.10.38',pub:'GIMP Team',lic:'GPL-2.10',home:'https://www.gimp.org/',desc:'ein freies Bildbearbeitungsprogramm',kw:['gimp','bild','foto','grafik','image']}
+ '7zip.7zip':{nm:'7-Zip',ver:'24.08',pub:'Igor Pavlov',lic:'LGPL',home:'https://www.7-zip.org/',desc:'',kw:['7zip','7-zip','zip','packer','archiv','archive','entpack','unzip','compress']},
+ 'VideoLAN.VLC':{nm:'VLC media player',ver:'3.0.21',pub:'VideoLAN',lic:'GPL',home:'https://www.videolan.org/',desc:'',kw:['vlc','video','player','film','musik','media','music','musique','movie']},
+ 'Notepad++.Notepad++':{nm:'Notepad++',ver:'8.7',pub:'Notepad++ Team',lic:'GPL',home:'https://notepad-plus-plus.org/',desc:'',kw:['notepad','editor','text','code']},
+ 'Mozilla.Firefox':{nm:'Mozilla Firefox',ver:'131.0',pub:'Mozilla',lic:'MPL-2.0',home:'https://www.mozilla.org/firefox/',desc:'',kw:['firefox','browser','internet','web']},
+ 'Git.Git':{nm:'Git',ver:'2.47.0',pub:'The Git Development Community',lic:'GPL-2.0',home:'https://git-scm.com/',desc:'',kw:['git','version','github']},
+ 'Microsoft.VisualStudioCode':{nm:'Visual Studio Code',ver:'1.95.0',pub:'Microsoft',lic:'lic.proprietary',home:'https://code.visualstudio.com/',desc:'',kw:['vscode','visual studio','code','editor','entwick','develop','développ']},
+ 'Python.Python.3.12':{nm:'Python 3.12',ver:'3.12.7',pub:'Python Software Foundation',lic:'lic.psf',home:'https://www.python.org/',desc:'',kw:['python','programmier','skript','programming','script','programmation']},
+ 'OBSProject.OBSStudio':{nm:'OBS Studio',ver:'30.2.3',pub:'OBS Project',lic:'GPL-2.0',home:'https://obsproject.com/',desc:'',kw:['obs','stream','aufnahme','record','twitch','enregistr','diffus']},
+ 'Audacity.Audacity':{nm:'Audacity',ver:'3.7.0',pub:'Audacity Team',lic:'GPL-3.0',home:'https://www.audacityteam.org/',desc:'',kw:['audacity','audio','ton','sound','mikrofon','microphone','son']},
+ 'GIMP.GIMP':{nm:'GIMP',ver:'2.10.38',pub:'GIMP Team',lic:'GPL-2.10',home:'https://www.gimp.org/',desc:'',kw:['gimp','bild','foto','grafik','image','photo','graphic','retouche']}
 };
 MOCKDB.length=0;
 Object.keys(DB).forEach(function(id){MOCKDB.push({id:id,nm:DB[id].nm,ver:DB[id].ver})});
 var FAQ=[
- {re:/admin|rechte|berechtig|benutzerkonto|scope/i,a:'Appmenu installiert Programme mit winget und dem Schalter --scope user. Dadurch landet die Software nur in deinem Benutzerprofil und braucht keine Administratorrechte. Gibt es für ein Paket keine Benutzerinstallation, meldet winget das, und Appmenu weicht nicht auf eine Systeminstallation aus. Geräterichtlinien wie AppLocker umgeht Appmenu nicht.',s:['Appmenu · Rechte und Richtlinien','winget install --scope user']},
- {re:/sha|hash|pruefsumme|prüfsumme|checksum/i,a:'Eine SHA-256-Prüfsumme ist ein digitaler Fingerabdruck einer Datei. Stimmt sie mit dem Wert des Herstellers überein, wurde die Datei beim Download nicht verändert. In Appmenu öffnest du dazu Lokale Dateien, wählst eine EXE oder MSI und klickst auf SHA-256 berechnen.',s:['Appmenu · Dateiprüfung']},
- {re:/doppelt|endung|extension|pdf[.]exe/i,a:'Eine doppelte Dateiendung wie rechnung.pdf.exe tarnt ein Programm als Dokument. Appmenu markiert solche Dateien in der Dateiprüfung und warnt dich, bevor etwas gestartet wird.',s:['Appmenu · Dateiprüfung']},
- {re:/winget/i,a:'winget ist der Paketmanager von Windows (App-Installer). Appmenu nutzt ihn zum Suchen und Installieren. Auf Geräten ohne winget bleibt die Suche leer, die Dateiprüfung funktioniert weiter.',s:['winget','Appmenu · Einstellungen']},
- {re:/sicher|vertrau|virus|malware/i,a:'Appmenu zeigt dir Herkunft, die Angaben aus dem winget-Manifest und Warnungen bei verdächtigen Dateien. Diese Hinweise ersetzen nicht deine eigene Prüfung: Du bestätigst jede Installation selbst.',s:['Appmenu · Quellen prüfen']},
- {re:/linux|arch|debian|ubuntu|fedora|suse/i,a:'Appmenu gibt es als frühe Vorschau auch für Linux (AppImage und deb). Die Installationsfunktionen über winget sind dort noch nicht verfügbar.',s:['Appmenu · Plattformen']},
- {re:/theme|layout|farbe|design|dunkel|dock/i,a:'Unter Einstellungen wählst du Glass oder Midnight, das Layout Hub, Normal oder Kompakt sowie Reiter oben oder unten. Im Dock-Modus entfallen die zweiten Reiter. Die Highlight-Farbe kannst du über Glas-Blau, Türkis, Violett oder ein eigenes Farbrad festlegen.',s:['Appmenu · Einstellungen']},
- {re:/ki|ai|modell|ram|speicher|kontext/i,a:'Unter Einstellungen · KI-Übersicht wählst du ein lokales kleines oder mittleres Modell beziehungsweise optional ein Cloud-Modell. Du kannst das RAM-Limit, die Kontextgröße, die Temperatur und den Web-Zugriff festlegen. Die Demo speichert diese Werte nur lokal.',s:['Appmenu · KI-Übersicht']}
+ {re:/admin|rechte|berechtig|benutzerkonto|scope|permission|rights|droits|compte/i,a:'faq.admin',s:['src.rights','winget install --scope user']},
+ {re:/sha|hash|pruefsumme|prüfsumme|checksum|somme de contr/i,a:'faq.hash',s:['src.files']},
+ {re:/doppelt|endung|extension|pdf[.]exe/i,a:'faq.ext',s:['src.files']},
+ {re:/winget/i,a:'faq.winget',s:['winget','src.settings']},
+ {re:/sicher|vertrau|virus|malware|safe|trust|sûr|confiance/i,a:'faq.safe',s:['src.verify']},
+ {re:/linux|arch|debian|ubuntu|fedora|suse/i,a:'faq.linux',s:['src.platforms']},
+ {re:/theme|thème|layout|farbe|colou?r|couleur|design|dunkel|dark|sombre|dock/i,a:'faq.theme',s:['src.settings']},
+ {re:/\b(?:ki|ai|ia|ram)\b|modell|model|modèle|speicher|memory|mémoire|kontext|context|contexte/i,a:'faq.ai',s:['src.ai']}
 ];
+function desc(id){return dx('desc.'+id)}
+function lic(d){return /^lic\./.test(d.lic)?dx(d.lic):d.lic}
 function findPk(l){var hits=[];Object.keys(DB).forEach(function(id){var d=DB[id],ok=(id+' '+d.nm).toLowerCase().indexOf(l)>=0;d.kw.forEach(function(k){if(l.indexOf(k)>=0||(k.indexOf(l)>=0&&l.length>=3))ok=true});if(ok)hits.push(id)});return hits}
 function answer(q){
  var l=q.toLowerCase();
- for(var i=0;i<FAQ.length;i++){if(FAQ[i].re.test(l))return{text:FAQ[i].a,src:FAQ[i].s}}
+ for(var i=0;i<FAQ.length;i++){if(FAQ[i].re.test(l))return{text:dx(FAQ[i].a),src:FAQ[i].s.map(function(x){return dx(x)})}}
  var h=findPk(l);
  if(h.length){
-  var parts=h.slice(0,3).map(function(id){var d=DB[id];return d.nm+' ist '+d.desc+'. Herausgeber: '+d.pub+', Lizenz: '+d.lic+'.'});
-  var t=parts.join(' ')+' Appmenu zeigt dir vor der Installation die Angaben aus dem winget-Manifest. Ob ein Paket für dein Benutzerkonto installiert werden kann, meldet winget; Appmenu weicht nie auf eine Systeminstallation aus.';
-  return{text:t,src:h.slice(0,3).map(function(id){return 'winget-Manifest · '+id}).concat(['Appmenu · Rechte und Richtlinien'])}
+  var parts=h.slice(0,3).map(function(id){var d=DB[id];return dx('pkg.line',{name:d.nm,desc:desc(id),pub:d.pub,lic:lic(d)})});
+  var t=parts.join(' ')+' '+dx('pkg.tail');
+  return{text:t,src:h.slice(0,3).map(function(id){return dx('src.manifest',{id:id})}).concat([dx('src.rights')])}
  }
- return{text:'Zu '+q+' gibt es im Demo-Katalog keine Treffer. Der Demo-Katalog enthält zehn Programme, zum Beispiel VLC, 7-Zip, Firefox und Git. In der echten App durchsucht Appmenu den vollständigen winget-Katalog.',src:['Appmenu · Demo-Katalog']}
+ return{text:dx('none',{q:q}),src:[dx('src.catalog')]}
 }
 var esc2=function(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')};
 var SPARK=`<svg viewBox='0 0 24 24'><path d='M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z'/><path d='M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z'/></svg>`;
-function aiMeta(){return `<div class='ai-meta'><span class='ai-chip model'>${esc2(dt(AIM[AI.model][0]))}</span><span class='ai-chip'>RAM-Limit ${AI.ram} GB</span><span class='ai-chip'>Kontext ${AI.ctx}</span><span class='ai-chip'>Temp. ${AI.temp}</span><span class='ai-chip ${AI.web?'on':'off'}'>${AI.web?'Webzugriff aktiv':'Kein Webzugriff'}</span></div>`}
+function aiMeta(){return `<div class='ai-meta'><span class='ai-chip model'>${esc2(dt(AIM[AI.model][0]))}</span><span class='ai-chip'>${esc2(dx('meta.ram',{n:AI.ram}))}</span><span class='ai-chip'>${esc2(dx('meta.ctx',{n:AI.ctx}))}</span><span class='ai-chip'>${esc2(dx('meta.temp',{n:AI.temp}))}</span><span class='ai-chip ${AI.web?'on':'off'}'>${esc2(dx(AI.web?'meta.webOn':'meta.webOff'))}</span></div>`}
 function aiBlock(){
  var a=S.ai;if(!a||!a.q)return '';
- var head=`<div class='ai-h'>${SPARK}<span>KI-Übersicht</span><span class='ai-badge'>Demo</span></div>${aiMeta()}`;
- if(a.phase==='think')return `<div class='ai' id='ai'>${head}<div class='ai-think'><i></i><i></i><i></i><span>Quellen werden gelesen ...</span></div><div class='ai-sk'></div><div class='ai-sk s2'></div><div class='ai-sk s3'></div></div>`;
+ var head=`<div class='ai-h'>${SPARK}<span>${esc2(dx('ai.title'))}</span><span class='ai-badge'>Demo</span></div>${aiMeta()}`;
+ if(a.phase==='think')return `<div class='ai' id='ai'>${head}<div class='ai-think'><i></i><i></i><i></i><span>${esc2(dx('ai.reading'))}</span></div><div class='ai-sk'></div><div class='ai-sk s2'></div><div class='ai-sk s3'></div></div>`;
  var txt=esc2(a.words.slice(0,a.n).join(' '));
  var done=a.phase==='done';
- var src=done?`<div class='ai-src'>${a.src.map(function(s){return `<span class='ai-chip'>${esc2(s)}</span>`}).join('')}</div><div class='ai-ft'><span>KI-Übersichten können Fehler enthalten und sind nie eine Installationsfreigabe.</span><span class='ai-fb'><button onclick='aiFb(1)'>Hilfreich</button><button onclick='aiFb(0)'>Nicht hilfreich</button></span></div>`:'';
+ var src=done?`<div class='ai-src'>${a.src.map(function(s){return `<span class='ai-chip'>${esc2(s)}</span>`}).join('')}</div><div class='ai-ft'><span>${esc2(dx('ai.footer'))}</span><span class='ai-fb'><button onclick='aiFb(1)'>${esc2(dx('ai.helpful'))}</button><button onclick='aiFb(0)'>${esc2(dx('ai.notHelpful'))}</button></span></div>`:'';
  return `<div class='ai' id='ai'>${head}<div class='ai-txt'>${txt}${done?'':`<span class='ai-caret'></span>`}</div>${src}</div>`
 }
-window.aiFb=function(){toast('Danke für dein Feedback (Demo)')};
+window.aiFb=function(){toast(dx('ai.thanks'))};
 var T=null;
 function paint(){var el=document.getElementById('ai');if(el)el.outerHTML=aiBlock()}
 function startAI(q){
@@ -90,18 +96,18 @@ window.doSearch=function(){
 };
 var baseMock=mock,JOBS={};
 function manifest(id){
- var d=DB[id];if(!d)return 'Keine Details gefunden.';
- return ['Gefunden '+d.nm+' ['+id+']','Version: '+d.ver,'Herausgeber: '+d.pub,'Lizenz: '+d.lic,'Homepage: '+d.home,'Beschreibung: '+d.desc,'Quelle: winget (Demo-Daten)'].join(NL);
+ var d=DB[id];if(!d)return dx('man.none');
+ return [dx('man.found',{name:d.nm,id:id}),dx('man.version',{v:d.ver}),dx('man.publisher',{v:d.pub}),dx('man.license',{v:lic(d)}),dx('man.homepage',{v:d.home}),dx('man.desc',{v:desc(id)}),dx('man.source')].join(NL);
 }
 function jobState(jid){
  var j=JOBS[jid];if(!j)return{lines:[],done:true,ok:false};
  var steps=Math.floor((Date.now()-j.t)/900),lines=[],used=0,done=true;
  j.ids.forEach(function(id){
   var d=DB[id]||{nm:id,ver:''};
-  var seq=['== '+id+' ==','Gefunden '+d.nm+' ['+id+'] Version '+d.ver,'Der Installer wird heruntergeladen ...','Installer-Hash erfolgreich überprüft','Installation für das Benutzerkonto wird gestartet ...','Erfolgreich installiert (Demo)'];
+  var seq=['== '+id+' ==',dx('job.found',{name:d.nm,id:id,v:d.ver}),dx('job.download'),dx('job.hash'),dx('job.start'),dx('job.ok')];
   seq.forEach(function(s){if(used<steps)lines.push(s);else done=false;used++});
  });
- if(done)lines.push('Demo: Es wurde nichts wirklich installiert.');
+ if(done)lines.push(dx('job.demo'));
  return{lines:lines,done:done,ok:done};
 }
 mock=async function(p,b){
