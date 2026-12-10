@@ -86,20 +86,26 @@ pub fn status(ctx: &Context) -> Value {
     json!({ "flatpak": true, "version": version, "flathub": flathub })
 }
 
-fn require_ready(ctx: &Context) -> Result<()> {
+/// Flatpak must be installed; returns whether Flathub still has to be added
+/// for the user (that happens automatically after the install confirmation).
+fn require_flatpak(ctx: &Context) -> Result<bool> {
     let s = status(ctx);
     if s["flatpak"] != true {
-        return Err(Failure::error("flatpak ist nicht installiert. Bitte über die Paketverwaltung deiner Distribution installieren (z. B. pacman -S flatpak)."));
+        return Err(Failure::error("flatpak ist nicht installiert. Bitte über die Paketverwaltung deiner Distribution installieren (z. B. appmenu-cli pkg install flatpak)."));
     }
-    if s["flathub"] != true {
-        return Err(Failure::error("Flathub ist für dein Benutzerkonto nicht eingerichtet. Mit `appmenu-cli setup` einrichten."));
+    Ok(s["flathub"] != true)
+}
+
+fn add_flathub(ctx: &Context) -> Result<()> {
+    let out = run(&Session::default(), &Fp::AddRemote, true, ctx)?;
+    if out.status != Some(0) {
+        return Err(failure("Quelle hinzufügen", &out));
     }
     Ok(())
 }
 
 pub fn setup(yes: bool, ctx: &Context) -> Result<Value> {
     refuse_root()?;
-    let session = Session::default();
     if status(ctx)["flathub"] == true {
         return Ok(
             json!({ "message": "Flathub ist bereits für dein Benutzerkonto eingerichtet." }),
@@ -114,10 +120,7 @@ pub fn setup(yes: bool, ctx: &Context) -> Result<Value> {
         yes,
         ctx,
     )?;
-    let out = run(&session, &Fp::AddRemote, true, ctx)?;
-    if out.status != Some(0) {
-        return Err(failure("Quelle hinzufügen", &out));
-    }
+    add_flathub(ctx)?;
     Ok(json!({ "message": "Flathub wurde für dein Benutzerkonto eingerichtet." }))
 }
 
@@ -256,7 +259,7 @@ pub fn updates(ctx: &Context) -> Result<Value> {
 
 pub fn install(ids: &[String], dry_run: bool, yes: bool, ctx: &Context) -> Result<Value> {
     refuse_root()?;
-    require_ready(ctx)?;
+    let needs_flathub = require_flatpak(ctx)?;
     let mut plan = Vec::new();
     let mut names = Vec::new();
     for id in ids {
@@ -275,7 +278,14 @@ pub fn install(ids: &[String], dry_run: bool, yes: bool, ctx: &Context) -> Resul
         .arguments(&Fp::Install(ids.to_vec()), true)
         .map_err(err)?;
     if dry_run {
-        return Ok(json!({ "dry_run": true, "scope": "user", "plan": plan, "arguments": args }));
+        return Ok(
+            json!({ "dry_run": true, "scope": "user", "plan": plan, "arguments": args, "adds_flathub": needs_flathub }),
+        );
+    }
+    if needs_flathub {
+        eprintln!(
+            "Flathub wird dafür für dein Benutzerkonto eingerichtet (flatpak remote-add --user)."
+        );
     }
     eprintln!("Installationsplan (nur für dein Benutzerkonto, von Flathub):");
     for (line, d) in names.iter().zip(&plan) {
@@ -293,6 +303,9 @@ pub fn install(ids: &[String], dry_run: bool, yes: bool, ctx: &Context) -> Resul
         yes,
         ctx,
     )?;
+    if needs_flathub {
+        add_flathub(ctx)?;
+    }
     run_live(&args, ctx)?;
     Ok(
         json!({ "scope": "user", "installed": ids, "message": "Installation abgeschlossen. Starten mit: appmenu-cli launch <ID>" }),

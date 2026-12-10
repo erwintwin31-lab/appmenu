@@ -3,9 +3,8 @@
    checked word for word in the backend before it is shown here. */
 (() => {
   'use strict';
-  if (typeof V !== 'object' || typeof F !== 'object') return;
+  if (typeof V !== 'object') return;
   P.spark = P.spark || '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>';
-  if (!F.some(f => f[0] === 'ai')) F.push(['ai', 'ai.nav', 'pruef', 'spark', 'ai.navDesc', 'ai']);
 
   const A = {q: '', model: '', busy: false, res: null, err: '', models: null, offline: false, rec: null, seq: 0};
   const linuxStore = () => document.body.classList.contains('linux-store') && typeof window.lsOpen === 'function';
@@ -109,7 +108,7 @@
   }
 
   // Windows layout: the Linux store adds its own entry; elsewhere the AI
-  // Overview gets a place in the sidebar right after Favorites.
+  // Overview gets a place in the sidebar right after the store.
   const baseNav = nav;
   nav = function () {
     baseNav();
@@ -118,10 +117,10 @@
     if (!el || el.querySelector('[data-ai-nav]')) return;
     const btn = `<button class="nv ${S.v === 'ai' ? 'on' : ''}" data-ai-nav onclick="go('ai')">${ic('spark')}<span>${esc(tr('ai.nav'))}</span></button>`;
     const dock = el.querySelector('.fd-dock');
-    if (dock) { dock.insertAdjacentHTML('beforeend', btn.replace('class="nv', 'class="fd-item')); return; }
-    const items = el.querySelectorAll('.nv');
-    if (items.length >= 3) items[2].insertAdjacentHTML('afterend', btn);
-    else el.insertAdjacentHTML('beforeend', btn);
+    if (dock) { dock.querySelector('.fd-sep').insertAdjacentHTML('beforebegin', btn.replace('class="nv', 'class="fd-item').replace('data-ai-nav', 'data-ai-nav aria-label="' + esc(tr('ai.nav')) + '" title="' + esc(tr('ai.nav')) + '"')); return; }
+    const first = el.querySelector('.nv');
+    if (first) first.insertAdjacentHTML('afterend', btn);
+    else el.insertAdjacentHTML('afterbegin', btn);
   };
 
   V.ai = () => {

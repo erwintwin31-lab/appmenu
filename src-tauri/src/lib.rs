@@ -2,14 +2,15 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tauri::State;
 
 mod ai;
+#[cfg(target_os = "linux")]
+mod desktop_blur;
 #[cfg(target_os = "linux")]
 mod flatpak;
 mod packages;
@@ -37,7 +38,6 @@ struct Job {
 
 #[derive(Default)]
 struct AppState {
-    files: Mutex<HashMap<String, PathBuf>>,
     jobs: Mutex<HashMap<String, Arc<Mutex<Job>>>>,
     known_packages: Mutex<HashSet<String>>,
     installing: Arc<AtomicBool>,
@@ -76,34 +76,12 @@ fn env_or(k: &str) -> String {
     std::env::var(k).unwrap_or_default()
 }
 
-fn ext_of(p: &Path) -> String {
-    p.extension()
-        .and_then(|x| x.to_str())
-        .map(|x| x.to_ascii_lowercase())
-        .unwrap_or_default()
-}
-
 fn elevation() -> &'static str {
     safety::elevation()
 }
 
 fn cap(state: &str, reason: &str) -> Value {
     json!({ "state": state, "reason": reason })
-}
-
-fn cap_exe() -> Value {
-    if safety::execution_allowed(elevation()) {
-        cap("limited", "Start nach Bestätigung mit deinen aktuellen Rechten. Keine Signaturprüfung; Windows kann den Start blockieren.")
-    } else {
-        cap(
-            "unavailable",
-            "Erhöhte oder unbekannte Prozessrechte: Bitte Appmenu normal neu starten.",
-        )
-    }
-}
-
-fn cap_msi() -> Value {
-    cap("unavailable", "Direkter MSI-Start ist deaktiviert. Nutze eine unterstützte Benutzerinstallation über die Suche.")
 }
 
 fn caps(elev: &str, winget: bool) -> Value {
@@ -131,23 +109,7 @@ fn caps(elev: &str, winget: bool) -> Value {
     json!({
         "search": search,
         "install_user": install,
-        "open_exe": cap_exe(),
-        "open_msi": cap_msi(),
     })
-}
-
-fn get_path(state: &State<'_, AppState>, token: &str) -> Result<PathBuf, String> {
-    let p = state
-        .files
-        .lock()
-        .map_err(|_| "Interner Fehler.".to_string())?
-        .get(token)
-        .cloned()
-        .ok_or_else(|| "Unbekannte Auswahl.".to_string())?;
-    if !p.is_file() {
-        return Err("Die Datei existiert nicht mehr.".into());
-    }
-    std::fs::canonicalize(p).map_err(|_| "Die Datei konnte nicht aufgelöst werden.".to_string())
 }
 
 #[tauri::command]
@@ -399,198 +361,6 @@ fn job(id: String, state: State<'_, AppState>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn scan(state: State<'_, AppState>) -> Result<Value, String> {
-    let mut dirs: Vec<PathBuf> = vec![];
-    if let Ok(p) = std::env::var("USERPROFILE") {
-        dirs.push(Path::new(&p).join("Downloads"));
-        dirs.push(Path::new(&p).join("Desktop"));
-    }
-    let found = tauri::async_runtime::spawn_blocking(move || {
-        let mut out: Vec<(SystemTime, PathBuf)> = vec![];
-        for d in dirs {
-            if let Ok(rd) = std::fs::read_dir(&d) {
-                for e in rd.flatten() {
-                    let p = e.path();
-                    let ext = ext_of(&p);
-                    if (ext == "exe" || ext == "msi") && p.is_file() {
-                        let m = e
-                            .metadata()
-                            .and_then(|m| m.modified())
-                            .unwrap_or(SystemTime::UNIX_EPOCH);
-                        out.push((m, p));
-                    }
-                }
-            }
-        }
-        out.sort_by_key(|a| std::cmp::Reverse(a.0));
-        out.truncate(60);
-        out
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let mut list = vec![];
-    let mut map = state
-        .files
-        .lock()
-        .map_err(|_| "Interner Fehler.".to_string())?;
-    for (_, p) in found {
-        let t = new_id();
-        list.push(json!({
-            "token": t,
-            "name": p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-            "dir": p.parent().map(|d| d.display().to_string()).unwrap_or_default(),
-            "kind": ext_of(&p),
-        }));
-        map.insert(t, p);
-    }
-    Ok(json!({ "files": list }))
-}
-
-#[tauri::command]
-async fn pick(state: State<'_, AppState>) -> Result<Value, String> {
-    let chosen = tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Datei für Appmenu wählen")
-            .add_filter("Programme", &["exe", "msi"])
-            .add_filter("Alle Dateien", &["*"])
-            .pick_file()
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    match chosen {
-        Some(p) => {
-            let t = new_id();
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            state
-                .files
-                .lock()
-                .map_err(|_| "Interner Fehler.".to_string())?
-                .insert(t.clone(), p);
-            Ok(json!({ "token": t, "name": name }))
-        }
-        None => Ok(json!({ "token": Value::Null })),
-    }
-}
-
-fn classify(name: &str) -> (String, Value, Vec<String>) {
-    let lower = name.to_lowercase();
-    let mut warn = vec![];
-    for d in [
-        "jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "xls", "xlsx", "txt", "zip",
-    ] {
-        for e in ["exe", "msi", "bat", "cmd", "ps1"] {
-            if lower.ends_with(&format!(".{d}.{e}")) {
-                warn.push(
-                    "Doppelte Dateiendung: Die Datei tarnt sich möglicherweise als anderer Typ."
-                        .to_string(),
-                );
-            }
-        }
-    }
-    let ext = lower.rsplit('.').next().unwrap_or("");
-    match ext {
-        "exe" => ("Programm (EXE)".to_string(), cap_exe(), warn),
-        "msi" => (
-            "Windows-Installationspaket (MSI)".to_string(),
-            cap_msi(),
-            warn,
-        ),
-        "ps1" | "bat" | "cmd" | "vbs" | "js" | "wsf" => (
-            "Skript".to_string(),
-            cap("unavailable", "Skripte führt Appmenu nicht aus."),
-            warn,
-        ),
-        _ => (
-            "Nicht unterstützt".to_string(),
-            cap("unavailable", "Appmenu öffnet diesen Dateityp nicht."),
-            warn,
-        ),
-    }
-}
-
-#[tauri::command]
-async fn file_info(token: String, state: State<'_, AppState>) -> Result<Value, String> {
-    let p = get_path(&state, &token)?;
-    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
-        let name = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
-        let (kind, capv, warnings) = classify(&name);
-        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-        #[cfg(windows)]
-        let motw = std::fs::File::open(format!("{}:Zone.Identifier", p.display())).is_ok();
-        #[cfg(not(windows))]
-        let motw = false;
-        Ok(json!({
-            "name": name,
-            "dir": p.parent().map(|d| d.display().to_string()).unwrap_or_default(),
-            "size": size,
-            "kind": kind,
-            "cap": capv,
-            "warnings": warnings,
-            "motw": motw,
-        }))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-async fn hash(token: String, state: State<'_, AppState>) -> Result<Value, String> {
-    let p = get_path(&state, &token)?;
-    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
-        let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
-        let mut h = Sha256::new();
-        let mut buf = vec![0u8; 1 << 20];
-        loop {
-            let n = f.read(&mut buf).map_err(|e| e.to_string())?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buf[..n]);
-        }
-        Ok(json!({ "sha256": hex(&h.finalize()) }))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-fn open(token: String, state: State<'_, AppState>) -> Result<Value, String> {
-    safety::require_normal_process()?;
-    let p = get_path(&state, &token)?;
-    let ext = ext_of(&p);
-    let spawned = match ext.as_str() {
-        "exe" => Command::new(&p)
-            .current_dir(p.parent().unwrap_or_else(|| Path::new(".")))
-            .spawn(),
-        "msi" => return Err("Direkter MSI-Start ist in Appmenu Lite deaktiviert.".into()),
-        _ => return Ok(json!({ "message": "Appmenu öffnet diesen Dateityp nicht." })),
-    };
-    let message = match spawned {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            "Windows hat den Prozessstart angenommen. Die Datei wurde nicht auf Schadsoftware geprüft."
-                .to_string()
-        }
-        Err(e) => match e.raw_os_error() {
-            Some(740) => "Das Programm verlangt Administratorrechte. Appmenu startet es nicht und umgeht das nicht.".to_string(),
-            Some(1260) => "Eine Gerät/ Richtlinie blockiert dieses Programm. Appmenu umgeht das nicht.".to_string(),
-            _ => format!("Konnte nicht gestartet werden: {e}"),
-        },
-    };
-    Ok(json!({ "message": message }))
-}
-
-#[tauri::command]
 async fn ai_models() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| -> Result<Value, String> {
         let response = reqwest::blocking::Client::builder()
@@ -800,17 +570,13 @@ pub fn run() {
                 detail,
                 install,
                 job,
-                scan,
-                pick,
-                file_info,
-                hash,
-                open,
                 ai_models,
                 ai_recommend,
                 ai_overview,
                 ai_validate,
                 cli_terminal_status,
                 open_cli_terminal,
+                desktop_blur::desktop_blur,
                 flatpak::store_status,
                 flatpak::store_add_remote,
                 flatpak::store_browse,
@@ -845,11 +611,6 @@ pub fn run() {
         detail,
         install,
         job,
-        scan,
-        pick,
-        file_info,
-        hash,
-        open,
         ai_models,
         ai_recommend,
         ai_overview,
@@ -914,7 +675,6 @@ mod safety_regressions {
         }
         assert_eq!(caps("standard", true)["install_user"]["state"], "limited");
         assert_eq!(caps("standard", false)["search"]["state"], "unavailable");
-        assert_eq!(cap_msi()["state"], "unavailable");
     }
 
     #[test]
