@@ -71,6 +71,8 @@ pub struct AppItem {
     pub repo: String,
     /// Newer version on the updates page.
     pub available: String,
+    /// The same app from other sources (merged search results, Linux).
+    pub also: Vec<AppItem>,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -127,8 +129,51 @@ impl AppItem {
                 .find(|t| !t.is_empty())
                 .unwrap_or_default(),
             available: s(v, "available"),
+            also: v
+                .get("also")
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|x| Self::from_value(x, Source::Repo))
+                        .collect()
+                })
+                .unwrap_or_default(),
             id,
         })
+    }
+
+    /// Merges entries that name the same app (same rules as the CLI and the desktop app).
+    pub fn merged(items: &[AppItem]) -> Vec<AppItem> {
+        let values: Vec<Value> = items
+            .iter()
+            .map(|a| {
+                serde_json::json!({
+                    "id": a.id, "nm": a.title, "name": a.name, "source": a.source.key(),
+                    "repo": a.repo, "installed": a.installed, "ver": a.version,
+                })
+            })
+            .collect();
+        appmenu_cli::merge::merge(&values)
+            .iter()
+            .filter_map(|v| {
+                let id = v["id"].as_str()?;
+                let mut a = items.iter().find(|a| a.id == id)?.clone();
+                a.also = v["also"]
+                    .as_array()
+                    .map(|l| {
+                        l.iter()
+                            .filter_map(|x| {
+                                items
+                                    .iter()
+                                    .find(|b| Some(b.id.as_str()) == x["id"].as_str())
+                            })
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(a)
+            })
+            .collect()
     }
 
     pub fn list(v: &Value, default: Source) -> Vec<Self> {
@@ -167,6 +212,26 @@ mod tests {
         assert_eq!(l[2].free, None);
         assert_eq!(l[3].title, "arch-install-scripts");
         assert!(l[3].installed);
+    }
+
+    #[test]
+    fn merges_the_same_app_from_flathub_and_repo() {
+        let mut l = AppItem::list(
+            &json!({"items": [{"id": "org.gimp.GIMP", "nm": "GNU Image Manipulation Program"}]}),
+            Source::Flathub,
+        );
+        l.extend(AppItem::list(
+            &json!({"items": [
+                {"id": "pkg:extra/gimp", "name": "gimp", "source": "repo", "repo": "extra"},
+                {"id": "pkg:extra/krita", "name": "krita", "source": "repo", "repo": "extra"}
+            ]}),
+            Source::Repo,
+        ));
+        let m = AppItem::merged(&l);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].id, "org.gimp.GIMP");
+        assert_eq!(m[0].also[0].id, "pkg:extra/gimp");
+        assert!(m[1].also.is_empty());
     }
 
     #[test]

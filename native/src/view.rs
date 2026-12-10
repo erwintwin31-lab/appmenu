@@ -2,7 +2,8 @@
 use crate::model::{AppItem, Source};
 use crate::theme::{self as th, Pal, Surface, ACCENTS};
 use crate::{
-    sections, Message, Modal, Page, State, TagKind, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS,
+    is_main_category, sections, Message, Modal, Page, State, TagKind, LIMIT, LINUX, MAIN_ID,
+    SEARCH_ID, SECTIONS,
 };
 use iced::widget::{
     button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
@@ -600,6 +601,14 @@ fn card<'a>(s: &'a State, p: Pal, a: AppItem, installed_view: bool) -> El<'a> {
         top: 4.0,
         ..Padding::ZERO
     }));
+    if !a.also.is_empty() {
+        let list: Vec<String> = a.also.iter().map(source_label).collect();
+        meta = meta.push(label(
+            format!("{} {}", s.tr("store.alsoIn"), list.join(" · ")),
+            11.5,
+            p.at,
+        ));
+    }
     let mut r = row![].spacing(14).align_y(Alignment::Center);
     if selectable {
         r = r.push(checkbox(p, selected, Message::Toggle(a.id.clone())));
@@ -636,6 +645,16 @@ fn card<'a>(s: &'a State, p: Pal, a: AppItem, installed_view: bool) -> El<'a> {
         .style(th::card_button(p, selected))
         .on_press(Message::Open(Box::new(a)))
         .into()
+}
+
+/// Short source name for "Also in": Flathub, the repository name or AUR.
+fn source_label(a: &AppItem) -> String {
+    match a.source {
+        Source::Aur => "AUR".into(),
+        Source::Repo if !a.repo.is_empty() && a.repo != "local" => a.repo.clone(),
+        Source::Repo => "Repo".into(),
+        _ => "Flathub".into(),
+    }
 }
 
 fn search_bar<'a>(s: &'a State, p: Pal) -> El<'a> {
@@ -737,10 +756,9 @@ fn store(s: &State, p: Pal) -> El<'_> {
         ..Padding::ZERO
     }));
     if let Some((_, all)) = &s.store.results {
-        let count = |src: Option<Source>| {
-            all.iter()
-                .filter(|a| src.is_none_or(|x| a.source == x))
-                .count()
+        let count = |src: Option<Source>| match src {
+            None => s.store.merged.len(),
+            Some(x) => all.iter().filter(|a| a.source == x).count(),
         };
         let mut f = Row::new().spacing(8);
         let filters = if LINUX {
@@ -905,6 +923,24 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     .spacing(20)
     .align_y(Alignment::Center);
     let mut col = column![back(s, p), head].spacing(18);
+    if !a.also.is_empty() {
+        let mut r = Row::new()
+            .spacing(8)
+            .push(label(s.tr("detail.alsoFrom"), 13.0, p.mute));
+        for o in &a.also {
+            r = r.push(
+                button(label(
+                    format!("{} · {}", source_label(o), o.title),
+                    13.0,
+                    p.text,
+                ))
+                .padding([6, 12])
+                .style(th::chip(p, false))
+                .on_press(Message::Open(Box::new(o.clone()))),
+            );
+        }
+        col = col.push(r.wrap());
+    }
     match &s.detail {
         None => return col.push(spinner_text(p, s.tr("store.loading"))).into(),
         Some(Err(e)) => return col.push(note(p, "bad", e.clone())).into(),
@@ -941,17 +977,23 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
             })
             .unwrap_or_default()
     };
-    let (tag_list, kind) = match a.source {
-        Source::Flathub => (list("categories"), TagKind::Flathub),
-        Source::Aur => (list("keywords"), TagKind::Keyword),
+    let with = |l: Vec<String>, k: TagKind| l.into_iter().map(move |t| (t, k));
+    // Repo and AUR packages also carry the shared main categories (AppStream, groups, keywords).
+    let shared = with(list("categories"), TagKind::Flathub)
+        .filter(|(c, _)| a.source.is_pkg() && is_main_category(c));
+    let tag_list: Vec<(String, TagKind)> = match a.source {
+        Source::Flathub => with(list("categories"), TagKind::Flathub).collect(),
+        Source::Aur => shared
+            .chain(with(list("keywords"), TagKind::Keyword))
+            .collect(),
         // WinGet tags; Chocolatey tags are searched in WinGet as well.
-        Source::Winget | Source::Choco => (list("tags"), TagKind::Flathub),
-        Source::Scoop => (Vec::new(), TagKind::Flathub),
-        Source::Repo => (list("groups"), TagKind::Group),
+        Source::Winget | Source::Choco => with(list("tags"), TagKind::Flathub).collect(),
+        Source::Scoop => Vec::new(),
+        Source::Repo => shared.chain(with(list("groups"), TagKind::Group)).collect(),
     };
     if !tag_list.is_empty() {
         let mut r = Row::new().spacing(8);
-        for tg in tag_list {
+        for (tg, kind) in tag_list {
             r = r.push(
                 button(
                     row![ico("tag", 11.0, p.mute), label(tg.clone(), 13.0, p.text)]
@@ -1101,12 +1143,31 @@ fn tag_page<'a>(s: &'a State, p: Pal, kind: TagKind, name: &'a str) -> El<'a> {
     if s.tag.items.is_empty() && s.tag.loading {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
     }
+    // Shared main category: Flathub apps and repo/AUR packages, same app merged.
+    let items = if s.tag.pkgs.is_empty() {
+        s.tag.items.clone()
+    } else {
+        let mut all = s.tag.items.clone();
+        all.extend(s.tag.pkgs.iter().cloned());
+        AppItem::merged(&all)
+    };
     col = col.push(label(
-        s.trf("store.apps", &[("n", &s.tag.items.len().to_string())]),
+        s.trf("store.apps", &[("n", &items.len().to_string())]),
         12.5,
         p.mute,
     ));
-    col = col.push(grid(s, p, s.tag.items.clone(), false));
+    if !s.tag.via.is_empty() {
+        col = col.push(label(
+            s.tr(if s.tag.via == "appstream" {
+                "tag.viaAppstream"
+            } else {
+                "tag.viaGroups"
+            }),
+            12.0,
+            p.mute,
+        ));
+    }
+    col = col.push(grid(s, p, items, false));
     if s.tag.page < s.tag.pages {
         col = col.push(
             container(secondary(

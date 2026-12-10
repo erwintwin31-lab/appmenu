@@ -1,7 +1,7 @@
 //! Repo packages (CachyOS/Arch) and the AUR for the CLI, with the same core as the app.
 //! The CLI already runs in a terminal, so pacman/paru run here with visible prompts.
 use crate::flatpak::runner;
-use crate::pacman::{aur, exec, parse};
+use crate::pacman::{aur, categories, exec, parse};
 use crate::{confirm, Context, Failure, Result};
 use exec::{Query, Tools};
 use serde_json::{json, Value};
@@ -110,8 +110,84 @@ fn repo_info(t: &Tools, name: &str, ctx: &Context) -> Result<Value> {
     let installed = set(&pacman(t, &Query::All, ctx)?).contains(name);
     let mut v = parse::info_json(block, installed)
         .ok_or_else(|| Failure::error("Paketdaten unvollständig."))?;
+    add_categories(&mut v, name);
     v["kind"] = json!("pkg-detail");
     Ok(v)
+}
+
+fn str_list(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn add_categories(v: &mut Value, name: &str) {
+    let catalog = categories::load_appstream();
+    let cats = categories::for_package(
+        &catalog,
+        name,
+        &str_list(v, "groups"),
+        &str_list(v, "keywords"),
+    );
+    v["categories"] = json!(cats);
+}
+
+/// Repo packages in a shared main category (AppStream catalog, else pacman groups);
+/// with `aur` also AUR packages with the category keyword.
+pub fn category(cat: &str, with_aur: bool, ctx: &Context) -> Result<Value> {
+    if !categories::is_main(cat) {
+        return Err(Failure::usage(format!(
+            "Unbekannte Kategorie. Gültig: {}",
+            categories::MAIN.join(", ")
+        )));
+    }
+    let t = tools()?;
+    let sync: HashSet<String> = pacman(&t, &Query::SyncNames, ctx)?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .collect();
+    let mut names = categories::catalog_names(&categories::load_appstream(), cat, &sync);
+    let via = if names.is_empty() {
+        let mut set = std::collections::BTreeSet::new();
+        for g in categories::groups_for(cat) {
+            set.extend(parse::parse_group(&pacman(&t, &Query::Group(g), ctx)?, g));
+        }
+        names = set.into_iter().collect();
+        "groups"
+    } else {
+        "appstream"
+    };
+    let installed = set(&pacman(&t, &Query::All, ctx)?);
+    names.sort_by_key(|n| (!installed.contains(n), n.clone()));
+    let mut items = Vec::new();
+    for chunk in names.chunks(20).take(6) {
+        for block in parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?) {
+            let n = block.get("Name").cloned().unwrap_or_default();
+            if let Some(mut v) = parse::info_json(&block, installed.contains(&n)) {
+                v["ver"] = v["version"].clone();
+                items.push(v);
+            }
+        }
+    }
+    let mut errors = Vec::new();
+    if with_aur {
+        if let Some(k) = categories::keyword_for(cat) {
+            ctx.check()?;
+            match aur::search(k, true) {
+                Ok(list) => items.extend(list),
+                Err(e) => errors.push(e),
+            }
+        }
+    }
+    Ok(
+        json!({ "kind": "pkg-search", "category": cat, "via": via, "total": names.len(), "items": items, "errors": errors }),
+    )
 }
 
 fn aur_info(t: &Tools, name: &str, ctx: &Context) -> Result<Value> {
@@ -127,6 +203,7 @@ fn aur_info(t: &Tools, name: &str, ctx: &Context) -> Result<Value> {
         }
         Err(e) => v["pkgbuildError"] = json!(e),
     }
+    add_categories(&mut v, name);
     v["kind"] = json!("pkg-detail");
     Ok(v)
 }
@@ -181,6 +258,7 @@ pub fn detail_text(v: &Value, show_pkgbuild: bool) -> String {
     for (label, key) in [
         ("Gruppen (Tags)", "groups"),
         ("Schlagwörter (Tags)", "keywords"),
+        ("Kategorien", "categories"),
         ("Abhängigkeiten", "depends"),
         ("Zum Bauen", "makedepends"),
     ] {
@@ -352,7 +430,10 @@ pub fn remove(name: &str, yes: bool, ctx: &Context) -> Result<Value> {
         .ok_or_else(|| Failure::error("sudo wurde nicht gefunden."))?;
     // Without --noconfirm: pacman lists what goes away and asks again.
     // With --yes the confirmation was given explicitly, so pacman may skip it.
-    let args: Vec<String> = args.into_iter().filter(|a| yes || a != "--noconfirm").collect();
+    let args: Vec<String> = args
+        .into_iter()
+        .filter(|a| yes || a != "--noconfirm")
+        .collect();
     confirm(
         &format!("{name} und nicht mehr benötigte Abhängigkeiten entfernen (pacman -Rs)?"),
         yes,

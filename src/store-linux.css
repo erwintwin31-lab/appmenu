@@ -99,3 +99,12 @@
 .ls-search-sm{height:40px;border-radius:12px;padding:0 14px}
 .ls-search-sm input{font-size:14px}
 .ls-list .row .ls-icon{width:40px;height:40px;border-radius:11px}
+/* one app from several sources */
+.ls-also{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:6px;font-size:11px}
+.ls-alsobtn{height:20px;padding:0 8px;border-radius:999px;border:1px dashed var(--aline);background:transparent;color:var(--text);font-size:11px;cursor:pointer;transition:background .15s,border-color .15s}
+.ls-alsobtn:hover{background:var(--asoft);border-style:solid}
+.ls-alsolist{display:grid;gap:6px}
+.ls-alsorow{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);text-align:left;cursor:pointer;transition:background .15s}
+.ls-alsorow:hover{background:var(--asoft)}
+.ls-alsorow span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-alsorow svg{width:14px;height:14px;opacity:.6}
