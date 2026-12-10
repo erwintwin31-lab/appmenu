@@ -1,0 +1,73 @@
+# Removes old automatic pre-releases (tags like v0.1.0-pre.N) together with their tags.
+# Only the newest KEEP pre-releases (by N) stay. Stable releases, drafts and any release
+# whose tag does not match the -pre.N pattern are never touched.
+#
+# Safety: by default this is a dry run that only lists what would be deleted.
+# Deleting happens only when
+#   - the workflow is started manually with "delete" checked, or
+#   - the repository variable PRUNE_PRERELEASES is set to "true"
+#     (then it also deletes automatically after each Prerelease run).
+# Deleted releases and tags cannot be restored.
+name: Prune pre-releases
+
+on:
+  workflow_run:
+    workflows: [Prerelease]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Number of newest pre-releases to keep
+        default: "10"
+        required: true
+      delete:
+        description: Really delete (unchecked = dry run, only list)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prune-prereleases
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find and delete old pre-releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: ${{ inputs.keep || '10' }}
+          DELETE: ${{ inputs.delete == true || vars.PRUNE_PRERELEASES == 'true' }}
+        run: |
+          set -euo pipefail
+          case "$KEEP" in ''|*[!0-9]*) echo "keep must be a number" >&2; exit 1;; esac
+          if [ "$KEEP" -lt 1 ]; then echo "keep must be at least 1" >&2; exit 1; fi
+
+          # id <TAB> pre number <TAB> tag, only published pre-releases named v...-pre.N
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.tag_name)"' \
+            > pre.tsv
+
+          TOTAL=$(wc -l < pre.tsv)
+          sort -t$'\t' -k2,2nr pre.tsv | tail -n +$((KEEP + 1)) > old.tsv
+          COUNT=$(wc -l < old.tsv)
+          echo "Pre-releases found: $TOTAL, keeping newest $KEEP, to remove: $COUNT"
+          {
+            echo "### Prune pre-releases"
+            echo "Found $TOTAL, keeping newest $KEEP, removing $COUNT (delete=$DELETE)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS=$'\t' read -r ID N TAG; do
+            [ -n "$ID" ] || continue
+            if [ "$DELETE" = "true" ]; then
+              echo "Deleting $TAG"
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${ID}"
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" || echo "Tag $TAG already gone"
+            else
+              echo "Would delete $TAG (dry run)"
+            fi
+            echo "- $TAG" >> "$GITHUB_STEP_SUMMARY"
+          done < old.tsv

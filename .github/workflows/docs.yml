@@ -1,0 +1,33 @@
+# Checks links in the Markdown documentation: relative links to files in the repository
+# (including images) and external links. Runs on pull requests that touch documentation
+# and once a week, so links that break later are noticed too.
+name: Docs links
+
+on:
+  pull_request:
+    paths:
+      - '**/*.md'
+      - '.github/workflows/docs.yml'
+      - '.lycheeignore'
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --no-progress
+            --max-retries 3
+            --accept 200,206,429
+            './**/*.md'
+          fail: true
