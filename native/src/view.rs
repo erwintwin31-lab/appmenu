@@ -2,8 +2,8 @@
 use crate::model::{AppItem, Source};
 use crate::theme::{self as th, Pal, Surface, ACCENTS};
 use crate::{
-    is_main_category, sections, Message, Modal, Page, SettingsTab, State, TagKind, DOCK_ID, LIMIT,
-    LINUX, MAIN_ID, SEARCH_ID, SECTIONS,
+    dock_message, is_main_category, sections, Message, Modal, Page, SettingsTab, State, TagKind,
+    DOCK, DOCK_ID, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS,
 };
 use iced::widget::{
     button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
@@ -225,61 +225,27 @@ fn dock(s: &State, p: Pal) -> El<'_> {
     let current = s.page.nav_key();
     // Narrow windows: tighter entries so long labels still fit.
     let pad: u16 = if s.width < 900.0 { 6 } else { 12 };
-    let item = |key: &'static str, icon: &'static str, name: String, msg: Message| -> El<'_> {
+    let item = |index: usize| -> El<'_> {
+        let (key, icon, label_key) = DOCK[index];
         let on = current == key;
+        let focused = s.dock_focus == Some(index);
         button(
             column![
                 ico(icon, 20.0, if on { p.text } else { p.mute }),
-                label(name, 11.5, p.text)
+                label(s.tr(label_key), 11.5, p.text)
             ]
             .spacing(4)
             .align_x(Alignment::Center),
         )
         .width(Length::Shrink)
         .padding([8, pad])
-        .style(th::dock_item(p, on))
-        .on_press(msg)
+        .style(th::dock_item(p, on, focused))
+        .on_press(dock_message(key))
         .into()
     };
-    let bar = row![
-        item(
-            "store",
-            "store",
-            s.tr("nav.store"),
-            Message::Nav(Page::Store)
-        ),
-        item("search", "search", s.tr("nav.search"), Message::OpenSearch),
-        item(
-            "installed",
-            "box",
-            s.tr("nav.installed"),
-            Message::Nav(Page::Installed)
-        ),
-        item(
-            "updates",
-            "up",
-            s.tr("nav.updates"),
-            Message::Nav(Page::Updates)
-        ),
-        item("ai", "spark", s.tr("nav.ai"), Message::Nav(Page::Ai)),
-        item("home", "home", s.tr("nav.home"), Message::Nav(Page::Home)),
-        item(
-            "fav",
-            "star",
-            s.tr("nav.favorites"),
-            Message::Nav(Page::Favorites)
-        ),
-        item("all", "grid", s.tr("nav.all"), Message::Nav(Page::All)),
-        item(
-            "settings",
-            "sl",
-            s.tr("nav.settings"),
-            Message::Nav(Page::Settings)
-        ),
-        item("keys", "kb", s.tr("nav.shortcuts"), Message::ShowKeys),
-    ]
-    .spacing(4)
-    .align_y(Alignment::Center);
+    let bar = Row::with_children((0..DOCK.len()).map(item))
+        .spacing(4)
+        .align_y(Alignment::Center);
     // Long translations or small windows: scroll sideways instead of cutting
     // entries off. Labels stay visible either way.
     let bar = scrollable(bar)
@@ -2158,6 +2124,7 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                 line("Enter", s.tr("keys.search")),
                 line("Esc", s.tr("keys.back")),
                 line("?", s.tr("keys.help")),
+                line("Tab", s.tr("keys.dock")),
                 row![
                     space::horizontal(),
                     secondary(p, s.tr("act.close"), Some(close))

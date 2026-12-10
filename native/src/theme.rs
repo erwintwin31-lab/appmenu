@@ -446,8 +446,13 @@ pub fn dock(p: Pal) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-/// Dock entry: a quiet accent surface when active, no zoom on hover.
-pub fn dock_item(p: Pal, on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+/// Dock entry: a quiet accent surface when active, no zoom on hover; an accent
+/// ring when selected with the keyboard.
+pub fn dock_item(
+    p: Pal,
+    on: bool,
+    focused: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let bg = if on {
@@ -460,7 +465,11 @@ pub fn dock_item(p: Pal, on: bool) -> impl Fn(&Theme, button::Status) -> button:
         button::Style {
             background: Some(Background::Color(bg)),
             text_color: p.text,
-            border: border(if on { p.aline } else { Color::TRANSPARENT }, 1.0, 14.0),
+            border: if focused {
+                border(p.accent, 2.0, 14.0)
+            } else {
+                border(if on { p.aline } else { Color::TRANSPARENT }, 1.0, 14.0)
+            },
             ..Default::default()
         }
     }
