@@ -3,7 +3,8 @@
   "bundle": {
     "targets": ["nsis"],
     "resources": {
-      "../cli/dist/appmenu-cli.exe": "appmenu-cli.exe"
+      "../cli/dist/appmenu-cli.exe": "appmenu-cli.exe",
+      "../native/dist/appmenu-native.exe": "appmenu-native.exe"
     },
     "windows": {
       "webviewInstallMode": {
