@@ -273,7 +273,9 @@ pub async fn pkg_category(category: String) -> Result<Value, String> {
         names.sort_by_key(|n| (!installed.contains(n), n.clone()));
         let mut items = Vec::new();
         for chunk in names.chunks(20).take(6) {
-            for block in parse::parse_info(&pacman(&tools, &Query::Info(chunk))?) {
+            for block in
+                parse::first_per_name(parse::parse_info(&pacman(&tools, &Query::Info(chunk))?))
+            {
                 let name = block.get("Name").cloned().unwrap_or_default();
                 if let Some(mut v) = parse::info_json(&block, installed.contains(&name)) {
                     v["ver"] = v["version"].clone();
@@ -305,7 +307,7 @@ pub async fn pkg_tag(kind: String, value: String) -> Result<Value, String> {
                 let mut items = Vec::new();
                 for chunk in names.chunks(20).take(10) {
                     let out = pacman(&tools, &Query::Info(chunk))?;
-                    for block in parse::parse_info(&out) {
+                    for block in parse::first_per_name(parse::parse_info(&out)) {
                         let name = block.get("Name").cloned().unwrap_or_default();
                         if let Some(mut v) = parse::info_json(&block, installed.contains(&name)) {
                             v["ver"] = v["version"].clone();

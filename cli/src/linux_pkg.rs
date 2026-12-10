@@ -167,7 +167,7 @@ pub fn category(cat: &str, with_aur: bool, ctx: &Context) -> Result<Value> {
     names.sort_by_key(|n| (!installed.contains(n), n.clone()));
     let mut items = Vec::new();
     for chunk in names.chunks(20).take(6) {
-        for block in parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?) {
+        for block in parse::first_per_name(parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?)) {
             let n = block.get("Name").cloned().unwrap_or_default();
             if let Some(mut v) = parse::info_json(&block, installed.contains(&n)) {
                 v["ver"] = v["version"].clone();
@@ -513,7 +513,7 @@ pub fn group(name: &str, ctx: &Context) -> Result<Value> {
     let installed = set(&pacman(&t, &Query::All, ctx)?);
     let mut items = Vec::new();
     for chunk in names.chunks(20).take(10) {
-        for block in parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?) {
+        for block in parse::first_per_name(parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?)) {
             let n = block.get("Name").cloned().unwrap_or_default();
             if let Some(mut v) = parse::info_json(&block, installed.contains(&n)) {
                 v["ver"] = v["version"].clone();

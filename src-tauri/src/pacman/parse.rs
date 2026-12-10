@@ -160,6 +160,17 @@ pub fn parse_search(out: &str, max: usize) -> Vec<SearchItem> {
 }
 
 /// One block of `pacman -Si`/`-Qi`: `Key : value` lines, continuation lines indented.
+/// `pacman -Si` prints one block per repository that carries a package; CachyOS
+/// mirrors `extra`, so listings showed every package twice. Keeps the first
+/// block per name: the repository `pacman -S` would actually install from.
+pub fn first_per_name(blocks: Vec<BTreeMap<String, String>>) -> Vec<BTreeMap<String, String>> {
+    let mut seen = std::collections::HashSet::new();
+    blocks
+        .into_iter()
+        .filter(|b| seen.insert(b.get("Name").cloned().unwrap_or_default()))
+        .collect()
+}
+
 pub fn parse_info(out: &str) -> Vec<BTreeMap<String, String>> {
     let mut blocks = Vec::new();
     let mut current: BTreeMap<String, String> = BTreeMap::new();
@@ -293,6 +304,9 @@ pub fn parse_group(out: &str, group: &str) -> Vec<String> {
             (w.next() == Some(group)).then_some(())?;
             w.next().filter(|n| valid_name(n)).map(str::to_string)
         })
+        // One line per repository that has the group (CachyOS mirrors extra).
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
         .take(500)
         .collect()
 }
@@ -397,5 +411,20 @@ mod tests {
         );
         let ids = desktop_ids("/usr/bin/gimp\n/usr/share/applications/gimp.desktop\n/usr/share/applications/sub/x.desktop\n");
         assert_eq!(ids, ["gimp"]);
+    }
+
+    #[test]
+    fn listings_keep_the_repository_pacman_installs_from() {
+        let out = "Repository : cachyos-extra-v3\nName : gwenview\n\nRepository : extra\nName : gwenview\n\nRepository : extra\nName : krita\n";
+        let blocks = first_per_name(parse_info(out));
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["Repository"], "cachyos-extra-v3");
+        assert_eq!(blocks[1]["Name"], "krita");
+    }
+
+    #[test]
+    fn groups_list_each_package_once() {
+        let out = "kde-graphics gwenview\nkde-graphics arianna\nkde-graphics gwenview\n";
+        assert_eq!(parse_group(out, "kde-graphics"), ["arianna", "gwenview"]);
     }
 }
