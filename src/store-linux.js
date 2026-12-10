@@ -136,6 +136,8 @@
   Object.assign(T.en, {
     eyebrowPkg: 'Linux · Flathub · Repos · AUR', mutePkg: 'Flathub apps for your account, plus packages from your pacman repositories (e.g. CachyOS, extra) and, if you opt in, the AUR.',
     srcAll: 'All', srcFlathub: 'Flathub', srcRepo: 'Repos', srcAur: 'AUR', searchAll: 'Search apps and packages …',
+    alsoIn: 'Also in', alsoTitle: 'Also available from', alsoNote: 'The same app from another source. Flathub apps run in a sandbox; repository packages are updated with the system; AUR packages are built from user scripts.',
+    catRepo: 'From the repositories', catAur: 'From the AUR (keyword “{k}”)', catViaAppstream: 'Matched via the Arch AppStream catalog', catViaGroups: 'Matched via pacman groups. Install archlinux-appstream-data for a complete list.', catPkgEmpty: 'No repository packages in this category.',
     aurToggle: 'Include AUR', aurTitle: 'Include the AUR in searches?', aurEnable: 'Include AUR',
     aurText: 'The Arch User Repository (AUR) contains build scripts (PKGBUILDs) uploaded by users. Arch and CachyOS do not review them. Appmenu shows the PKGBUILD first and builds only in a visible terminal through {helper}.',
     aurNoHelper: 'No AUR helper (paru or yay) found. You can view AUR packages but not install them.',
@@ -157,7 +159,7 @@
     pkgJob: 'Installing with pacman', pkgRemoveJob: 'Removing with pacman', pkgOut: 'pacman output', pkgJobHint: 'pacman installs the package and its dependencies.',
     pkgRemoveTitle: 'Remove {name}?', pkgRemoveText: 'pacman -Rs removes the package and dependencies nothing else needs. Settings in your home folder stay.',
     tagTitle: '{tag}', tagMute: 'All apps with this tag.', tagMore: 'Load more', tagFlathub: 'Tag · Flathub category', tagGroup: 'Tag · pacman group',
-    tagKeyword: 'Tag · AUR keyword', tagPages: 'Page {p} of {n}', tagAllCat: 'All apps in this category', pkgsCount: '{n} packages',
+    tagKeyword: 'Tag · AUR keyword', tagShared: 'Category · all sources', tagPages: 'Page {p} of {n}', tagAllCat: 'All apps in this category', pkgsCount: '{n} packages',
     flathubApps: 'Flathub apps', pkgsTitle: 'System packages', pkgsMute: 'Packages you installed explicitly with pacman or an AUR helper.',
     pkgsFilter: 'Filter packages …', pkgsShown: '{n} of {total}', pkgUpdMute: 'Arch only supports updating the whole system at once.',
     pkgUpdNone: 'All system packages are up to date.', pkgUpdNoExact: 'Based on the local package database, which may be out of date.'
@@ -165,6 +167,8 @@
   Object.assign(T.de, {
     eyebrowPkg: 'Linux · Flathub · Repos · AUR', mutePkg: 'Flathub-Apps für dein Benutzerkonto, dazu Pakete aus deinen pacman-Repos (z. B. CachyOS, extra) und auf Wunsch aus dem AUR.',
     srcAll: 'Alle', srcFlathub: 'Flathub', srcRepo: 'Repos', srcAur: 'AUR', searchAll: 'Apps und Pakete suchen …',
+    alsoIn: 'Auch in', alsoTitle: 'Auch verfügbar über', alsoNote: 'Dieselbe App aus einer anderen Quelle. Flathub-Apps laufen in einer Sandbox, Repo-Pakete werden mit dem System aktualisiert, AUR-Pakete werden aus Nutzerskripten gebaut.',
+    catRepo: 'Aus den Repos', catAur: 'Aus dem AUR (Schlagwort „{k}“)', catViaAppstream: 'Zugeordnet über den AppStream-Katalog von Arch', catViaGroups: 'Zugeordnet über pacman-Gruppen. Mit archlinux-appstream-data wird die Liste vollständig.', catPkgEmpty: 'Keine Repo-Pakete in dieser Kategorie.',
     aurToggle: 'AUR einbeziehen', aurTitle: 'AUR in die Suche einbeziehen?', aurEnable: 'AUR einbeziehen',
     aurText: 'Das Arch User Repository (AUR) enthält Bauskripte (PKGBUILDs), die Nutzer hochladen. Arch und CachyOS prüfen sie nicht. Appmenu zeigt dir zuerst das PKGBUILD und baut nur sichtbar in einem Terminal über {helper}.',
     aurNoHelper: 'Kein AUR-Helfer (paru oder yay) gefunden. AUR-Pakete kannst du ansehen, aber nicht installieren.',
@@ -186,7 +190,7 @@
     pkgJob: 'Installation mit pacman', pkgRemoveJob: 'Entfernen mit pacman', pkgOut: 'Ausgabe von pacman', pkgJobHint: 'pacman installiert das Paket und seine Abhängigkeiten.',
     pkgRemoveTitle: '{name} entfernen?', pkgRemoveText: 'pacman -Rs entfernt das Paket und Abhängigkeiten, die sonst nichts braucht. Einstellungen in deinem persönlichen Ordner bleiben.',
     tagTitle: '{tag}', tagMute: 'Alle Apps mit diesem Tag.', tagMore: 'Mehr laden', tagFlathub: 'Tag · Flathub-Kategorie', tagGroup: 'Tag · pacman-Gruppe',
-    tagKeyword: 'Tag · AUR-Schlagwort', tagPages: 'Seite {p} von {n}', tagAllCat: 'Alle Apps dieser Kategorie', pkgsCount: '{n} Pakete',
+    tagKeyword: 'Tag · AUR-Schlagwort', tagShared: 'Kategorie · alle Quellen', tagPages: 'Seite {p} von {n}', tagAllCat: 'Alle Apps dieser Kategorie', pkgsCount: '{n} Pakete',
     flathubApps: 'Flathub-Apps', pkgsTitle: 'Systempakete', pkgsMute: 'Pakete, die du ausdrücklich mit pacman oder einem AUR-Helfer installiert hast.',
     pkgsFilter: 'Pakete filtern …', pkgsShown: '{n} von {total}', pkgUpdMute: 'Arch unterstützt nur Updates des ganzen Systems auf einmal.',
     pkgUpdNone: 'Alle Systempakete sind aktuell.', pkgUpdNoExact: 'Beruht auf der lokalen Paketdatenbank, die veraltet sein kann.'
@@ -194,6 +198,8 @@
   Object.assign(T.fr, {
     eyebrowPkg: 'Linux · Flathub · Dépôts · AUR', mutePkg: 'Des apps Flathub pour votre compte, plus les paquets de vos dépôts pacman (p. ex. CachyOS, extra) et, sur demande, de l’AUR.',
     srcAll: 'Tout', srcFlathub: 'Flathub', srcRepo: 'Dépôts', srcAur: 'AUR', searchAll: 'Rechercher des apps et paquets …',
+    alsoIn: 'Aussi dans', alsoTitle: 'Également disponible via', alsoNote: 'La même app depuis une autre source. Les apps Flathub tournent dans un bac à sable, les paquets des dépôts sont mis à jour avec le système, les paquets AUR sont construits à partir de scripts d’utilisateurs.',
+    catRepo: 'Depuis les dépôts', catAur: 'Depuis l’AUR (mot-clé « {k} »)', catViaAppstream: 'Associé via le catalogue AppStream d’Arch', catViaGroups: 'Associé via les groupes pacman. Installez archlinux-appstream-data pour une liste complète.', catPkgEmpty: 'Aucun paquet des dépôts dans cette catégorie.',
     aurToggle: 'Inclure l’AUR', aurTitle: 'Inclure l’AUR dans la recherche ?', aurEnable: 'Inclure l’AUR',
     aurText: 'L’Arch User Repository (AUR) contient des scripts de construction (PKGBUILD) envoyés par des utilisateurs. Arch et CachyOS ne les vérifient pas. Appmenu affiche d’abord le PKGBUILD et ne construit que dans un terminal visible via {helper}.',
     aurNoHelper: 'Aucun assistant AUR (paru ou yay) trouvé. Vous pouvez consulter les paquets AUR mais pas les installer.',
@@ -215,7 +221,7 @@
     pkgJob: 'Installation avec pacman', pkgRemoveJob: 'Suppression avec pacman', pkgOut: 'Sortie de pacman', pkgJobHint: 'pacman installe le paquet et ses dépendances.',
     pkgRemoveTitle: 'Supprimer {name} ?', pkgRemoveText: 'pacman -Rs supprime le paquet et les dépendances devenues inutiles. Les réglages de votre dossier personnel sont conservés.',
     tagTitle: '{tag}', tagMute: 'Toutes les apps avec ce tag.', tagMore: 'Charger plus', tagFlathub: 'Tag · catégorie Flathub', tagGroup: 'Tag · groupe pacman',
-    tagKeyword: 'Tag · mot-clé AUR', tagPages: 'Page {p} sur {n}', tagAllCat: 'Toutes les apps de cette catégorie', pkgsCount: '{n} paquets',
+    tagKeyword: 'Tag · mot-clé AUR', tagShared: 'Catégorie · toutes les sources', tagPages: 'Page {p} sur {n}', tagAllCat: 'Toutes les apps de cette catégorie', pkgsCount: '{n} paquets',
     flathubApps: 'Apps Flathub', pkgsTitle: 'Paquets système', pkgsMute: 'Paquets installés explicitement avec pacman ou un assistant AUR.',
     pkgsFilter: 'Filtrer les paquets …', pkgsShown: '{n} sur {total}', pkgUpdMute: 'Arch ne prend en charge que la mise à jour de tout le système en une fois.',
     pkgUpdNone: 'Tous les paquets système sont à jour.', pkgUpdNoExact: 'D’après la base de paquets locale, qui peut être obsolète.'
@@ -273,6 +279,8 @@
   const canSys = () => DEMO || (hasPacman() && notRoot());
   const helperName = () => (L.pkg && L.pkg.helper) || 'paru';
   const changed = new Set();
+  // Detail and tag pages share one view name; this tells them apart for page transitions.
+  window.AppmenuViewKey = () => (S.v === 'storeApp' ? L.app : S.v === 'storeTag' && L.tag ? L.tag.kind + ':' + L.tag.value : S.v === 'store' ? (L.results ? 'q:' + L.q : L.section) : '');
   // Installed state of a package: the explicit list from pacman, else the flag of the search hit
   // (dependencies are installed without being "explicit"), unless this session changed it.
   function pkgState(id, info) {
@@ -311,7 +319,7 @@
     return `<div class="ls-card ${on ? 'sel' : ''}" role="button" tabindex="0" onclick="lsOpen('${jsq(a.id)}')" onkeydown="if(event.key==='Enter')lsOpen('${jsq(a.id)}')">
       ${i || pkg ? '<span style="width:22px;flex:none"></span>' : `<div class="cb ${on ? 'on' : ''}" role="checkbox" aria-checked="${on}" aria-label="${esc(a.nm)}" onclick="event.stopPropagation();lsToggle('${jsq(a.id)}')">${on ? ic('check') : ''}</div>`}
       ${pkg ? `<div class="ls-icon ls-pkgicon">${ic(a.source === 'aur' ? 'term' : 'pkg', 24)}</div>` : iconBox(a.icon)}
-      <div class="ls-meta"><b>${esc(a.nm || a.name)}</b><div class="ls-dev">${esc(sub)}</div><div class="ls-sum">${esc(a.summary || '')}</div>${tags(a, showSrc)}</div>
+      <div class="ls-meta"><b>${esc(a.nm || a.name)}</b><div class="ls-dev">${esc(sub)}</div><div class="ls-sum">${esc(a.summary || '')}</div>${tags(a, showSrc)}${alsoChips(a)}</div>
       ${i ? (runnable ? `<button class="ls-dl" title="${esc(t('launch'))}" aria-label="${esc(t('launch'))}" onclick="event.stopPropagation();lsLaunch('${jsq(a.id)}')">${ic('play')}</button>` : '')
         : `<button class="ls-dl" title="${esc(t('install'))}" aria-label="${esc(t('install'))} ${esc(a.nm || a.name)}" onclick="event.stopPropagation();${installer}">${ic(a.source === 'aur' ? 'term' : 'dl')}</button>`}
     </div>`;
@@ -330,17 +338,38 @@
   const canInstall = () => DEMO || (L.status && L.status.flatpak && L.status.flathub && !L.status.root);
   const pool = {};
   const remember = list => { for (const a of list) pool[a.id] = Object.assign(pool[a.id] || {}, a); };
+  // Same app from several sources: one card, the others under "Also in" (see store-merge.js).
+  const alsoOf = {};
+  function merged(list) {
+    const M = window.AppmenuStoreMerge;
+    if (!M || !hasPacman()) return list;
+    const out = M.merge(list, a => !!inst(a.id));
+    for (const a of out) {
+      if (!a.also.length) continue;
+      const group = [{id: a.id, source: bySrc(a), repo: a.repo || '', name: a.nm || a.name || a.id}].concat(a.also);
+      for (const g of group) alsoOf[g.id] = group.filter(x => x.id !== g.id);
+    }
+    return out;
+  }
+  const srcLabel = x => (x.source === 'aur' ? 'AUR' : x.source === 'repo' ? (x.repo && x.repo !== 'local' ? x.repo : t('repoTag')) : 'Flathub');
+  const alsoChips = a => (a.also && a.also.length
+    ? `<div class="ls-also"><span class="mute">${t('alsoIn')}</span>${a.also.map(x => `<button class="ls-alsobtn" onclick="event.stopPropagation();lsOpen('${jsq(x.id)}')">${esc(srcLabel(x))}</button>`).join('')}</div>` : '');
+  function alsoPanel(id) {
+    const list = alsoOf[id];
+    if (!list || !list.length) return '';
+    return `<div class="ls-panel"><h3>${t('alsoTitle')}</h3><div class="ls-alsolist">${list.map(x => `<button class="ls-alsorow" onclick="lsOpen('${jsq(x.id)}')"><span class="ls-tag ${x.source === 'aur' ? 'warn' : ''}">${esc(srcLabel(x))}</span><span>${esc(x.name)}</span>${ic('chev')}</button>`).join('')}</div><div class="ls-note">${t('alsoNote')}</div></div>`;
+  }
 
   /* ---------- views ---------- */
   function srcFilter() {
     if (!L.results || !hasPacman()) return '';
-    const n = k => (k === 'all' ? L.results.length : L.results.filter(a => bySrc(a) === k).length);
+    const n = k => (k === 'all' ? merged(L.results).length : L.results.filter(a => bySrc(a) === k).length);
     const name = {all: 'srcAll', flathub: 'srcFlathub', repo: 'srcRepo', aur: 'srcAur'};
     return `<div class="ls-filter" role="tablist">${['all', 'flathub', 'repo', 'aur'].map(k => `<button class="ls-chip ${L.src === k ? 'on' : ''}" role="tab" aria-selected="${L.src === k}" onclick="lsSrc('${k}')">${t(name[k])}<span class="ls-n">${k === 'aur' && !L.aur ? '–' : n(k)}</span></button>`).join('')}
       <div style="flex:1"></div><button class="ls-switch ${L.aur ? 'on' : ''}" role="switch" aria-checked="${L.aur}" onclick="lsAurToggle()"><span class="ls-knob"></span>${t('aurToggle')}</button></div>`;
   }
   V.store = function () {
-    const list = L.results ? (L.src === 'all' ? L.results : L.results.filter(a => bySrc(a) === L.src)) : L.items;
+    const list = L.results ? (L.src === 'all' ? merged(L.results) : L.results.filter(a => bySrc(a) === L.src)) : L.items;
     const head = L.results ? t('results', {q: esc(L.q)}) : t(L.section);
     let h = `<div class="ls-hero"><div class="eye" style="margin:0">${t(hasPacman() ? 'eyebrowPkg' : 'eyebrow')}</div><h1>${t('title')}</h1><div class="mute">${t(hasPacman() ? 'mutePkg' : 'mute')}</div></div>
       <div class="ls-search" style="margin-top:16px">${ic('search', 22)}<input id="ls-q" value="${esc(L.q)}" placeholder="${esc(t(hasPacman() ? 'searchAll' : 'search'))}" aria-label="${esc(t(hasPacman() ? 'searchAll' : 'search'))}" onkeydown="lsKey(event)" oninput="window.AppmenuLinuxStore.q=this.value">${L.results ? `<button class="ib" title="${esc(t('clear'))}" aria-label="${esc(t('clear'))}" onclick="lsClear()">${ic('plus', 16).replace('<svg', '<svg style="transform:rotate(45deg);width:16px;height:16px"')}</button>` : ''}<kbd>Enter</kbd></div>
@@ -381,7 +410,7 @@
     if (info.eol) h += `<div class="warn">${t('eol')}</div>`;
     if (info.screenshots?.length) h += `<div class="ls-shots" aria-label="${esc(t('screenshots'))}">${info.screenshots.map((s, n) => `<img src="${esc(s)}" alt="${esc(name)} ${n + 1}" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>`;
     h += `<div class="ls-cols"><div><h2 style="margin-top:8px">${t('about')}</h2><div class="ls-desc">${esc(info.summary)}${info.description ? '\n\n' + esc(info.description) : ''}</div></div>
-      <div style="display:grid;gap:14px"><div class="ls-panel"><h3>${t('perms')}</h3>${permissionsPanel(d)}</div>
+      <div style="display:grid;gap:14px">${alsoPanel(id)}<div class="ls-panel"><h3>${t('perms')}</h3>${permissionsPanel(d)}</div>
       <div class="ls-panel"><h3>${t('facts')}</h3><div class="ls-facts"><span>${t('license')}</span><span>${esc(info.license)}</span><span>${t('version')}</span><span>${esc(info.version || a.ver || '–')}</span><span>${t('appId')}</span><code>${esc(id)}</code><span>${t('source')}</span><span>Flathub</span>${info.categories?.length ? `<span>${t('category')}</span><span class="ls-tagrow">${flathubTags(info.categories)}</span>` : ''}${a.installs ? `<span></span><span class="mute">${t('installs', {n: num(a.installs)})}</span>` : ''}</div>
       <h3 style="margin-top:14px">${t('links')}</h3><div class="ls-links">${link('flathubPage', info.flathubPage)}${link('homepage', info.homepage)}${link('bugtracker', info.bugtracker)}${link('help', info.help)}${link('donation', info.donation)}</div>
       <div class="ls-note">${t('licenseNote')}</div></div></div></div>`;
@@ -393,7 +422,8 @@
     const names = L.jobIds.map(id => (pool[id] && pool[id].nm) || id);
     const pk = L.jobSrc === 'pkg';
     const title = pk ? t(L.jobKind === 'remove' ? 'pkgRemoveJob' : 'pkgJob') : L.jobKind === 'update' ? t('jobUpdate') : t('jobTitle');
-    let h = `<h1>${title}</h1><div class="mute" style="margin-bottom:14px">${names.map(esc).join(', ')}</div>
+    const bar = `<div class="ls-progress ${j.done ? (j.ok ? 'done' : 'fail') : ''}" role="progressbar" aria-label="${esc(title)}" ${j.done ? 'aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"' : ''}><span></span></div>`;
+    let h = `<h1>${title}</h1><div class="mute" style="margin-bottom:14px">${names.map(esc).join(', ')}</div>${bar}
       <div class="${j.done ? (j.ok ? 'ok' : 'bad') : 'info'}"><b>${j.done ? (j.ok ? t('jobDone') : t('jobFail')) : '<span class="spin"></span>' + title}</b> · ${t(pk ? 'pkgOut' : 'jobOut')}</div>
       <div class="ls-job"><pre>${esc((j.lines || []).join('\n')) || '…'}</pre></div>`;
     if (!j.done) return h + `<div class="mute">${t(pk ? 'pkgJobHint' : 'jobHint')}</div>`;
@@ -679,8 +709,9 @@
     if (d.error) return h + `<div class="bad">${esc(d.error)}</div>`;
     if (aur) h += `<div class="warn">${t('aurWarn')}${canAur() ? '' : ' ' + t('aurNoHelper')}</div>`;
     if (prot) h += `<div class="info">${t('protectedNote')}</div>`;
-    const tagBtns = (info.groups || []).map(g => `<button class="ls-tagbtn" onclick="lsTag('group','${jsq(g)}')">${ic('tag', 11)} ${esc(g)}</button>`)
-      .concat((info.keywords || []).map(k => `<button class="ls-tagbtn" onclick="lsTag('keyword','${jsq(k)}')">${ic('tag', 11)} ${esc(k)}</button>`)).join('');
+    const tagBtns = (info.categories || []).filter(c => CATEGORIES.includes(c)).map(c => `<button class="ls-tagbtn" onclick="lsTag('flathub','${jsq(c)}')">${ic('tag', 11)} ${esc(t(c))}</button>`)
+      .concat((info.groups || []).map(g => `<button class="ls-tagbtn" onclick="lsTag('group','${jsq(g)}')">${ic('tag', 11)} ${esc(g)}</button>`)
+      .concat((info.keywords || []).map(k => `<button class="ls-tagbtn" onclick="lsTag('keyword','${jsq(k)}')">${ic('tag', 11)} ${esc(k)}</button>`))).join('');
     const fact = (k, v) => (v || v === 0 ? `<span>${t(k)}</span><span>${esc(String(v))}</span>` : '');
     const facts = fact('source', aur ? t('pkgSrcAur') : info.repo) + fact('license', info.license || '?') + fact('version', info.version) +
       (aur ? fact('pkgMaintainer', info.orphan ? t('orphan') : info.maintainer) + fact('pkgVotes', num(info.votes || 0)) + fact('pkgPopularity', info.popularity != null ? Number(info.popularity).toFixed(2) : '')
@@ -691,7 +722,7 @@
       ${info.makedepends && info.makedepends.length ? `<h3 class="ls-h3">${t('pkgMake')}</h3>${codeList(info.makedepends, 30)}` : ''}
       ${info.optional && info.optional.length ? `<h3 class="ls-h3">${t('pkgOpt')}</h3>${codeList(info.optional, 20)}` : ''}
       ${aur ? pkgbuildPanel(Object.assign({id}, info)) : ''}</div>
-      <div style="display:grid;gap:14px"><div class="ls-panel"><h3>${t('facts')}</h3><div class="ls-facts">${facts}</div>
+      <div style="display:grid;gap:14px">${alsoPanel(id)}<div class="ls-panel"><h3>${t('facts')}</h3><div class="ls-facts">${facts}</div>
       <h3 style="margin-top:14px">${t('links')}</h3><div class="ls-links">${link('homepage', info.homepage)}${aur ? link('aurPage', info.aurPage) : ''}</div></div></div></div>`;
     return h;
   }
@@ -747,7 +778,7 @@
   window.lsTag = function (kind, value) {
     if (!['flathub', 'group', 'keyword'].includes(kind) || !value) return;
     if (S.v !== 'storeTag') L.tagFrom = S.v;
-    L.tag = {kind, value: String(value), page: 1, pages: 1, total: 0, items: [], loading: true};
+    L.tag = {kind, value: String(value), page: 1, pages: 1, total: 0, items: [], loading: true}; L.tagSrc = 'all';
     S.v = 'storeTag'; draw(); main().scrollTop = 0;
     loadTag(false);
   };
@@ -755,8 +786,23 @@
     const tg = L.tag;
     if (!tg) return;
     tg.loading = true; draw();
-    const r = tg.kind === 'flathub' ? await safe('store_tag', {tag: tg.value, page: tg.page}) : await safe('pkg_tag', {kind: tg.kind, value: tg.value});
+    // A main category is shared by all sources: repo packages (AppStream catalog or pacman
+    // groups) and, when opted in, AUR packages with the matching keyword join the Flathub apps.
+    const shared = tg.kind === 'flathub' && !more && CATEGORIES.includes(tg.value) && hasPacman();
+    const [r, pk] = await Promise.all([
+      tg.kind === 'flathub' ? safe('store_tag', {tag: tg.value, page: tg.page}) : safe('pkg_tag', {kind: tg.kind, value: tg.value}),
+      shared ? safe('pkg_category', {category: tg.value}) : Promise.resolve(null)
+    ]);
     if (L.tag !== tg) return;
+    if (pk) {
+      tg.pkgs = pk.items || []; tg.via = pk.via || ''; tg.pkgTotal = pk.total || tg.pkgs.length;
+      if (L.aur && pk.keyword) {
+        const au = await safe('pkg_tag', {kind: 'keyword', value: pk.keyword});
+        if (L.tag !== tg) return;
+        tg.aurItems = au ? au.items || [] : []; tg.keyword = pk.keyword;
+      }
+      remember(tg.pkgs.concat(tg.aurItems || []));
+    }
     tg.loading = false;
     if (r) {
       const items = r.items || [];
@@ -766,17 +812,33 @@
     } else if (more) tg.page--;
     if (S.v === 'storeTag') draw();
   }
+  // Source filter on a shared category page (like the one in the search).
+  function srcFilterTag(tg) {
+    const all = tg.items.concat(tg.pkgs || [], tg.aurItems || []);
+    const n = k => (k === 'all' ? merged(all).length : all.filter(a => bySrc(a) === k).length);
+    const name = {all: 'srcAll', flathub: 'srcFlathub', repo: 'srcRepo', aur: 'srcAur'};
+    const cur = L.tagSrc || 'all';
+    return `<div class="ls-filter" role="tablist">${['all', 'flathub', 'repo', 'aur'].map(k => `<button class="ls-chip ${cur === k ? 'on' : ''}" role="tab" aria-selected="${cur === k}" onclick="lsTagSrc('${k}')">${t(name[k])}<span class="ls-n">${k === 'aur' && !L.aur ? '–' : n(k)}</span></button>`).join('')}</div>`;
+  }
+  window.lsTagSrc = k => { if (['all', 'flathub', 'repo', 'aur'].includes(k)) { L.tagSrc = k; draw(); } };
   window.lsTagMore = () => { const tg = L.tag; if (!tg || tg.loading || tg.page >= tg.pages) return; tg.page++; loadTag(true); };
   V.storeTag = function () {
     const tg = L.tag || {items: [], kind: 'flathub', value: ''};
     const label = tg.kind === 'flathub' ? tg.value.split('/').map(x => t(x)).join(' › ') : tg.value;
-    const kindLabel = t(tg.kind === 'flathub' ? 'tagFlathub' : tg.kind === 'group' ? 'tagGroup' : 'tagKeyword');
+    const kindLabel = t(tg.pkgs ? 'tagShared' : tg.kind === 'flathub' ? 'tagFlathub' : tg.kind === 'group' ? 'tagGroup' : 'tagKeyword');
     let h = `<button class="ls-back" onclick="back()">${ic('chev')} ${t('back')}</button>
       <div class="ls-hero"><div class="eye" style="margin:0">${esc(kindLabel)}</div><h1 class="ls-taghead">${ic('tag', 26)}<span>${esc(t('tagTitle', {tag: label}))}</span></h1><div class="mute">${t('tagMute')}</div></div>
-      <div class="ls-section"><h2>${esc(label)}</h2><span class="ls-count">${tg.loading && !tg.items.length ? '' : t('apps', {n: num(tg.total || tg.items.length)})}</span></div>`;
+      <div class="ls-section"><h2>${esc(label)}</h2><span class="ls-count">${tg.loading && !tg.items.length ? '' : t('apps', {n: num(tg.pkgs ? merged(tg.items.concat(tg.pkgs, tg.aurItems || [])).length + Math.max(0, (tg.total || 0) - tg.items.length) + Math.max(0, (tg.pkgTotal || 0) - tg.pkgs.length) : (tg.total || tg.items.length))})}</span></div>`;
     if (tg.loading && !tg.items.length) return h + `<div class="ls-empty"><span class="spin"></span>${t('loading')}</div>`;
-    if (!tg.items.length) return h + `<div class="ls-empty">${L.error ? esc(L.error) : t('none')}</div>`;
-    h += `<div class="ls-grid">${tg.items.map(a => card(a, tg.kind !== 'flathub')).join('')}</div>`;
+    const extra = (tg.pkgs || []).concat(tg.aurItems || []);
+    if (!tg.items.length && !extra.length) return h + `<div class="ls-empty">${L.error ? esc(L.error) : t('none')}</div>`;
+    if (extra.length || tg.pkgs) {
+      const notes = [tg.via === 'appstream' ? t('catViaAppstream') : tg.via === 'groups' ? t('catViaGroups') : '', tg.pkgs && !tg.pkgs.length ? t('catPkgEmpty') : '', tg.aurItems ? t('catAur', {k: esc(tg.keyword)}) + ': ' + num(tg.aurItems.length) : ''].filter(Boolean);
+      h += `${srcFilterTag(tg)}${notes.length ? `<div class="ls-note" style="margin:0 0 12px">${notes.join(' · ')}</div>` : ''}`;
+      const all = tg.items.concat(extra);
+      const list = L.tagSrc && L.tagSrc !== 'all' ? all.filter(a => bySrc(a) === L.tagSrc) : merged(all);
+      h += `<div class="ls-grid">${list.map(a => card(a, true)).join('')}</div>`;
+    } else h += `<div class="ls-grid">${tg.items.map(a => card(a, tg.kind !== 'flathub')).join('')}</div>`;
     if (tg.page < tg.pages) h += `<div class="ls-more"><button class="btn g2" ${tg.loading ? 'disabled' : ''} onclick="lsTagMore()">${tg.loading ? '<span class="spin"></span>' : ''}${t('tagMore')}</button><span class="mute">${t('tagPages', {p: tg.page, n: tg.pages})}</span></div>`;
     return h;
   };
@@ -892,6 +954,8 @@
   ];
   let demoInstalled = {'org.videolan.VLC': {scope: 'user', ver: '3.0.21', origin: 'flathub'}};
   const repoPkg = (repo, name, ver, summary, groups) => ({id: `pkg:${repo}/${name}`, name, nm: name, source: 'repo', repo, cachyos: repo.startsWith('cachyos'), ver, summary, groups: groups || []});
+  // Demo stand-in for the Arch AppStream catalog.
+  const DEMO_CATS = {gimp: ['Graphics'], 'gimp-devel': ['Graphics'], krita: ['Graphics'], gwenview: ['Graphics'], firefox: ['Network'], vlc: ['AudioVideo'], kdenlive: ['AudioVideo'], 'obs-studio': ['AudioVideo'], steam: ['Game'], spotify: ['AudioVideo'], 'visual-studio-code-bin': ['Development'], 'heroic-games-launcher-bin': ['Game']};
   const aurPkg = (name, ver, summary, keywords, extra) => Object.assign({id: 'aur:' + name, name, nm: name, source: 'aur', repo: 'aur', ver, summary, keywords, maintainer: 'demo', orphan: false, outOfDate: false, votes: 0, popularity: 0}, extra || {});
   const DEMO_PKGS = [
     repoPkg('extra', 'gimp', '3.2.8-2', 'GNU Image Manipulation Program'),
@@ -954,10 +1018,15 @@
     if (cmd === 'pkg_detail') {
       const p = demoPkgFind(b.id);
       if (!p) throw new Error('Paket nicht gefunden.');
-      if (p.source === 'aur') return Object.assign(demoMark(p), {version: p.ver, license: 'custom', free: false, homepage: 'https://aur.archlinux.org', aurPage: 'https://aur.archlinux.org/packages/' + p.name,
+      if (p.source === 'aur') return Object.assign(demoMark(p), {categories: DEMO_CATS[p.name] || [], version: p.ver, license: 'custom', free: false, homepage: 'https://aur.archlinux.org', aurPage: 'https://aur.archlinux.org/packages/' + p.name,
         depends: ['glibc', 'gtk3', 'nss'], makedepends: [], optional: [], helper: 'paru', notes: ['prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)'], pkgbuild: DEMO_PKGBUILD.replace(/NAME/g, p.name)});
-      return Object.assign(demoMark(p), {version: p.ver, license: 'GPL-3.0-or-later', free: true, homepage: 'https://archlinux.org/packages/', depends: ['glibc', 'gtk3', 'cairo', 'fontconfig', 'harfbuzz'], optional: [],
+      return Object.assign(demoMark(p), {categories: DEMO_CATS[p.name] || [], version: p.ver, license: 'GPL-3.0-or-later', free: true, homepage: 'https://archlinux.org/packages/', depends: ['glibc', 'gtk3', 'cairo', 'fontconfig', 'harfbuzz'], optional: [],
         downloadSize: '23.82 MiB', installedSize: '151.34 MiB', packager: 'Demo', buildDate: '2026-12-01', protected: p.name.startsWith('linux')});
+    }
+    if (cmd === 'pkg_category') {
+      const items = DEMO_PKGS.filter(p => (DEMO_CATS[p.name] || []).includes(b.category)).map(demoMark);
+      const kw = {AudioVideo: 'music', Development: 'development', Game: 'game', Graphics: 'graphics', Network: 'browser'}[b.category] || 'utility';
+      return {category: b.category, items, total: items.length, via: 'appstream', keyword: kw};
     }
     if (cmd === 'pkg_tag') {
       const items = b.kind === 'group' ? DEMO_PKGS.filter(p => p.groups.includes(b.value)) : DEMO_AUR.filter(p => p.keywords.includes(b.value));

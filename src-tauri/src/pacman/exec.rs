@@ -94,6 +94,8 @@ pub enum Query<'a> {
     Group(&'a str),
     /// `pacman -Qu`: packages whose local sync database is newer than the installed version.
     Pending,
+    /// `pacman -Slq`: names of all packages in the configured repositories.
+    SyncNames,
 }
 
 pub fn query_args(q: &Query<'_>) -> Result<Vec<String>, String> {
@@ -127,6 +129,7 @@ pub fn query_args(q: &Query<'_>) -> Result<Vec<String>, String> {
             a.extend(["-Sg".to_string(), "--".into(), (*group).to_string()]);
         }
         Query::Pending => a.push("-Qu".into()),
+        Query::SyncNames => a.push("-Slq".into()),
     }
     Ok(a)
 }

@@ -76,3 +76,10 @@ test('demo decorations are confined to the System tab', () => {
   assert.ok(!b.ctx.V.set().includes('DEMO_AI'));
   b.ctx.settingsTab('system');assert.ok(b.ctx.V.set().includes('DEMO_AI'));assert.match(b.ctx.html,/Systemstatus/);
 });
+test('animations can be switched off and the choice survives reload', () => {
+  const b=boot();assert.equal(b.config().motion,true);assert.ok(!b.classes.has('no-motion'));
+  b.ctx.settingsTab('layout');assert.match(b.ctx.html,/edSet\('motion',this\.checked\)/);
+  b.ctx.edSet('motion',false);assert.ok(b.classes.has('no-motion'));
+  const restored=boot(b.storage.get('am_editor_v4'));assert.equal(restored.config().motion,false);
+  assert.equal(boot(JSON.stringify({motion:'nope'})).config().motion,true);
+});

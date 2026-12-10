@@ -595,6 +595,7 @@ pub fn run() {
                 pacman::pkg_search,
                 pacman::pkg_detail,
                 pacman::pkg_tag,
+                pacman::pkg_category,
                 pacman::pkg_installed,
                 pacman::pkg_updates,
                 pacman::pkg_install,

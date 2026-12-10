@@ -46,6 +46,7 @@ A standalone CLI without a GUI runtime offers the same store functions with fewe
 ```sh
 appmenu-cli browse popular          # start page (also: trending, Game, Graphics, ...)
 appmenu-cli search krita            # Flathub search
+appmenu-cli search --all gimp       # Flathub + repos (--aur: + AUR), same app merged into one entry
 appmenu-cli detail org.kde.krita    # license, permissions with risk, links
 appmenu-cli install org.kde.krita   # plan + confirmation, user installation only
 appmenu-cli list                    # installed apps (system-wide apps read-only)
@@ -59,6 +60,7 @@ appmenu-cli pkg search gimp --aur    # pacman repositories (+ AUR, opt-in)
 appmenu-cli pkg detail spotify --aur --pkgbuild
 appmenu-cli pkg install gimp         # sudo pacman -S --needed, after confirmation
 appmenu-cli pkg group kde-applications
+appmenu-cli pkg category Graphics    # repo packages of a shared category (AppStream catalog, else pacman groups)
 appmenu-cli pkg updates              # checkupdates + AUR helper
 appmenu-cli pkg upgrade              # full system update (paru -Syu or sudo pacman -Syu)
 appmenu-cli ai overview "image editor for photos"   # AI Overview with your local Ollama
