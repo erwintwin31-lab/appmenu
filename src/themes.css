@@ -39,3 +39,9 @@ body[data-tabs=bottom] .lab,body[data-tabs=bottom] .grow,body[data-tabs=bottom] 
 html.app body{background:transparent}
 @media(max-width:900px){.groups,.ed-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.body,.ed-icons .body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.ed-grid{grid-template-columns:1fr}.groups,.ed-cards{grid-template-columns:1fr}}
+/* Top bar: navigation as a row above the content (window mode only). */
+body[data-mode=window][data-tabs=bar] .body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+body[data-mode=window][data-tabs=bar] nav{order:0;flex-direction:row;align-items:center;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px;gap:6px}
+body[data-mode=window][data-tabs=bar] main{order:1}
+body[data-mode=window][data-tabs=bar] .nv{width:auto;white-space:nowrap}
+body[data-mode=window][data-tabs=bar] :is(.lab,.grow,.sess,.nv .n){display:none}
