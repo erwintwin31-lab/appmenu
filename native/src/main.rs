@@ -99,13 +99,15 @@ pub enum TagKind {
 pub enum SettingsTab {
     #[default]
     Design,
+    Layout,
     System,
     Language,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 3] = [
+    pub const ALL: [SettingsTab; 4] = [
         SettingsTab::Design,
+        SettingsTab::Layout,
         SettingsTab::System,
         SettingsTab::Language,
     ];
@@ -113,6 +115,7 @@ impl SettingsTab {
     pub fn key(self) -> &'static str {
         match self {
             SettingsTab::Design => "set.tab.design",
+            SettingsTab::Layout => "set.tab.layout",
             SettingsTab::System => "set.tab.system",
             SettingsTab::Language => "set.language",
         }
@@ -220,6 +223,7 @@ pub enum Message {
     SetChoco(bool),
     SetMotion(bool),
     SettingsTab(SettingsTab),
+    SetDock(bool),
     ToggleLight,
     SystemMode(iced::theme::Mode),
     Frame(Instant),
@@ -896,6 +900,10 @@ impl State {
                 self.cfg.save();
             }
             Message::SettingsTab(tab) => self.settings_tab = tab,
+            Message::SetDock(on) => {
+                self.cfg.dock = on;
+                self.cfg.save();
+            }
             Message::ToggleLight => {
                 self.cfg.appearance = if self.light() {
                     Appearance::Dark

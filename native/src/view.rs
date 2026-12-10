@@ -154,13 +154,31 @@ fn secondary<'a>(p: Pal, s: String, msg: Option<Message>) -> El<'a> {
 pub fn view(s: &State) -> El<'_> {
     let p = s.pal();
     let t_page = s.page_anim.interpolate(0.0f32, 1.0, s.now);
-    let content = column![
-        header(s, p),
-        hline(p),
-        row![sidebar(s, p), vline(p), main(s, p, t_page)].height(Fill),
-        hline(p),
-        footer(s, p),
-    ];
+    let middle: El<'_> = if s.cfg.dock {
+        // Keep the last content clear of the floating dock.
+        stack![
+            container(main(s, p, t_page)).height(Fill).padding(Padding {
+                bottom: DOCK_SPACE,
+                ..Padding::ZERO
+            }),
+            container(dock(s, p))
+                .width(Fill)
+                .height(Fill)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::End)
+                .padding(Padding {
+                    bottom: 14.0,
+                    ..Padding::ZERO
+                })
+        ]
+        .height(Fill)
+        .into()
+    } else {
+        row![sidebar(s, p), vline(p), main(s, p, t_page)]
+            .height(Fill)
+            .into()
+    };
+    let content = column![header(s, p), hline(p), middle, hline(p), footer(s, p),];
     let win = container(content)
         .width(Fill)
         .height(Fill)
@@ -186,12 +204,77 @@ pub fn view(s: &State) -> El<'_> {
                 .align_x(Alignment::Center)
                 .align_y(Alignment::End)
                 .padding(Padding {
-                    bottom: 50.0 - 16.0 * (1.0 - t),
+                    bottom: 50.0 - 16.0 * (1.0 - t) + if s.cfg.dock { DOCK_SPACE } else { 0.0 },
                     ..Padding::ZERO
                 }),
         );
     }
     layers.into()
+}
+
+/// Height kept free below the content while the dock is shown.
+const DOCK_SPACE: f32 = 92.0;
+
+/// The labelled dock: icons with short, always visible labels.
+fn dock(s: &State, p: Pal) -> El<'_> {
+    let current = s.page.nav_key();
+    // Narrow windows: tighter entries so long labels still fit.
+    let pad: u16 = if s.width < 900.0 { 6 } else { 12 };
+    let item = |key: &'static str, icon: &'static str, name: String, msg: Message| -> El<'_> {
+        let on = current == key;
+        button(
+            column![
+                ico(icon, 20.0, if on { p.text } else { p.mute }),
+                label(name, 11.5, p.text)
+            ]
+            .spacing(4)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Shrink)
+        .padding([8, pad])
+        .style(th::dock_item(p, on))
+        .on_press(msg)
+        .into()
+    };
+    let bar = row![
+        item(
+            "store",
+            "store",
+            s.tr("nav.store"),
+            Message::Nav(Page::Store)
+        ),
+        item(
+            "installed",
+            "box",
+            s.tr("nav.installed"),
+            Message::Nav(Page::Installed)
+        ),
+        item(
+            "updates",
+            "up",
+            s.tr("nav.updates"),
+            Message::Nav(Page::Updates)
+        ),
+        item("ai", "spark", s.tr("nav.ai"), Message::Nav(Page::Ai)),
+        item("home", "home", s.tr("nav.home"), Message::Nav(Page::Home)),
+        item(
+            "fav",
+            "star",
+            s.tr("nav.favorites"),
+            Message::Nav(Page::Favorites)
+        ),
+        item("all", "grid", s.tr("nav.all"), Message::Nav(Page::All)),
+        item(
+            "settings",
+            "sl",
+            s.tr("nav.settings"),
+            Message::Nav(Page::Settings)
+        ),
+        item("keys", "kb", s.tr("nav.shortcuts"), Message::ShowKeys),
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    container(bar).padding(6).style(th::dock(p)).into()
 }
 
 fn hline<'a>(p: Pal) -> El<'a> {
@@ -1827,6 +1910,33 @@ fn settings(s: &State, p: Pal) -> El<'_> {
             h2(p, s.tr("set.accent")),
             accents,
         ],
+        SettingsTab::Layout => {
+            let mut cards = Row::new().spacing(12);
+            for (dock, icon, name, desc) in [
+                (false, "grid", "set.navSidebar", "set.navSidebarDesc"),
+                (true, "home", "set.navDock", "set.navDockDesc"),
+            ] {
+                let selected = s.cfg.dock == dock;
+                let mut head = row![
+                    ico(icon, 18.0, p.at),
+                    label(s.tr(name), 14.5, p.text).font(BOLD),
+                    space::horizontal()
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center);
+                if selected {
+                    head = head.push(ico("check", 16.0, p.at));
+                }
+                cards = cards.push(
+                    button(column![head, label(s.tr(desc), 12.5, p.mute)].spacing(8))
+                        .width(Length::FillPortion(1))
+                        .padding(14)
+                        .style(th::theme_card(p, selected))
+                        .on_press(Message::SetDock(dock)),
+                );
+            }
+            column![h2(p, s.tr("set.nav")), cards]
+        }
         SettingsTab::System => {
             let store = if LINUX {
                 column![
