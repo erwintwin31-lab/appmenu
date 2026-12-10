@@ -2,8 +2,8 @@
 use crate::model::{AppItem, Source};
 use crate::theme::{self as th, Pal, Surface, ACCENTS};
 use crate::{
-    is_main_category, sections, Message, Modal, Page, SettingsTab, State, TagKind, LIMIT, LINUX,
-    MAIN_ID, SEARCH_ID, SECTIONS,
+    is_main_category, sections, Message, Modal, Page, SettingsTab, State, TagKind, DOCK_ID, LIMIT,
+    LINUX, MAIN_ID, SEARCH_ID, SECTIONS,
 };
 use iced::widget::{
     button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
@@ -171,6 +171,8 @@ pub fn view(s: &State) -> El<'_> {
                 .align_y(Alignment::End)
                 .padding(Padding {
                     bottom: 14.0,
+                    left: 12.0,
+                    right: 12.0,
                     ..Padding::ZERO
                 })
         ]
@@ -278,6 +280,21 @@ fn dock(s: &State, p: Pal) -> El<'_> {
     ]
     .spacing(4)
     .align_y(Alignment::Center);
+    // Long translations or small windows: scroll sideways instead of cutting
+    // entries off. Labels stay visible either way.
+    let bar = scrollable(bar)
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new().width(3).scroller_width(3),
+        ))
+        .id(DOCK_ID)
+        .width(Length::Shrink);
+    // A vertical wheel does not move a sideways list by itself; translate it.
+    let bar = mouse_area(bar).on_scroll(|delta| {
+        Message::DockWheel(match delta {
+            iced::mouse::ScrollDelta::Lines { y, .. } => -y * 60.0,
+            iced::mouse::ScrollDelta::Pixels { y, .. } => -y,
+        })
+    });
     container(bar).padding(6).style(th::dock(p)).into()
 }
 

@@ -19,6 +19,8 @@ body[data-mode=dock] .fd-sep{flex:0 0 1px;width:1px;height:26px;margin:0 3px;bac
 body[data-mode=dock] .fd-settings{margin-left:6px}
 body[data-mode=dock] .fd-dock::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,#ffffff0f,transparent 42%)}
 body[data-mode=dock].dock-hidden nav{opacity:0;pointer-events:none;transform:translate(-50%,14px)}
+/* Keyboard users must see where focus is: a focused dock never stays hidden. */
+body[data-mode=dock].dock-hidden nav:focus-within{opacity:1;pointer-events:auto;transform:translateX(-50%)}
 body[data-mode=dock] nav{transition:opacity .22s ease,transform .22s ease}
 @media(prefers-reduced-motion:reduce){body[data-mode=dock] nav,body[data-mode=dock] .fd-item,body[data-mode=dock] .fd-item svg{transition:none}}
 @media(max-width:700px){:root{--fd-height:54px;--fd-icon:24px;--fd-radius:20px;--fd-gap:5px;--fd-pad:9px 13px}body[data-mode=dock] .fd-item{width:calc(var(--fd-icon) + 10px);height:calc(var(--fd-icon) + 10px)}body[data-mode=dock] .fd-sep{height:20px}}
