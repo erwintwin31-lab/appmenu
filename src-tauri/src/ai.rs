@@ -380,6 +380,34 @@ pub fn ask_ollama(body: &Value) -> Result<String, String> {
         .ok_or_else(|| "Ollama reply without text.".into())
 }
 
+/// Request body that asks Ollama to unload a model from memory right away
+/// (`keep_alive: 0`). A request that is still running finishes first.
+pub fn unload_request(model: &str) -> Value {
+    json!({"model": model, "keep_alive": 0})
+}
+
+/// Unloads a local model. Only names from Ollama's own installed list are
+/// accepted, so nothing else is ever sent to the local server.
+pub fn unload_model(model: &str, installed: &[String]) -> Result<Value, String> {
+    if !installed.iter().any(|m| m == model) {
+        return Err("model_missing".into());
+    }
+    let response = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?
+        .post(format!("{OLLAMA}/api/generate"))
+        .json(&unload_request(model))
+        .send()
+        .map_err(|_| "offline".to_string())?;
+    if !response.status().is_success() {
+        return Err("Ollama reported an error.".into());
+    }
+    Ok(json!({"unloaded": model}))
+}
+
 /// The AI Overview: verified quotations from the given store sources.
 /// `ai` tells the interface what happened: `ok`, `offline` (no local
 /// Ollama), `no_model`, `model_missing`, `no_sources` or `failed`. The
@@ -606,6 +634,24 @@ mod tests {
         let v = overview("x", &sources, None, Ok(vec![]));
         assert_eq!(v["ai"], "no_model");
         assert_eq!(overview("x", &[], None, Ok(vec![]))["ai"], "no_sources");
+    }
+
+    #[test]
+    fn unload_request_frees_memory_immediately() {
+        let v = unload_request("qwen3:1.7b");
+        assert_eq!(v["model"], "qwen3:1.7b");
+        assert_eq!(v["keep_alive"], 0);
+        assert!(v.get("prompt").is_none());
+    }
+
+    #[test]
+    fn unload_refuses_models_that_are_not_installed() {
+        let installed = vec!["qwen3:1.7b".to_string()];
+        assert_eq!(
+            unload_model("other:7b", &installed).unwrap_err(),
+            "model_missing"
+        );
+        assert_eq!(unload_model("", &[]).unwrap_err(), "model_missing");
     }
 
     #[test]

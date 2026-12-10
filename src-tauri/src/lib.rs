@@ -412,6 +412,24 @@ async fn ai_recommend(available_ram_mb: Option<u64>) -> Result<Value, String> {
     Ok(v)
 }
 
+/// Unloads an installed local model from memory right away. Only names from
+/// Ollama's own list are accepted.
+#[tauri::command]
+async fn ai_unload(model: String) -> Result<Value, String> {
+    let installed: Vec<String> = ai_models()
+        .await?
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || ai::unload_model(&model, &installed))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// AI Overview: store hits as trusted sources, the local model may only
 /// quote them; every quotation is checked literally before it is shown.
 #[tauri::command]
@@ -573,6 +591,7 @@ pub fn run() {
                 ai_models,
                 ai_recommend,
                 ai_overview,
+                ai_unload,
                 ai_validate,
                 cli_terminal_status,
                 open_cli_terminal,
@@ -614,6 +633,7 @@ pub fn run() {
         ai_models,
         ai_recommend,
         ai_overview,
+        ai_unload,
         win_store::win_store,
         ai_validate,
         cli_terminal_status,

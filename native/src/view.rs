@@ -1361,10 +1361,19 @@ fn ai(s: &State, p: Pal) -> El<'_> {
                     .or_else(|| m.as_str())
                     .unwrap_or("?")
                     .to_string();
+                let unload = secondary(
+                    p,
+                    s.trf("ai.unload", &[("model", &name)]),
+                    Some(Message::AiUnload(name.clone())),
+                );
                 models = models.push(
-                    row![ico("spark", 16.0, p.at), label(name, 13.5, p.text)]
-                        .spacing(10)
-                        .align_y(Alignment::Center),
+                    row![
+                        ico("spark", 16.0, p.at),
+                        label(name, 13.5, p.text).width(Fill),
+                        unload
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
                 );
             }
         }
@@ -1416,7 +1425,13 @@ fn ai(s: &State, p: Pal) -> El<'_> {
 /// Result of an AI Overview question: status, verified quotes, sources.
 fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
     if s.ai_busy {
-        return spinner_text(p, s.tr("ai.running"));
+        return row![
+            spinner_text(p, s.tr("ai.running")),
+            secondary(p, s.tr("act.cancel"), Some(Message::AiCancel))
+        ]
+        .spacing(14)
+        .align_y(Alignment::Center)
+        .into();
     }
     let v = match &s.ai_res {
         None => return space().height(0).into(),
