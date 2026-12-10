@@ -3,21 +3,28 @@
 #
 #   scripts/measure-ui.sh <tauri-binary> <native-binary> [runs] [idle-seconds]
 #
-# Needs: Linux, an X11 or XWayland display (Xvfb works), xdotool.
+# Needs: Linux, an X11 or XWayland display (Xvfb works), xdotool or xprop.
+# Under Wayland both apps are started through XWayland so their windows can be found.
 # Memory is PSS summed over the whole process tree (the WebView of the Tauri app runs in
 # separate WebKit processes, so the main process alone would undercount it).
 # CPU is user+system time of the tree: once for the start (until the window shows plus
 # the idle phase) and once for the idle phase alone.
 # Prints one Markdown table with the median of all runs.
+# Starts each app 1 + runs times: needs a few hundred MiB of free memory per window.
 set -euo pipefail
 
 TAURI=${1:?Tauri binary missing}
 NATIVE=${2:?native binary missing}
 RUNS=${3:-5}
 IDLE=${4:-10}
-command -v xdotool >/dev/null || { echo "xdotool is missing" >&2; exit 1; }
+command -v xdotool >/dev/null || command -v xprop >/dev/null || { echo "xdotool or xprop is missing" >&2; exit 1; }
+# Same backend for both apps: X11/XWayland (GTK/WebKit and winit).
+unset WAYLAND_DISPLAY
+export GDK_BACKEND=x11
 [ -n "${DISPLAY:-}" ] || { echo "DISPLAY is not set (run under X11/XWayland or xvfb-run)" >&2; exit 1; }
 TICKS=$(getconf CLK_TCK)
+# Never leave an app running behind when the script stops early (Ctrl+C, error).
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
 tree() { # pid and all descendants
   local p=$1
@@ -43,13 +50,25 @@ cpu_ticks() {
 }
 now_ms() { date +%s%3N; }
 
+window_of() { # pid -> id of a visible top-level window of that process, if any
+  if command -v xdotool >/dev/null; then
+    xdotool search --onlyvisible --pid "$1" 2>/dev/null | head -n1 || true
+    return
+  fi
+  local w
+  for w in $(xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -o '0x[0-9a-f]*'); do
+    [ "$(xprop -id "$w" _NET_WM_PID 2>/dev/null | grep -o '[0-9]*$' || true)" = "$1" ] && { echo "$w"; return 0; }
+  done
+  return 0
+}
+
 measure() { # binary -> "start_ms pss_kib cpu_start_ms cpu_idle_ms"
   local bin=$1 t0 pid wid="" t1 c1 c2 pss
   t0=$(now_ms)
   "$bin" >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 1 600); do
-    wid=$(xdotool search --onlyvisible --pid "$pid" 2>/dev/null | head -n1 || true)
+    wid=$(window_of "$pid")
     [ -n "$wid" ] && break
     # Tauri: the window can belong to the main process only, so also check by class.
     sleep 0.02
