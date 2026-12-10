@@ -108,6 +108,8 @@ cargo run --release --manifest-path native/Cargo.toml
 
 The beta is untested on real hardware and stores its settings separately from the web version. CI builds it for Linux and Windows (`Native beta` workflow artifacts).
 
+Release builds of the app bundle the beta. Under Settings → System, the switch "Native interface (beta)" turns it on after a beta warning; Appmenu then starts with the native interface. To go back, turn the switch off in the native settings or start `appmenu --web`. Debug builds only contain an empty placeholder, so the switch shows "Not included in this build".
+
 ## Recent updates
 
 Added automatically after each pull request is merged into `main`.

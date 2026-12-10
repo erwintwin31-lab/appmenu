@@ -1975,14 +1975,26 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                     label(s.tr("set.chocoNote"), 12.5, p.mute)
                 ]
             };
-            column![
+            let mut c = column![
                 store.spacing(12),
                 space().height(8),
                 h2(p, s.tr("set.motion")),
                 toggler(s.cfg.motion)
                     .label(s.tr("set.motionOn"))
                     .on_toggle(Message::SetMotion),
-            ]
+            ];
+            if crate::classic::available() {
+                c = c
+                    .push(space().height(8))
+                    .push(h2(p, s.tr("set.native")))
+                    .push(
+                        toggler(true)
+                            .label(s.tr("set.nativeOn"))
+                            .on_toggle(Message::NativeUi),
+                    )
+                    .push(label(s.tr("set.nativeNote"), 12.5, p.mute));
+            }
+            c
         }
         SettingsTab::Language => {
             let mut c = column![h2(p, s.tr("set.language")), langs].spacing(12);

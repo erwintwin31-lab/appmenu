@@ -3,7 +3,8 @@
   "bundle": {
     "targets": ["deb", "appimage"],
     "resources": {
-      "../cli/dist/appmenu-cli": "appmenu-cli"
+      "../cli/dist/appmenu-cli": "appmenu-cli",
+      "../native/dist/appmenu-native": "appmenu-native"
     }
   }
 }

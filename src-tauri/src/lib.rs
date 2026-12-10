@@ -6,13 +6,14 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-use tauri::State;
+use tauri::{Manager, State};
 
 mod ai;
 #[cfg(target_os = "linux")]
 mod desktop_blur;
 #[cfg(target_os = "linux")]
 mod flatpak;
+mod native_ui;
 mod packages;
 #[cfg(target_os = "linux")]
 mod pacman;
@@ -576,7 +577,16 @@ fn open_cli_terminal(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 pub fn run() {
-    let builder = tauri::Builder::default().manage(AppState::default());
+    let builder = tauri::Builder::default()
+        .manage(AppState::default())
+        .manage(native_ui::StartupError::default())
+        .setup(|app| {
+            let error = native_ui::startup(app.handle());
+            if let Ok(mut slot) = app.state::<native_ui::StartupError>().0.lock() {
+                *slot = error;
+            }
+            Ok(())
+        });
 
     #[cfg(target_os = "linux")]
     let builder =
@@ -620,7 +630,9 @@ pub fn run() {
                 pacman::pkg_install,
                 pacman::pkg_remove,
                 pacman::pkg_system_update,
-                pacman::pkg_launch
+                pacman::pkg_launch,
+                native_ui::native_ui_status,
+                native_ui::native_ui_enable
             ]);
 
     #[cfg(not(target_os = "linux"))]
@@ -637,12 +649,25 @@ pub fn run() {
         win_store::win_store,
         ai_validate,
         cli_terminal_status,
-        open_cli_terminal
+        open_cli_terminal,
+        native_ui::native_ui_status,
+        native_ui::native_ui_enable
     ]);
 
     builder
-        .run(tauri::generate_context!())
-        .expect("Fehler beim Start von Appmenu");
+        .build(tauri::generate_context!())
+        .expect("Fehler beim Start von Appmenu")
+        .run(|_, event| {
+            // While the native beta window is open, this process only waits for it.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                if native_ui::running() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

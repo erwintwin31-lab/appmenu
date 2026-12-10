@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod backend;
+mod classic;
 mod config;
 mod i18n;
 mod icons;
@@ -225,6 +226,8 @@ pub enum Message {
     SettingsTab(SettingsTab),
     SetDock(bool),
     OpenSearch,
+    /// Off = back to the classic (web) interface.
+    NativeUi(bool),
     ToggleLight,
     SystemMode(iced::theme::Mode),
     Frame(Instant),
@@ -904,6 +907,14 @@ impl State {
             Message::SetDock(on) => {
                 self.cfg.dock = on;
                 self.cfg.save();
+            }
+            Message::NativeUi(on) => {
+                if !on {
+                    match classic::switch_back() {
+                        Ok(()) => return iced::exit(),
+                        Err(e) => self.toast(e),
+                    }
+                }
             }
             Message::ToggleLight => {
                 self.cfg.appearance = if self.light() {

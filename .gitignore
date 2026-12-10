@@ -6,3 +6,4 @@ cli/target
 src-tauri/icons
 src-tauri/app-icon.png
 cli/dist
+native/dist
