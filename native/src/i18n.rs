@@ -47,6 +47,7 @@ impl Lang {
 // key, English, Deutsch, Français
 const T: &[(&str, &str, &str, &str)] = &[
     ("nav.store", "Store", "Store", "Store"),
+    ("nav.search", "Search", "Suchen", "Rechercher"),
     ("nav.installed", "Installed", "Installiert", "Installées"),
     ("nav.updates", "Updates", "Updates", "Mises à jour"),
     ("nav.ai", "AI Overview", "AI Overview", "AI Overview"),

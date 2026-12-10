@@ -243,6 +243,7 @@ fn dock(s: &State, p: Pal) -> El<'_> {
             s.tr("nav.store"),
             Message::Nav(Page::Store)
         ),
+        item("search", "search", s.tr("nav.search"), Message::OpenSearch),
         item(
             "installed",
             "box",
@@ -397,6 +398,20 @@ fn sidebar(s: &State, p: Pal) -> El<'_> {
     let upd = s.updates.apps.len() + s.updates.pkgs.len();
     let col = column![
         item("store", "store", s.tr("nav.store"), None, Page::Store),
+        button(
+            row![
+                ico("search", 20.0, p.mute),
+                label(s.tr("nav.search"), 14.5, p.text),
+                space::horizontal(),
+                label("Ctrl K", 12.5, p.mute)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+        )
+        .width(Fill)
+        .padding([11, 12])
+        .style(th::nav(p, 0.0))
+        .on_press(Message::OpenSearch),
         item(
             "installed",
             "box",

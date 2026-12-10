@@ -224,6 +224,7 @@ pub enum Message {
     SetMotion(bool),
     SettingsTab(SettingsTab),
     SetDock(bool),
+    OpenSearch,
     ToggleLight,
     SystemMode(iced::theme::Mode),
     Frame(Instant),
@@ -931,14 +932,19 @@ impl State {
                 match key.as_ref() {
                     keyboard::Key::Named(Named::Escape) => return self.update(Message::Back),
                     keyboard::Key::Character("k") if mods.command() => {
-                        let t = self.go(Page::Store, true);
-                        return Task::batch([t, operation::focus(SEARCH_ID)]);
+                        return self.update(Message::OpenSearch);
                     }
                     keyboard::Key::Character("?") => self.open_modal(Modal::Keys),
                     _ => {}
                 }
             }
             Message::ShowKeys => self.open_modal(Modal::Keys),
+            Message::OpenSearch => {
+                // Search has its own navigation entry: the store with the
+                // search field focused, keyboard access unchanged (Ctrl+K).
+                let t = self.go(Page::Store, true);
+                return Task::batch([t, operation::focus(SEARCH_ID)]);
+            }
         }
         Task::none()
     }
