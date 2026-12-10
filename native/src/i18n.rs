@@ -268,6 +268,12 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("keys.search", "Search", "Suchen", "Rechercher"),
     ("keys.back", "Back / Close", "Zurück / Schließen", "Retour / Fermer"),
     ("keys.help", "This help", "Diese Hilfe", "Cette aide"),
+    (
+        "keys.dock",
+        "Dock: choose entry, then open with Enter",
+        "Dock: Eintrag wählen, mit Enter öffnen",
+        "Dock : choisir une entrée, l’ouvrir avec Entrée",
+    ),
     ("keys.tab", "AI Overview", "AI Overview", "AI Overview"),
     ("foot.left", "Appmenu · Native Beta", "Appmenu · Native Beta", "Appmenu · Bêta native"),
     ("foot.mid", "Search  Ctrl K  ·  Help  ?", "Suchen  Strg K  ·  Hilfe  ?", "Rechercher  Ctrl K  ·  Aide  ?"),

@@ -77,6 +77,48 @@ pub fn default_source() -> Source {
 pub const SEARCH_ID: &str = "store-search";
 pub const MAIN_ID: &str = "main-scroll";
 pub const DOCK_ID: &str = "dock-scroll";
+
+/// Dock entries in display order: nav key, icon, catalog key. Shared by the
+/// view and the keyboard (Tab/Shift+Tab, Enter), so both always agree.
+pub const DOCK: [(&str, &str, &str); 10] = [
+    ("store", "store", "nav.store"),
+    ("search", "search", "nav.search"),
+    ("installed", "box", "nav.installed"),
+    ("updates", "up", "nav.updates"),
+    ("ai", "spark", "nav.ai"),
+    ("home", "home", "nav.home"),
+    ("fav", "star", "nav.favorites"),
+    ("all", "grid", "nav.all"),
+    ("settings", "sl", "nav.settings"),
+    ("keys", "kb", "nav.shortcuts"),
+];
+
+/// What activating a dock entry does.
+pub fn dock_message(key: &str) -> Message {
+    match key {
+        "search" => Message::OpenSearch,
+        "installed" => Message::Nav(Page::Installed),
+        "updates" => Message::Nav(Page::Updates),
+        "ai" => Message::Nav(Page::Ai),
+        "home" => Message::Nav(Page::Home),
+        "fav" => Message::Nav(Page::Favorites),
+        "all" => Message::Nav(Page::All),
+        "settings" => Message::Nav(Page::Settings),
+        "keys" => Message::ShowKeys,
+        _ => Message::Nav(Page::Store),
+    }
+}
+
+/// Next dock entry for Tab (forward) or Shift+Tab, wrapping around.
+pub fn dock_step(current: Option<usize>, back: bool) -> usize {
+    let n = DOCK.len();
+    match (current, back) {
+        (None, false) => 0,
+        (None, true) => n - 1,
+        (Some(i), false) => (i + 1) % n,
+        (Some(i), true) => (i + n - 1) % n,
+    }
+}
 pub const LIMIT: usize = 5;
 
 /// The freedesktop main categories shared by Flathub, the repos and the AUR.
@@ -305,6 +347,8 @@ pub struct State {
     pub icons: HashMap<String, Option<image::Handle>>,
     pub width: f32,
     pub user: String,
+    /// Dock entry selected with the keyboard (iced buttons take no focus).
+    pub dock_focus: Option<usize>,
 }
 
 fn hostname() -> String {
@@ -354,6 +398,7 @@ impl State {
             icons: HashMap::new(),
             width: 1190.0,
             user: format!("{user} @ {}", hostname()),
+            dock_focus: None,
         };
         let first = s.load_section("popular".into());
         (
@@ -946,6 +991,31 @@ impl State {
             }
             Message::Key(key, mods) => {
                 use keyboard::key::Named;
+                if self.cfg.dock && self.modal.is_none() {
+                    match key.as_ref() {
+                        keyboard::Key::Named(Named::Tab) => {
+                            let i = dock_step(self.dock_focus, mods.shift());
+                            self.dock_focus = Some(i);
+                            // Keep the selected entry visible in a scrolled dock.
+                            let x = i as f32 / (DOCK.len() - 1) as f32;
+                            return operation::snap_to(
+                                DOCK_ID,
+                                operation::RelativeOffset { x, y: 0.0 },
+                            );
+                        }
+                        keyboard::Key::Named(Named::Enter | Named::Space)
+                            if self.dock_focus.is_some() =>
+                        {
+                            let i = self.dock_focus.take().unwrap_or(0);
+                            return self.update(dock_message(DOCK[i].0));
+                        }
+                        keyboard::Key::Named(Named::Escape) if self.dock_focus.is_some() => {
+                            self.dock_focus = None;
+                            return Task::none();
+                        }
+                        _ => {}
+                    }
+                }
                 match key.as_ref() {
                     keyboard::Key::Named(Named::Escape) => return self.update(Message::Back),
                     keyboard::Key::Character("k") if mods.command() => {
@@ -1179,6 +1249,23 @@ fn main() -> iced::Result {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn dock_keyboard_cycles_and_maps_every_entry() {
+        assert_eq!(dock_step(None, false), 0);
+        assert_eq!(dock_step(None, true), DOCK.len() - 1);
+        assert_eq!(dock_step(Some(DOCK.len() - 1), false), 0);
+        assert_eq!(dock_step(Some(0), true), DOCK.len() - 1);
+        assert!(matches!(dock_message("search"), Message::OpenSearch));
+        assert!(matches!(dock_message("keys"), Message::ShowKeys));
+        assert!(matches!(dock_message("store"), Message::Nav(Page::Store)));
+        for (key, _, _) in DOCK.iter().skip(2) {
+            if *key != "keys" {
+                assert!(matches!(dock_message(key), Message::Nav(_)), "{key}");
+            }
+        }
+    }
+
     use super::*;
 
     #[test]
