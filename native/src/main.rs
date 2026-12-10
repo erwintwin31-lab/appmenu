@@ -76,6 +76,7 @@ pub fn default_source() -> Source {
 
 pub const SEARCH_ID: &str = "store-search";
 pub const MAIN_ID: &str = "main-scroll";
+pub const DOCK_ID: &str = "dock-scroll";
 pub const LIMIT: usize = 5;
 
 /// The freedesktop main categories shared by Flathub, the repos and the AUR.
@@ -232,6 +233,8 @@ pub enum Message {
     SystemMode(iced::theme::Mode),
     Frame(Instant),
     Resized(Size),
+    /// Plain mouse wheel over the dock: scroll it sideways.
+    DockWheel(f32),
     Key(keyboard::Key, keyboard::Modifiers),
     ShowKeys,
 }
@@ -938,6 +941,9 @@ impl State {
                 }
             }
             Message::Resized(size) => self.width = size.width,
+            Message::DockWheel(dx) => {
+                return operation::scroll_by(DOCK_ID, operation::AbsoluteOffset { x: dx, y: 0.0 });
+            }
             Message::Key(key, mods) => {
                 use keyboard::key::Named;
                 match key.as_ref() {

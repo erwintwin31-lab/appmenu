@@ -357,6 +357,42 @@ mod tests {
         assert_ne!(t(Lang::De, "lang.notice"), t(Lang::En, "lang.notice"));
     }
 
+    fn slots(text: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = text
+            .match_indices('{')
+            .filter_map(|(i, _)| text[i..].find('}').map(|j| &text[i..=i + j]))
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    #[test]
+    fn placeholders_match_english() {
+        for e in T {
+            assert_eq!(slots(e.2), slots(e.1), "de {}", e.0);
+            assert_eq!(slots(e.3), slots(e.1), "fr {}", e.0);
+        }
+    }
+
+    #[test]
+    fn commands_and_markup_stay_untouched() {
+        const TOOLS: [&str; 8] = [
+            "flatpak", "pacman", "pkexec", "paru", "yay", "winget", "scoop", "--user",
+        ];
+        for e in T {
+            for text in [e.1, e.2, e.3] {
+                assert!(!text.contains('<') && !text.contains('>'), "{}", e.0);
+            }
+            for tool in TOOLS.iter().filter(|w| e.1.contains(*w)) {
+                assert!(
+                    e.2.contains(tool) && e.3.contains(tool),
+                    "{} lost {tool}",
+                    e.0
+                );
+            }
+        }
+    }
+
     #[test]
     fn placeholders_are_replaced() {
         assert_eq!(tf(Lang::De, "store.apps", &[("n", "3")]), "3 Apps");
