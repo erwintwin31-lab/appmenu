@@ -1314,7 +1314,8 @@ fn ai(s: &State, p: Pal) -> El<'_> {
     let mut col = column![
         eye(p, "Ollama".into()),
         h1(p, s.tr("ai.title")),
-        mute(p, s.tr("ai.mute"))
+        mute(p, s.tr("ai.mute")),
+        note(p, "warn", s.tr("ai.experimental"))
     ]
     .spacing(10);
     let input = text_input(&s.tr("ai.placeholder"), &s.ai_q)
@@ -1493,7 +1494,9 @@ fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
             );
         }
     }
-    col.push(label(s.tr("ai.footer"), 12.5, p.mute)).into()
+    col.push(label(s.tr("ai.experimental"), 12.5, p.mute))
+        .push(label(s.tr("ai.footer"), 12.5, p.mute))
+        .into()
 }
 
 // ---- overview ------------------------------------------------------------
