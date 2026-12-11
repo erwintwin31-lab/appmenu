@@ -24,8 +24,8 @@ mod win_store;
 
 use ai::{recommend_model, validate_quotes, TrustedSource};
 use packages::{
-    clean_lines, parse_table, preflight_user_installer, user_installer_args, valid_id,
-    winget_command, winget_failure, winget_version,
+    clean_lines, output_within, parse_table, preflight_user_installer, user_installer_args,
+    valid_id, winget_command, winget_failure, winget_version, QUERY_LIMIT,
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -163,8 +163,8 @@ async fn search(q: String, state: State<'_, AppState>) -> Result<Value, String> 
 
 fn winget_search(q: &str) -> Result<Value, String> {
     {
-        let out = winget_command()?
-            .args([
+        let out = output_within(
+            winget_command()?.args([
                 "search",
                 "--query",
                 q,
@@ -172,9 +172,10 @@ fn winget_search(q: &str) -> Result<Value, String> {
                 "winget",
                 "--accept-source-agreements",
                 "--disable-interactivity",
-            ])
-            .output()
-            .map_err(|e| format!("winget konnte nicht gestartet werden: {e}"))?;
+            ]),
+            QUERY_LIMIT,
+            "winget",
+        )?;
         if !out.status.success() {
             if out.status.code().map(|c| c as u32) == Some(0x8a15_0014) {
                 return Ok(json!({ "items": [] }));

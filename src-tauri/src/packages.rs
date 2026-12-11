@@ -1,9 +1,20 @@
 //! Shell-free WinGet helpers shared by native GUI and CLI.
 use crate::safety;
 use serde_json::{json, Value};
+use std::io::Read;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Time limits for the desktop app's WinGet queries. The first query of a day
+/// may refresh the source catalog, so searches get generous limits; a hanging
+/// winget must still never leave the interface waiting forever.
+#[allow(dead_code)] // GUI helper; CLI adds bounded capture and cancellation.
+pub(crate) const QUERY_LIMIT: Duration = Duration::from_secs(120);
+#[allow(dead_code)]
+const VERSION_LIMIT: Duration = Duration::from_secs(20);
 
 pub(crate) fn winget_command() -> Result<Command, String> {
     let mut c = Command::new(safety::winget_path()?);
@@ -11,6 +22,68 @@ pub(crate) fn winget_command() -> Result<Command, String> {
     #[cfg(windows)]
     c.creation_flags(0x0800_0000);
     Ok(c)
+}
+
+#[allow(dead_code)]
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Option<JoinHandle<Vec<u8>>> {
+    const MAX: usize = 4 << 20;
+    pipe.map(|mut r| {
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = r.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let room = MAX.saturating_sub(kept.len());
+                kept.extend_from_slice(&buf[..n.min(room)]);
+            }
+            kept
+        })
+    })
+}
+
+/// `Command::output` with a time limit (`what` names the program in errors).
+/// Both pipes are read while the process runs; after `limit` it is killed.
+#[allow(dead_code)] // GUI helper; CLI adds bounded capture and cancellation.
+pub(crate) fn output_within(
+    cmd: &mut Command,
+    limit: Duration,
+    what: &str,
+) -> Result<Output, String> {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{what} konnte nicht gestartet werden: {e}"))?;
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() > limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "{what} hat nicht innerhalb von {} Sekunden geantwortet und wurde beendet.",
+                    limit.as_secs()
+                ));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{what} konnte nicht überwacht werden: {e}"));
+            }
+        }
+    };
+    let join = |h: Option<JoinHandle<Vec<u8>>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout: join(out),
+        stderr: join(err),
+    })
 }
 
 #[allow(dead_code)] // GUI helper; CLI adds bounded capture and cancellation.
@@ -51,10 +124,11 @@ pub(crate) fn preflight_user_installer(id: &str) -> Result<String, String> {
     if !valid_id(id) {
         return Err("Ungültige Paket-ID.".into());
     }
-    let out = winget_command()?
-        .args(user_installer_args("show", id))
-        .output()
-        .map_err(|e| format!("Paketprüfung konnte nicht gestartet werden: {e}"))?;
+    let out = output_within(
+        winget_command()?.args(user_installer_args("show", id)),
+        QUERY_LIMIT,
+        "Paketprüfung",
+    )?;
     if !out.status.success() {
         return Err(winget_failure("Prüfung der Benutzerinstallation", &out));
     }
@@ -152,11 +226,44 @@ pub(crate) fn parse_table(lines: &[String]) -> Vec<Value> {
 
 #[allow(dead_code)] // GUI helper; CLI adds bounded capture and cancellation.
 pub(crate) fn winget_version() -> Option<String> {
-    winget_command()
-        .ok()?
-        .arg("--version")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    output_within(
+        winget_command().ok()?.arg("--version"),
+        VERSION_LIMIT,
+        "winget",
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queries_are_captured_and_stopped_at_the_time_limit() {
+        let out = output_within(
+            Command::new("sh").args(["-c", "echo found; echo warn >&2"]),
+            Duration::from_secs(10),
+            "sh",
+        )
+        .unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "found\n");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "warn\n");
+        let started = Instant::now();
+        let err = output_within(
+            Command::new("sleep").arg("30"),
+            Duration::from_millis(300),
+            "winget",
+        )
+        .unwrap_err();
+        assert!(err.starts_with("winget hat nicht"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(
+            output_within(&mut Command::new("/no/such/winget"), QUERY_LIMIT, "winget")
+                .unwrap_err()
+                .starts_with("winget konnte nicht gestartet werden")
+        );
+    }
 }
