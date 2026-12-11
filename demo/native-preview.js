@@ -27,7 +27,7 @@
   const SURFACES = {glass: 'theme.glass', black: 'theme.black', midnight: 'theme.midnight', 'frosted-blue': 'theme.frostedBlue'};
   // Dock entries of the native beta (native/src/main.rs, DOCK).
   const DOCK = [['store', 'store', 'np.nav.store'], ['search', 'search', 'np.nav.search'], ['installed', 'box', 'np.nav.installed'], ['updates', 'up', 'np.nav.updates'],
-    ['ai', 'spark', 'np.nav.ai'], ['home', 'home', 'np.nav.home'], ['settings', 'sl', 'np.nav.settings'], ['keys', 'kb', 'np.nav.keys']];
+    ['ai', 'spark', 'np.nav.ai'], ['run', 'play', 'np.nav.run'], ['home', 'home', 'np.nav.home'], ['settings', 'sl', 'np.nav.settings'], ['keys', 'kb', 'np.nav.keys']];
 
   const N = {on: false, page: 'store', q: '', section: 'popular', surface: 'glass', light: false, modal: false, updates: null, opener: null};
   let root = null, unsub = null;
@@ -110,7 +110,8 @@
       <p class="np-mute">${h(dx('np.set.nativeNote'))}</p>`;
   }
   const lang = () => (window.AppmenuI18n ? AppmenuI18n.getLocale() : 'en');
-  const PAGES = {store: storePage, installed: installedPage, updates: updatesPage, ai: aiPage, home: homePage, settings: settingsPage};
+  const runPage = () => (typeof V.run === 'function' ? `<div class="np-run">${V.run()}</div>` : '');
+  const PAGES = {store: storePage, installed: installedPage, updates: updatesPage, ai: aiPage, run: runPage, home: homePage, settings: settingsPage};
 
   function keysModal() {
     if (!N.modal) return '';
@@ -153,7 +154,7 @@
   window.npSurface = s => { if (PAL[s]) { N.surface = s; render(); } };
   window.npLight = on => { N.light = !!on; render(); };
   window.npLang = l => { if (window.AppmenuI18n) AppmenuI18n.setLocale(l); };
-  window.npKeys = open => { N.modal = !!open; render(); if (!open) root.querySelector('.np-item[data-i="7"]')?.focus(); };
+  window.npKeys = open => { N.modal = !!open; render(); if (!open) root.querySelector(`.np-item[data-i="${DOCK.findIndex(d => d[0] === 'keys')}"]`)?.focus(); };
   window.npDemo = () => toast(dx('np.demo'));
   window.npAsk = q => { const A = window.AppmenuDemoAI; if (A && A.ask(q) && N.page !== 'ai') { N.page = 'ai'; render(); } };
   window.npStop = () => window.AppmenuDemoAI && window.AppmenuDemoAI.stop();
