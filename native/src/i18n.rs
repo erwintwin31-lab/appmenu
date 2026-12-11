@@ -426,6 +426,15 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("err.runPolicy", "A device policy blocks this program. Appmenu does not bypass it.", "Eine Geräterichtlinie blockiert dieses Programm. Appmenu umgeht das nicht.", "Une stratégie de l’appareil bloque ce programme. Appmenu ne la contourne pas."),
     ("err.runFuse", "The AppImage needs FUSE 2 (package fuse2 or libfuse2). Appmenu did not install anything.", "Das AppImage braucht FUSE 2 (Paket fuse2 bzw. libfuse2). Appmenu hat nichts installiert.", "L’AppImage a besoin de FUSE 2 (paquet fuse2 ou libfuse2). Appmenu n’a rien installé."),
     ("err.unknownSelection", "Unknown selection.", "Unbekannte Auswahl.", "Sélection inconnue."),
+    ("err.cliStopped", "Cancelled. Steps already done are not rolled back.", "Abgebrochen; keine Rückabwicklung bereits erfolgter Schritte.", "Annulé. Les étapes déjà effectuées ne sont pas défaites."),
+    ("err.timeout", "Time limit exceeded.", "Zeitlimit überschritten.", "Délai dépassé."),
+    ("err.cliTimeout", "Time limit reached. Installers that already started may keep running; nothing is rolled back.", "Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.", "Délai atteint. Les installateurs déjà lancés peuvent continuer ; rien n’est annulé."),
+    ("err.cliCancelled", "Cancelled. Installers that already started may keep running; nothing is rolled back.", "Abgebrochen; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.", "Annulé. Les installateurs déjà lancés peuvent continuer ; rien n’est annulé."),
+    ("err.adminCancelled", "Cancelled: the administrator confirmation was declined or closed.", "Abgebrochen: Die Admin-Bestätigung wurde abgelehnt oder geschlossen.", "Annulé : la confirmation administrateur a été refusée ou fermée."),
+    ("err.tooManyJobs", "Too many jobs in this session. Please restart Appmenu.", "Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.", "Trop de tâches dans cette session. Redémarrez Appmenu."),
+    ("err.root", "Appmenu is running as root. Please start it as a normal user.", "Appmenu läuft als root. Bitte als normaler Benutzer starten.", "Appmenu s’exécute en root. Lancez-le en tant qu’utilisateur normal."),
+    ("err.ollamaError", "Ollama reported an error.", "Ollama hat einen Fehler gemeldet.", "Ollama a signalé une erreur."),
+    ("err.noSession", "No graphical session found. Start the CLI separately.", "Keine grafische Sitzung erkannt. Die CLI separat starten.", "Aucune session graphique détectée. Lancez la CLI séparément."),
     ("err.noTerminal", "No supported terminal found.", "Kein unterstützter Terminalstarter gefunden.", "Aucun terminal pris en charge trouvé."),
 ];
 
@@ -492,6 +501,15 @@ pub const BACKEND: &[(&str, &str)] = &[
     ("Im eigenen Konsolenfenster gestartet. Dort siehst du jeden Schritt.", "run.msg.console"),
     ("Unbekannte Auswahl.", "err.unknownSelection"),
     ("Kein unterstützter Terminalstarter gefunden.", "err.noTerminal"),
+    ("Abgebrochen; keine Rückabwicklung bereits erfolgter Schritte.", "err.cliStopped"),
+    ("Zeitlimit überschritten.", "err.timeout"),
+    ("Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.", "err.cliTimeout"),
+    ("Abgebrochen; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.", "err.cliCancelled"),
+    ("Abgebrochen: Die Admin-Bestätigung wurde abgelehnt oder geschlossen.", "err.adminCancelled"),
+    ("Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.", "err.tooManyJobs"),
+    ("Appmenu läuft als root. Bitte als normaler Benutzer starten.", "err.root"),
+    ("Ollama hat einen Fehler gemeldet.", "err.ollamaError"),
+    ("Keine grafische Sitzung erkannt. Die CLI separat starten.", "err.noSession"),
 ];
 
 /// Translates known backend messages; parts joined with " · " are handled one by one.

@@ -42,6 +42,9 @@ test('known messages follow the UI language; unknown text and raw output stay as
   i18n.setLocale('de');
   assert.equal(translateBackend(i18n, 'Invalid Ollama JSON.'), 'Ungültiges JSON von Ollama.');
   assert.equal(translateBackend(null, 'Interner Fehler.'), 'Interner Fehler.');
+  i18n.setLocale('en');
+  assert.equal(translateBackend(i18n, 'Zeitlimit überschritten.'), 'Time limit exceeded.');
+  assert.equal(translateBackend(i18n, 'Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.'), 'Time limit reached. Installers that already started may keep running; nothing is rolled back.');
 });
 
 test('both entry pages load the backend map after the i18n core', () => {

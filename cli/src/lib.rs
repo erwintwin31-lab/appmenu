@@ -340,10 +340,10 @@ fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captu
     let mut status = None;
     let mut drained = false;
     loop {
-        let problem = if ctx.cancel.load(Ordering::Acquire) { Some((130, "Abgebrochen")) } else if start.elapsed() > limit { Some((124, "Zeitlimit erreicht")) } else { None };
+        let problem = if ctx.cancel.load(Ordering::Acquire) { Some((130, "Abgebrochen; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.")) } else if start.elapsed() > limit { Some((124, "Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.")) } else { None };
         if let Some((code, message)) = problem {
             let _ = child.kill(); let _ = child.wait();
-            return Err(Failure {code,message:format!("{message}; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.")});
+            return Err(Failure {code,message:message.to_owned()});
         }
         match rx.recv_timeout(Duration::from_millis(40)) {
             Ok((is_err, bytes)) => {
