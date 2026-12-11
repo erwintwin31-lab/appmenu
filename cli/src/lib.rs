@@ -771,7 +771,8 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
             if let Some(action) = linux {
                 match execute(&Cli { json: false, timeout, command: Some(action) }, cancel.clone()).and_then(|v| emit(&v, false)) {
                     Ok(()) => {}
-                    Err(e) if e.code == 130 => return Err(e),
+                    // A declined confirmation (also code 130) returns to the menu; only Ctrl+C ends it.
+                    Err(e) if e.code == 130 && cancel.load(Ordering::Acquire) => return Err(e),
                     Err(e) => eprintln!("Fehler: {}", terminal_text(&e.message)),
                 }
                 continue;
@@ -815,7 +816,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
         };
         match execute(&Cli { json: false, timeout, command: Some(action) }, cancel.clone()).and_then(|v| emit(&v, false)) {
             Ok(()) => {}
-            Err(e) if e.code == 130 => return Err(e),
+            Err(e) if e.code == 130 && cancel.load(Ordering::Acquire) => return Err(e),
             Err(e) => eprintln!("Fehler: {}", terminal_text(&e.message)),
         }
     }
