@@ -38,7 +38,16 @@
     "Im Terminal gestartet. Dort siehst du jeden Schritt und bestätigst selbst.": "run.msg.terminal",
     "Im eigenen Konsolenfenster gestartet. Dort siehst du jeden Schritt.": "run.msg.console",
     "Unbekannte Auswahl.": "err.unknownSelection",
-    "Kein unterstützter Terminalstarter gefunden.": "err.noTerminal"
+    "Kein unterstützter Terminalstarter gefunden.": "err.noTerminal",
+    "Abgebrochen; keine Rückabwicklung bereits erfolgter Schritte.": "err.cliStopped",
+    "Zeitlimit überschritten.": "err.timeout",
+    "Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.": "err.cliTimeout",
+    "Abgebrochen; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.": "err.cliCancelled",
+    "Abgebrochen: Die Admin-Bestätigung wurde abgelehnt oder geschlossen.": "err.adminCancelled",
+    "Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.": "err.tooManyJobs",
+    "Appmenu läuft als root. Bitte als normaler Benutzer starten.": "err.root",
+    "Ollama hat einen Fehler gemeldet.": "err.ollamaError",
+    "Keine grafische Sitzung erkannt. Die CLI separat starten.": "err.noSession"
   };
   function translateBackend(i18n, message) {
     const text = String(message ?? '');
