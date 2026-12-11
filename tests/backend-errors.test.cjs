@@ -28,7 +28,7 @@ test('every mapped message still exists in the backend and has catalog texts', (
 test('web and native beta map the same backend messages to the same keys', () => {
   const rs = fs.readFileSync(path.join(root, 'native/src/i18n.rs'), 'utf8');
   const block = rs.slice(rs.indexOf('pub const BACKEND'), rs.indexOf('];', rs.indexOf('pub const BACKEND')));
-  const native = Object.fromEntries([...block.matchAll(/\("([^"]+)", "([^"]+)"\)/g)].map(m => [m[1], m[2]]));
+  const native = Object.fromEntries([...block.matchAll(/\(\s*"([^"]+)",\s*"([^"]+)",?\s*\)/g)].map(m => [m[1], m[2]]));
   assert.deepEqual(native, BACKEND_ERRORS);
 });
 
