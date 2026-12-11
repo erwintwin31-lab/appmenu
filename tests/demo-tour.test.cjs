@@ -42,7 +42,10 @@ test('the steps say what the owner asked for', () => {
     assert.match(t('native'), /Rust/, `${lang}: native Rust version`);
     assert.match(t('cli'), /appmenu-cli/, `${lang}: CLI view`);
   }
-  assert.match(tour, /\{id: 'run', target: null, desktop: true\}/, 'run files is marked desktop only');
+  assert.match(tour, /\{id: 'run', target: \[\['\[data-run-nav\]'\]\], desktop: true\}/, 'run files points to the demo entry');
+  const html = read('index.html');
+  assert.match(html, /src\/run-files\.js/, 'run files page is loaded in the demo');
+  assert.match(html, /src\/run-files\.css/);
 });
 
 test('tour behaviour: remembered once, Esc closes, restart entries', () => {

@@ -19,7 +19,7 @@
     {id: 'ai', target: [nav('ai')]},
     {id: 'settings', target: [[`#nav [onclick="go('set')"]`], ['#st']]},
     {id: 'cli', target: [['#appmenu-cli-demo']]},
-    {id: 'run', target: null, desktop: true},
+    {id: 'run', target: [['[data-run-nav]']], desktop: true},
     {id: 'native', target: [['#np-toggle']]}
   ];
   const T = {open: false, i: 0, opener: null, timer: null, view: ''};
