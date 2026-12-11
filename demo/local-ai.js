@@ -5,6 +5,18 @@
   const M = window.AppmenuLocalAiModels;
   let worker = null, used = 0, busy = false, ready = false, ended = false, timer = null;
   let history = [], activeAnswer = null, modelLabel = '';
+  // Texts in the demo language (demo/demo-texts.js), English fallback.
+  const X = window.AppmenuDemoTexts || {en: {}}, I = window.AppmenuI18n;
+  const tx = (k, v) => { const l = I ? I.getLocale() : 'en'; const t = (X[l] && X[l][k]) || X.en[k] || k; return t.replace(/\{(\w+)\}/g, (m, n) => (v && n in v ? String(v[n]) : m)); };
+  function applyTexts() {
+    document.title = tx('lai.title');
+    document.querySelectorAll('[data-t]').forEach(el => { el.textContent = tx(el.dataset.t); });
+    document.querySelectorAll('[data-t-aria]').forEach(el => el.setAttribute('aria-label', tx(el.dataset.tAria)));
+    document.querySelectorAll('[data-t-placeholder]').forEach(el => { el.placeholder = tx(el.dataset.tPlaceholder); });
+    const notes = I ? I.notices() : [];
+    $('langnote').textContent = I && I.getLocale() !== 'en' ? notes.map(n => n.text).join(' ') : tx('lai.original');
+  }
+  applyTexts();
   const status = text => { $('status').textContent = text; };
   function controls() {
     $('start').disabled = !M || !$('agree').checked || !!worker || ended;
@@ -12,7 +24,7 @@
     $('question').disabled = !ready || busy || ended;
     $('send').disabled = !ready || busy || ended || used >= 5;
     $('stop').disabled = !worker;
-    $('count').textContent = used + ' / 5 questions used';
+    $('count').textContent = tx('lai.count', {n: used});
   }
   function stop(message) {
     clearTimeout(timer); timer = null;
@@ -26,9 +38,10 @@
   }
   function message(role, text) {
     const p = document.createElement('p');
-    p.textContent = role + ': ' + text; $('log').appendChild(p); return p;
+    p.textContent = tx(role) + ': ' + text; $('log').appendChild(p); return p;
   }
-  function showModelNote() { $('modelnote').textContent = M ? M.describe($('model').value) : 'Model list unavailable.'; }
+  function showModelNote() { const m = M && M.get($('model').value);
+    $('modelnote').textContent = !M ? tx('lai.noList') : m ? tx('lai.describe', {label: m.label, size: m.size, note: tx('lai.note.' + m.id)}) : ''; }
   if (M) {
     for (const m of M.MODELS) {
       const option = document.createElement('option');
@@ -38,60 +51,60 @@
     $('model').value = M.DEFAULT_ID;
     $('model').addEventListener('change', showModelNote);
   } else {
-    status('Model list could not be loaded. Reload the page.');
+    status(tx('lai.listFailed'));
   }
   showModelNote();
   $('agree').addEventListener('change', controls);
   $('start').addEventListener('click', async () => {
     if (!M || !$('agree').checked || worker || ended) return;
     const modelId = $('model').value;
-    if (!M.isAllowed(modelId)) { stop('Unsupported model selection. Reload to try again.'); return; }
+    if (!M.isAllowed(modelId)) { stop(tx('lai.unsupported')); return; }
     modelLabel = M.get(modelId).label;
-    $('start').disabled = true; $('model').disabled = true; status('Checking WebGPU support…');
+    $('start').disabled = true; $('model').disabled = true; status(tx('lai.checking'));
     busy = true;
     try {
-      if (!window.isSecureContext || !navigator.gpu) throw new Error('WebGPU is unavailable. Use a compatible browser over HTTPS.');
+      if (!window.isSecureContext || !navigator.gpu) throw new Error(tx('lai.noWebgpu'));
       const adapter = await navigator.gpu.requestAdapter();
       if (ended) return;
-      if (!adapter || !adapter.features.has('shader-f16')) throw new Error('This model requires a WebGPU adapter with shader-f16 support.');
+      if (!adapter || !adapter.features.has('shader-f16')) throw new Error(tx('lai.noF16'));
       worker = new Worker(new URL('local-ai-worker.js', document.currentScript?.src || new URL('demo/local-ai.js', document.baseURI)), {type:'module'});
-      controls(); status('Downloading and compiling ' + modelLabel + '. First use may take several minutes…');
-      deadline(600000, 'Loading timed out. Worker stopped. Reload to try again.');
+      controls(); status(tx('lai.downloading', {model: modelLabel}));
+      deadline(600000, tx('lai.loadTimeout'));
       const current = worker;
-      current.onerror = event => { event.preventDefault(); if (worker === current) stop('AI worker failed. No cloud fallback was used. Reload to retry.'); };
+      current.onerror = event => { event.preventDefault(); if (worker === current) stop(tx('lai.workerFailed')); };
       current.onmessage = ({data}) => {
         if (worker !== current) return;
         if (data.type === 'progress') status(String(data.text));
         if (data.type === 'ready') {
           clearTimeout(timer); ready = true; busy = false;
-          status('Local AI ready (' + modelLabel + '). No live web access.'); controls();
-          deadline(180000, 'Idle timeout. AI worker stopped; cached model files may remain.');
+          status(tx('lai.ready', {model: modelLabel})); controls();
+          deadline(180000, tx('lai.idle'));
         }
         if (data.type === 'token' && activeAnswer) activeAnswer.textContent += String(data.text);
         if (data.type === 'done') {
           clearTimeout(timer);
           history.push({role:'assistant',content:String(data.text).slice(0,4000)});
-          if (activeAnswer) activeAnswer.textContent = 'AI: ' + (data.text || '(No answer generated.)');
+          if (activeAnswer) activeAnswer.textContent = tx('lai.ai') + ': ' + (data.text || tx('lai.noAnswer'));
           activeAnswer = null; busy = false;
-          if (used >= 5) stop('Five-question limit reached. AI worker stopped; downloaded files may remain cached.');
-          else { status('Answer generated locally by ' + modelLabel + '. It may be inaccurate.'); controls(); deadline(180000, 'Idle timeout. AI worker stopped; cached model files may remain.'); }
+          if (used >= 5) stop(tx('lai.limit'));
+          else { status(tx('lai.answered', {model: modelLabel})); controls(); deadline(180000, tx('lai.idle')); }
         }
-        if (data.type === 'error') stop('Local AI failed: ' + String(data.message).slice(0,500) + ' No cloud fallback was used.');
+        if (data.type === 'error') stop(tx('lai.failed', {e: String(data.message).slice(0,500)}));
       };
       current.postMessage({type:'load',model:modelId});
-    } catch (error) { stop(String(error.message || error) + ' Reload to retry.'); }
+    } catch (error) { stop(tx('lai.retry', {e: String(error.message || error)})); }
   });
   $('form').addEventListener('submit', event => {
     event.preventDefault();
     const q = $('question').value.trim();
     if (!q || q.length > 1200 || !worker || !ready || busy || used >= 5 || ended) return;
     used++; busy = true; history.push({role:'user',content:q});
-    message('You',q); activeAnswer = message('AI',''); $('question').value = '';
-    status('Generating locally…'); controls();
-    deadline(120000, 'Generation timed out. AI worker stopped; this attempted question was counted.');
+    message('lai.you',q); activeAnswer = message('lai.ai',''); $('question').value = '';
+    status(tx('lai.generating')); controls();
+    deadline(120000, tx('lai.genTimeout'));
     worker.postMessage({type:'ask',messages:history.slice(-3)});
   });
-  $('stop').addEventListener('click', () => stop('AI worker stopped. Reload to start a new session. Cached files may remain.'));
+  $('stop').addEventListener('click', () => stop(tx('lai.stopped')));
   window.addEventListener('pagehide', () => { if (worker) worker.terminate(); clearTimeout(timer); });
   controls();
 })();

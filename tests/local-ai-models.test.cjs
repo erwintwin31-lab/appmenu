@@ -64,3 +64,18 @@ test('nothing runs before consent: the runtime import only happens in the worker
   assert.ok(!page.includes('import('));
   assert.ok(page.includes("!$('agree').checked"));
 });
+
+test('the consent page follows the demo language and keeps English as fallback in the HTML', () => {
+  const html = read('local-ai.html');
+  const texts = require('../demo/demo-texts.js');
+  for (const dep of ['src/i18n/catalogs.js', 'src/i18n/core.js', 'src/i18n/bootstrap.js', 'demo/demo-texts.js']) {
+    assert.ok(html.indexOf(dep) > 0 && html.indexOf(dep) < html.indexOf('demo/local-ai.js'), dep);
+  }
+  assert.ok(html.includes(texts.en['lai.p1']), 'English consent text stays in the page');
+  assert.ok(!html.includes('not implemented yet'));
+  for (const m of M.MODELS) for (const code of Object.keys(texts)) assert.ok(texts[code]['lai.note.' + m.id], code + ' ' + m.id);
+  for (const code of ['de', 'fr']) {
+    assert.match(texts[code]['lai.describe'], /\{label\}.*\{size\}.*\{note\}/);
+    assert.notEqual(texts[code]['lai.p2'], texts.en['lai.p2']);
+  }
+});
