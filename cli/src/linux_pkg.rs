@@ -127,10 +127,17 @@ fn str_list(v: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The Arch AppStream catalog, read once per process like in the desktop app.
+/// Reading it unpacks and scans tens of MB of XML; the native beta, which runs
+/// these functions for every detail page, used to do that on every click.
+fn appstream() -> &'static categories::Catalog {
+    static CATALOG: std::sync::OnceLock<categories::Catalog> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(categories::load_appstream)
+}
+
 fn add_categories(v: &mut Value, name: &str) {
-    let catalog = categories::load_appstream();
     let cats = categories::for_package(
-        &catalog,
+        appstream(),
         name,
         &str_list(v, "groups"),
         &str_list(v, "keywords"),
@@ -152,7 +159,7 @@ pub fn category(cat: &str, with_aur: bool, ctx: &Context) -> Result<Value> {
         .lines()
         .map(|l| l.trim().to_string())
         .collect();
-    let mut names = categories::catalog_names(&categories::load_appstream(), cat, &sync);
+    let mut names = categories::catalog_names(appstream(), cat, &sync);
     let via = if names.is_empty() {
         let mut set = std::collections::BTreeSet::new();
         for g in categories::groups_for(cat) {
