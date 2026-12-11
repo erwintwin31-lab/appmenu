@@ -1048,7 +1048,7 @@
   }
 
   /* Lets the browser CLI demo share the same simulated catalog and installed list. */
-  if (DEMO) window.AppmenuLinuxStoreDemo = {apps: DEMO_APPS, call: demo, installed: () => demoInstalled, refresh: () => loadInstalled().then(() => { if (L.on && S.v !== 'cli') draw(); })};
+  if (DEMO) window.AppmenuLinuxStoreDemo = {apps: DEMO_APPS, pkgs: DEMO_PKGS.concat(DEMO_AUR), call: demo, installed: () => demoInstalled, refresh: () => loadInstalled().then(() => { if (L.on && S.v !== 'cli') draw(); })};
 
   start();
 })();

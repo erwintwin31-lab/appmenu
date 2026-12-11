@@ -1,0 +1,27 @@
+/* Web demo: first-run tour (demo/tour.js). */
+.tour{position:fixed;inset:0;z-index:60}
+.tour.tour-dim{background:#050a14a6}
+.tour-spot{position:fixed;border-radius:14px;box-shadow:0 0 0 2px var(--accent),0 0 0 9999px #050a14a6;transition:left .25s,top .25s,width .25s,height .25s;pointer-events:none}
+.tour-card{position:fixed;width:min(380px,calc(100vw - 24px));box-sizing:border-box;padding:18px 18px 14px;border-radius:18px;border:1px solid var(--aline);background:var(--panel);color:var(--text);box-shadow:0 18px 50px #0007;transition:left .25s,top .25s}
+.tour-card,.tour-card *{backdrop-filter:none}
+body.light .tour-card{background:#fff}
+body:not(.light) .tour-card{background:#16222c}
+.tour-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.tour-count{font-size:12px;color:var(--mute);letter-spacing:.02em}
+.tour-desk{font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;border:1px solid #d2992288;color:#b7791f}
+body:not(.light) .tour-desk{color:#f0b84a}
+.tour-card h2{margin:0 0 6px;font-size:18px;outline:none}
+.tour-card p{margin:0;font-size:14px;line-height:1.55;color:var(--text)}
+.tour-dots{display:flex;gap:5px;margin:14px 0 12px}
+.tour-dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.tour-dots i.done{background:var(--aline)}
+.tour-dots i.on{background:var(--accent);width:18px;border-radius:9px}
+.tour-bar{display:flex;align-items:center;gap:8px}
+.tour-sp{flex:1}
+.tour-skip{font:inherit;font-size:13px;border:0;background:none;color:var(--mute);cursor:pointer;padding:6px 2px;text-decoration:underline;text-underline-offset:3px}
+.tour-skip:hover{color:var(--text)}
+.tour-card .btn{padding:8px 16px}
+.tour-card button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tour-start{font:inherit;font-size:12px;font-weight:600;padding:4px 12px;border-radius:99px;border:1px solid var(--aline);background:var(--asoft);color:var(--text);cursor:pointer}
+@media(max-width:600px){.tour-card{padding:14px 14px 12px}.tour-card h2{font-size:16.5px}.tour-card p{font-size:13.5px}}
+@media(prefers-reduced-motion:reduce){.tour-spot,.tour-card{transition:none}}

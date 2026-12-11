@@ -32,3 +32,12 @@
 .demo-banner{position:fixed;left:12px;bottom:12px;display:flex;align-items:center;gap:12px;padding:7px 8px 7px 14px;font-size:12px;color:var(--mute);background:var(--panel);border:1px solid var(--line);border-radius:99px;z-index:5;box-shadow:0 6px 24px #0005}
 .demo-banner a{color:#fff;background:var(--accent);padding:4px 12px;border-radius:99px;text-decoration:none;font-weight:600}
 @media(max-width:700px){.demo-banner{left:8px;right:8px;bottom:8px;justify-content:space-between}.ai{padding:14px}.ai-meta{gap:5px}}
+.demo-ai-link{color:var(--at);font-size:13.5px;font-weight:600;text-decoration:none;white-space:nowrap;padding:6px 10px;border-radius:99px;border:1px solid var(--aline);background:var(--asoft)}
+.demo-ai-link:hover,.demo-ai-link:focus-visible{background:var(--accent);color:#fff}
+/* Narrow screens: the window column may shrink below the header's content width. */
+.win{grid-template-columns:minmax(0,1fr)}
+.top{min-width:0}
+.top .ib{flex:none}
+body.np-on .toast{z-index:70}
+@media(max-width:700px){.top{gap:6px;padding:0 10px}.top .logo{gap:6px}.top .logo svg{width:22px;height:22px}.demo-ai-link{padding:5px 9px;font-size:12px}.np-toggle{padding:0 8px!important}.demo-banner{gap:8px;padding:6px 6px 6px 12px}}
+@media(max-width:400px){.top .logo{font-size:0}.top .logo svg{margin:0}}

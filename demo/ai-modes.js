@@ -1,47 +1,30 @@
-/* Web demo only: keep simulated search and real inference visibly separate. */
+/* Web demo only: keep the simulated AI preview and the optional real local AI
+ * visibly separate. The real trial (local-ai.html) is its own page, opened in
+ * the same tab with a link back; it is never embedded inside the demo. */
 (() => {
   'use strict';
   if (typeof MOCK === 'undefined' || !MOCK) return;
-  let dialog = null, opener = null;
-  function close() {
-    if (!dialog) return;
-    const frame = dialog.querySelector('iframe');
-    if (frame) { frame.src = 'about:blank'; frame.remove(); }
-    dialog.close(); dialog.remove(); dialog = null;
-    if (opener && opener.isConnected) opener.focus();
-  }
-  window.demoAIReal = function () {
-    if (dialog) return;
-    opener = document.activeElement;
-    dialog = document.createElement('dialog');
-    dialog.setAttribute('aria-label', 'Real local AI: consent and five-question trial');
-    dialog.style.cssText = 'width:min(900px,94vw);height:88vh;max-height:94vh;padding:16px;border:1px solid #536580;border-radius:16px;background:#101827;color:#edf2ff';
-    const button = document.createElement('button');
-    button.type = 'button'; button.className = 'btn';
-    button.textContent = 'Close local AI and return to simulated preview';
-    button.addEventListener('click',close);
-    const frame = document.createElement('iframe');
-    frame.title = 'Local AI trial: explicit consent required before model download';
-    frame.src = 'local-ai.html';
-    frame.style.cssText = 'display:block;width:100%;height:calc(100% - 58px);border:0;margin-top:12px';
-    dialog.append(button,frame); document.body.appendChild(dialog);
-    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-    dialog.showModal(); button.focus();
+  const dx = key => (window.appmenuDemoText ? window.appmenuDemoText(key) : key);
+  const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+  // Section on the AI Overview page (demo/ai-demo.js).
+  window.AppmenuDemoModes = {
+    html: () => `<section class="fai-modes" aria-labelledby="fai-modes-h"><h2 id="fai-modes-h">${h(dx('modes.title'))}</h2>
+      <div class="fai-mode-row"><span class="fai-mode on" aria-current="true">✓ ${h(dx('modes.preview'))}</span><a class="btn g2 fai-mode" href="local-ai.html">${h(dx('modes.real'))} →</a></div>
+      <p class="mute">${h(dx('modes.realNote'))}</p><p class="mute">${h(dx('aip.desktop'))}</p></section>`
   };
-  window.demoAIPreview = function () {
-    close();
-    go('search');
-    document.getElementById('qi')?.focus();
-  };
-  const oldSearchView = V.search;
-  V.search = function () {
-    const template = document.createElement('template');
-    template.innerHTML = oldSearchView();
-    template.content.querySelectorAll('.glass-search-tools select, .glass-search-tools small').forEach(el => el.remove());
-    return `<section class="info" aria-label="AI demo modes"><h2 style="margin-top:0">Choose an AI demo mode</h2><p><button class="btn g2" onclick="demoAIPreview()" aria-pressed="true">Preview AI · simulated</button> <button class="btn" onclick="demoAIReal()">Real local AI · optional download</button></p><p role="note">Current search: prepared, simulated answers — no AI model is running. No model download or WebGPU is needed for this preview. Local theme commands are rule-based, not AI-generated.</p><p>Real local AI requires compatible WebGPU, explicit consent and a model download. It uses device memory and GPU resources and allows five attempted questions. Opening the consent screen alone does not download a model. Neither mode has live web search; answers are not installation approval.</p></section>` + template.innerHTML;
-  };
-  function route() { if (location.hash === '#search') go('search'); }
-  window.addEventListener('hashchange',route);
-  window.addEventListener('pagehide',close);
-  route(); draw();
+
+  // Header link to the AI page, in the selected language.
+  const link = document.getElementById('ai-demo-link');
+  const label = () => { if (link) link.textContent = dx('modes.link'); };
+  if (link) link.addEventListener('click', event => { event.preventDefault(); go('ai'); });
+  label();
+  window.AppmenuI18n?.subscribe?.(label);
+
+  // Old links (#search) and #ai open the AI Overview page.
+  function route() { if (/^#(search|ai)$/.test(location.hash) && V.ai) go('ai'); }
+  window.addEventListener('hashchange', route);
+  // After every script ran, so the store has set its own start page first.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', route, {once: true});
+  else route();
 })();

@@ -1,0 +1,31 @@
+/* Web demo: AI Overview page with simulated answers (demo/ai-demo.js). */
+.fai-bar input{min-width:0}
+.fai{position:relative;overflow:hidden;border:1px solid var(--aline);background:linear-gradient(135deg,var(--asoft),transparent 72%),var(--panel);border-radius:16px;padding:18px 20px;margin:16px 0;box-shadow:0 12px 34px #0002}
+.fai:before{content:'';position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.8}
+.fai-h{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;margin-bottom:8px;min-height:32px}
+.fai-h svg{width:18px;height:18px;color:var(--at);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.fai-badge{font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid var(--aline);color:var(--at);background:var(--asoft)}
+.fai-sp{flex:1}
+.fai-stop{padding:5px 12px;font-size:12.5px}
+.fai-q{font-size:13px;color:var(--mute);margin-bottom:12px;overflow-wrap:anywhere}
+.fai-q:before{content:'› ';color:var(--at)}
+.fai-txt{font-size:14.5px;line-height:1.65;overflow-wrap:anywhere}
+.fai-txt p{margin:0 0 10px}
+.fai-stopped{font-size:12.5px;margin-top:-4px}
+.fai-sec{margin-top:14px}
+.fai-lab{font-size:12px;color:var(--mute);margin-bottom:7px}
+.fai-chips{display:flex;flex-wrap:wrap;gap:8px}
+.fai-chip{font:inherit;font-size:13px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--text);background:var(--tile);cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.fai-chip:hover,.fai-chip:focus-visible{border-color:var(--aline);background:var(--asoft)}
+.fai-chip.app{font-weight:600;color:var(--at)}
+.fai-notice{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.fai .ai-ft{margin-top:12px}
+.fai-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.fai-modes{margin-top:22px;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:var(--tile)}
+.fai-modes h2{margin:0 0 10px;font-size:15px}
+.fai-modes p{margin:8px 0 0;font-size:12.5px;line-height:1.55}
+.fai-mode-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fai-mode{font-size:13px;padding:7px 13px;border-radius:99px;text-decoration:none}
+span.fai-mode.on{border:1px solid var(--aline);background:var(--asoft);color:var(--text);font-weight:600}
+@media(max-width:700px){.fai{padding:14px}.fai-txt{font-size:14px}.fai-bar .btn{padding:8px 12px}}
+@media(prefers-reduced-motion:reduce){.fai .ai-caret{animation:none}}
