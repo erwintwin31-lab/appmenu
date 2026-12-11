@@ -29,9 +29,18 @@ test('the consent page notes the model only once it loaded and links back', () =
   assert.match(read('demo/ai-modes.js'), /#ai-local/);
 });
 
-test('same limits as the separate page and a way back', () => {
-  const local = read('demo/ai-local.js');
-  assert.match(local, /LIMIT = 5, IDLE = 180000/);
+test('a hidden upper bound, no visible count, a hint to the desktop app', () => {
+  const local = read('demo/ai-local.js'), page = read('demo/local-ai.js'), html = read('local-ai.html');
+  assert.match(local, /LIMIT = 15, IDLE = 180000/);
+  assert.match(page, /const LIMIT = 15;/);
+  assert.doesNotMatch(page + html, /lai\.count|id="count"/, 'no question counter');
+  for (const lang of Object.keys(T)) {
+    for (const k of ['lai.sub', 'lai.p3', 'lai.limit', 'loc.active', 'loc.limit', 'modes.realNote']) {
+      assert.doesNotMatch(T[lang][k], /\b(5|15|five|fifteen|fünf|fünfzehn|cinq|quinze)\b/i, `${lang} ${k} names no number`);
+    }
+    assert.match(T[lang]['lai.limit'] + T[lang]['loc.limit'], /Desktop|bureau/i, `${lang}: points to the desktop app`);
+  }
+  assert.match(html, /id="getapp" hidden><a [^>]*releases/);
   assert.match(local, /window\.aiLocalStop = /);
   assert.match(read('demo/ai-demo.js'), /r\.local \? dx\('loc\.badge'/, 'local answers are labelled');
 });

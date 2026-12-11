@@ -5,12 +5,14 @@
  * the AI Overview this module can load that model again from browser storage,
  * never downloading anything (the worker checks the cache first), and answer
  * the questions there, using the matching apps of the demo store as sources.
- * Same limits as the separate page: five questions per load, released after
- * three idle minutes, a click on "Back to simulated preview" stops it. */
+ * Limits: a hidden upper bound of questions per page session (the page only says
+ * that the browser preview is limited and points to the desktop app once it is
+ * reached), released after three idle minutes, "Back to simulated preview" stops it. */
 (function () {
   'use strict';
   if (typeof MOCK === 'undefined' || !MOCK || typeof S === 'undefined') return;
-  const KEY = 'am_local_ai_v1', LIMIT = 5, IDLE = 180000;
+  const KEY = 'am_local_ai_v1', LIMIT = 15, IDLE = 180000;
+  const APP = 'https://github.com/erwintwin31-lab/appmenu/releases';
   const M = window.AppmenuLocalAiModels;
   const AI = window.AppmenuDemoAI;
   if (!M || !AI) return;
@@ -43,8 +45,8 @@
 
   async function start() {
     const model = stored();
-    if (!model || L.worker) return;
-    L.state = 'loading'; L.note = ''; L.used = 0; L.progress = dx('loc.loading', {model: model.label});
+    if (!model || L.worker || L.used >= LIMIT) return;
+    L.state = 'loading'; L.note = ''; L.progress = dx('loc.loading', {model: model.label});
     repaint();
     try {
       if (!window.isSecureContext || !navigator.gpu) throw new Error(dx('lai.noWebgpu'));
@@ -132,7 +134,9 @@
     if (L.state === 'loading') {
       body = `<div class="ailoc-row"><span class="spin" aria-hidden="true"></span><span id="ailoc-progress" role="status">${h(L.progress)}</span><button type="button" class="btn g2" onclick="aiLocalStop()">${h(dx('loc.cancel'))}</button></div>`;
     } else if (active()) {
-      body = `<div class="ailoc-row"><span class="ailoc-dot" aria-hidden="true"></span><span role="status">${h(dx('loc.active', {model: model ? model.label : '', n: L.used}))}</span><button type="button" class="btn g2" onclick="aiLocalStop()">${h(dx('loc.back'))}</button></div>`;
+      body = `<div class="ailoc-row"><span class="ailoc-dot" aria-hidden="true"></span><span role="status">${h(dx('loc.active', {model: model ? model.label : ''}))}</span><button type="button" class="btn g2" onclick="aiLocalStop()">${h(dx('loc.back'))}</button></div>`;
+    } else if (model && L.used >= LIMIT) {
+      body = `<div class="ailoc-row"><a class="btn" href="${APP}" target="_blank" rel="noopener">${h(dx('loc.getApp'))}</a></div>`;
     } else if (model) {
       body = `<p>${h(dx('loc.found', {model: model.label}))}</p><div class="ailoc-row"><button type="button" class="btn" onclick="aiLocalStart()">${h(dx('loc.use'))}</button><button type="button" class="btn g2" onclick="aiLocalForget()">${h(dx('loc.forget'))}</button></div><p class="mute">${h(dx('loc.loadNote'))}</p>`;
     } else {
