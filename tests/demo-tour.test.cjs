@@ -80,3 +80,14 @@ test('index.html loads the tour and the native preview', () => {
   for (const file of ['demo/tour.css', 'demo/native-preview.css', 'demo/ai-demo.css']) assert.ok(index.includes(`href='${file}'`), file);
   assert.ok(index.indexOf("src='src/store-linux.js'") < index.indexOf("src='demo/tour.js'"), 'tour after the store');
 });
+
+test('native preview: the five navigation styles and layout options of the native beta', () => {
+  const np = read('demo/native-preview.js'), css = read('demo/native-preview.css');
+  assert.match(np, /const NAVS = \['sidebar', 'rail', 'bar', 'bottom', 'dock'\]/);
+  assert.match(np, /const LKEY = 'am_native_preview_layout_v1'/);
+  // Same presets as native/src/config.rs.
+  assert.match(np, /compact: \[168, 52, 16, 6\]/);
+  assert.match(np, /rund: \[28, 28, 18, 18\]/);
+  for (const n of ['sidebar', 'rail', 'bar', 'bottom']) assert.match(css, new RegExp(`\\.np-n-${n} \\.np-mid`), n);
+  assert.match(np, /class="np-item [^`]*data-i="\$\{i\}"/, 'every style keeps np-item/data-i for the keyboard');
+});

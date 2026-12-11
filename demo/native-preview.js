@@ -29,6 +29,29 @@
   const DOCK = [['store', 'store', 'np.nav.store'], ['search', 'search', 'np.nav.search'], ['installed', 'box', 'np.nav.installed'], ['updates', 'up', 'np.nav.updates'],
     ['ai', 'spark', 'np.nav.ai'], ['run', 'play', 'np.nav.run'], ['home', 'home', 'np.nav.home'], ['settings', 'sl', 'np.nav.settings'], ['keys', 'kb', 'np.nav.keys']];
 
+  // Layout options of the native beta (native/src/config.rs, same as src/themes.js):
+  // navigation style, density preset, corner preset and visible areas.
+  const LKEY = 'am_native_preview_layout_v1';
+  const NAVS = ['sidebar', 'rail', 'bar', 'bottom', 'dock'];
+  const NAV_ICON = {sidebar: 'grid', rail: 'store', bar: 'up', bottom: 'dl', dock: 'home'};
+  const DENSITY = {hub: [200, 64, 26, 14], normal: [248, 64, 30, 16], compact: [168, 52, 16, 6]}; // side, header, padding, gap
+  const CORNERS = {eckig: [0, 0, 0, 0], klein: [6, 6, 4, 4], mittel: [12, 12, 8, 8], gross: [20, 14, 10, 12], rund: [28, 28, 18, 18]}; // window, cards, buttons, inputs
+  const CORNER_LABEL = {eckig: 'corner.square', klein: 'corner.small', mittel: 'corner.medium', gross: 'corner.large', rund: 'corner.round'};
+  const LDEF = {nav: 'dock', density: 'hub', corners: 'gross', logo: true, subtitle: true, footer: true};
+  const L = Object.assign({}, LDEF);
+  try {
+    const v = JSON.parse(localStorage.getItem(LKEY) || '{}') || {};
+    if (NAVS.includes(v.nav)) L.nav = v.nav;
+    if (DENSITY[v.density]) L.density = v.density;
+    if (CORNERS[v.corners]) L.corners = v.corners;
+    for (const k of ['logo', 'subtitle', 'footer']) if (typeof v[k] === 'boolean') L[k] = v[k];
+  } catch (_) { /* private mode or broken value: defaults */ }
+  const saveLayout = () => { try { localStorage.setItem(LKEY, JSON.stringify(L)); } catch (_) { /* private mode */ } };
+  function layoutVars() {
+    const [side, hh, pad, gap] = DENSITY[L.density], [wr, cr, br, ir] = CORNERS[L.corners];
+    return `;--np-side:${side}px;--np-hh:${hh}px;--np-pad:${pad}px;--np-gap:${gap}px;--np-wr:${wr}px;--np-cr:${cr}px;--np-br:${br}px;--np-ir:${ir}px`;
+  }
+
   const N = {on: false, enter: false, shown: '', page: 'store', q: '', section: 'popular', surface: 'glass', light: false, modal: false, updates: null, opener: null};
   let root = null, unsub = null;
   const store = () => window.AppmenuLinuxStoreDemo || {apps: []};
@@ -101,8 +124,16 @@
     return `<h1>${h(dx('np.home.title'))}</h1><p class="np-mute">${h(dx('np.home.body'))}</p>
       <div class="np-tiles">${tiles.map(d => `<button type="button" class="np-tile" onclick="npGo('${d[0]}')">${icon(d[1], 22)}<span>${h(dx(d[2]))}</span></button>`).join('')}</div>`;
   }
+  function layoutSettings() {
+    const chip = (on, click, text) => `<button type="button" class="np-chip ${on ? 'on' : ''}" aria-pressed="${on}" onclick="${click}">${h(text)}</button>`;
+    const check = (k, label) => `<label class="np-check"><input type="checkbox" ${L[k] ? 'checked' : ''} onchange="npLayout('${k}',this.checked)"> ${h(ct(label))}</label>`;
+    return `<h2>${h(ct('layout.navigation'))}</h2><div class="np-navcards">${NAVS.map(n => `<button type="button" class="np-navcard ${L.nav === n ? 'on' : ''}" aria-pressed="${L.nav === n}" onclick="npLayout('nav','${n}')"><b>${icon(NAV_ICON[n], 18)}${h(ct('layout.card.' + n))}</b><small>${h(ct('layout.card.' + n + '.desc'))}</small></button>`).join('')}</div>
+      <h2>${h(ct('layout.density'))}</h2><div class="np-chips">${Object.keys(DENSITY).map(d => chip(L.density === d, `npLayout('density','${d}')`, ct('layout.' + d))).join('')}</div>
+      <h2>${h(ct('layout.corners'))}</h2><div class="np-chips">${Object.keys(CORNERS).map(c => chip(L.corners === c, `npLayout('corners','${c}')`, ct(CORNER_LABEL[c]))).join('')}</div>
+      <h2>${h(ct('layout.areas'))}</h2>${check('logo', 'layout.logo')}${check('subtitle', 'layout.subtitle')}${check('footer', 'layout.footer')}`;
+  }
   function settingsPage() {
-    return `<h1>${h(dx('np.nav.settings'))}</h1><h2>${h(dx('np.set.theme'))}</h2>
+    return `<h1>${h(dx('np.nav.settings'))}</h1>${layoutSettings()}<h2>${h(dx('np.set.theme'))}</h2>
       <div class="np-chips">${Object.entries(SURFACES).map(([k, label]) => `<button type="button" class="np-chip ${N.surface === k ? 'on' : ''}" aria-pressed="${N.surface === k}" onclick="npSurface('${k}')">${h(ct(label))}</button>`).join('')}</div>
       <label class="np-check"><input type="checkbox" ${N.light ? 'checked' : ''} onchange="npLight(this.checked)"> ${h(dx('np.set.mode'))}</label>
       <h2>${h(ct('settings.language'))}</h2><div class="np-chips">${['en', 'de', 'fr'].map(l => `<button type="button" class="np-chip ${lang() === l ? 'on' : ''}" aria-pressed="${lang() === l}" onclick="npLang('${l}')">${l.toUpperCase()}</button>`).join('')}</div>
@@ -121,26 +152,38 @@
       <button type="button" class="np-secondary" id="np-keys-close" onclick="npKeys(false)">${h(ct('action.close'))}</button></div></div>`;
   }
 
+  // Navigation markup for the chosen style. Every entry keeps class np-item and
+  // data-i, so the arrow keys and the keyboard help work the same in all styles.
+  function navMarkup(active) {
+    const item = ([key, ico, label], i) => `<button type="button" class="np-item ${active === key ? 'on' : ''}" ${active === key ? 'aria-current="page"' : ''} data-i="${i}" tabindex="${active === key ? 0 : -1}" title="${h(dx(label))}" onclick="npGo('${key}')">${icon(ico, 20)}<span>${h(dx(label))}</span></button>`;
+    const items = DOCK.map(item);
+    if (L.nav === 'dock') return `<div class="np-dockwrap" role="navigation" aria-label="${h(dx('np.dock'))}"><div class="np-dock" role="toolbar" aria-label="${h(dx('np.dock'))}">${items.join('')}</div></div>`;
+    // Sidebar and rail: the overview group, settings and keys at the bottom (native/src/view.rs).
+    const body = L.nav === 'sidebar' || L.nav === 'rail'
+      ? items.slice(0, 6).join('') + (L.nav === 'sidebar' ? `<span class="np-lab">${h(dx('np.nav.home'))}</span>` : '<span class="np-gap"></span>') + items[6] + '<span class="np-grow"></span>' + items.slice(7).join('')
+      : items.join('');
+    return `<nav class="np-nav" role="toolbar" aria-label="${h(dx('np.dock'))}">${body}</nav>`;
+  }
+
   function render(focusPage) {
     if (!N.on || !root) return;
     const page = PAGES[N.page] ? N.page : 'store';
     const active = N.page === 'search' ? 'store' : page;
     const surfaceName = ct(SURFACES[N.surface] || SURFACES.glass);
-    root.setAttribute('style', palette());
+    root.setAttribute('style', palette() + layoutVars());
     // Motion classes: np-enter while the window opens, np-turn when the page changed
     // (the content fades up, the dock item settles). Plain re-renders stay still.
     const turned = N.shown !== page && N.shown !== '';
     N.shown = page;
-    root.className = 'np-root' + (N.light ? ' np-light' : '') + ' np-s-' + N.surface + (N.enter ? ' np-enter' : '') + (turned ? ' np-turn' : '');
+    root.className = 'np-root' + (N.light ? ' np-light' : '') + ' np-s-' + N.surface + ' np-n-' + L.nav + (L.footer ? '' : ' np-nofoot') + (N.enter ? ' np-enter' : '') + (turned ? ' np-turn' : '');
     root.innerHTML = `<div class="np-win" role="application" aria-roledescription="${h(dx('np.badge'))}">
       <div class="np-banner" role="note"><span class="np-badge">${h(dx('np.badge'))}</span><span class="np-banner-t">${h(dx('np.banner'))}</span><button type="button" class="np-secondary" id="np-back" onclick="npOff()">${h(dx('np.back'))}</button></div>
-      <header class="np-top"><span class="np-logo">${icon('grid', 26)}<b>appmenu</b></span><span class="np-vl"></span><span class="np-sub">Linux</span><span class="np-sp"></span>
+      <header class="np-top"><span class="np-logo">${L.logo ? icon('grid', 26) : ''}<b>appmenu</b></span>${L.subtitle ? '<span class="np-vl"></span><span class="np-sub">Linux</span>' : ''}<span class="np-sp"></span>
         <span class="np-loc">${icon('lap', 15)}${h(dx('np.local'))}</span>
         <button type="button" class="np-ib" onclick="npLight(!${N.light})" aria-label="${h(dx('np.set.mode'))}" title="${h(dx('np.set.mode'))}">${icon(N.light ? 'circ' : 'sun', 20)}</button>
         <button type="button" class="np-ib" onclick="npGo('settings')" aria-label="${h(dx('np.nav.settings'))}" title="${h(dx('np.nav.settings'))}">${icon('sl', 20)}</button></header>
-      <div class="np-mid"><main class="np-main" id="np-main" tabindex="-1">${PAGES[page]()}</main>
-        <div class="np-dockwrap" role="navigation" aria-label="${h(dx('np.dock'))}"><div class="np-dock" role="toolbar" aria-label="${h(dx('np.dock'))}">${DOCK.map(([key, ico, label], i) => `<button type="button" class="np-item ${active === key ? 'on' : ''}" ${active === key ? 'aria-current="page"' : ''} data-i="${i}" tabindex="${active === key || (active === 'store' && key === 'store') ? 0 : -1}" onclick="npGo('${key}')">${icon(ico, 20)}<span>${h(dx(label))}</span></button>`).join('')}</div></div></div>
-      <footer class="np-foot"><span>${h(dx('np.foot'))}</span><span class="np-fm">${h(dx('np.footKeys'))}</span><span class="np-fr">${h(surfaceName)}</span></footer>
+      <div class="np-mid"><main class="np-main" id="np-main" tabindex="-1">${PAGES[page]()}</main>${navMarkup(active)}</div>
+      ${L.footer ? `<footer class="np-foot"><span>${h(dx('np.foot'))}</span><span class="np-fm">${h(dx('np.footKeys'))}</span><span class="np-fr">${h(surfaceName)}</span></footer>` : ''}
     </div>${keysModal()}`;
     if (focusPage) document.getElementById('np-main')?.focus({preventScroll: true});
     if (N.modal) setTimeout(() => document.getElementById('np-keys-close')?.focus(), 0);
@@ -157,6 +200,14 @@
   window.npSection = s => { N.section = s; N.q = ''; render(); };
   window.npSurface = s => { if (PAL[s]) { N.surface = s; render(); } };
   window.npLight = on => { N.light = !!on; render(); };
+  window.npLayout = (key, value) => {
+    if (key === 'nav' && NAVS.includes(value)) L.nav = value;
+    else if (key === 'density' && DENSITY[value]) L.density = value;
+    else if (key === 'corners' && CORNERS[value]) L.corners = value;
+    else if (['logo', 'subtitle', 'footer'].includes(key)) L[key] = !!value;
+    else return;
+    saveLayout(); render();
+  };
   window.npLang = l => { if (window.AppmenuI18n) AppmenuI18n.setLocale(l); };
   window.npKeys = open => { N.modal = !!open; render(); if (!open) root.querySelector(`.np-item[data-i="${DOCK.findIndex(d => d[0] === 'keys')}"]`)?.focus(); };
   window.npDemo = () => toast(dx('np.demo'));
