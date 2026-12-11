@@ -73,6 +73,16 @@ fn validate_selection(ids: &[String], known: &HashSet<String>) -> Result<(), Str
     Ok(())
 }
 
+/// Adds search hits to the packages this session may install. After about 35
+/// searches the list would pass 512 entries: start a fresh list then (like the
+/// Flatpak store) instead of refusing every further search until a restart.
+fn remember_packages(known: &mut HashSet<String>, found: Vec<String>) {
+    if known.len() + found.iter().filter(|id| !known.contains(*id)).count() > 512 {
+        known.clear();
+    }
+    known.extend(found);
+}
+
 fn env_or(k: &str) -> String {
     std::env::var(k).unwrap_or_default()
 }
@@ -154,10 +164,7 @@ async fn search(q: String, state: State<'_, AppState>) -> Result<Value, String> 
         .known_packages
         .lock()
         .map_err(|_| "Interner Fehler.".to_string())?;
-    if known.len() + found.iter().filter(|id| !known.contains(*id)).count() > 512 {
-        return Err("Zu viele Pakete in dieser Sitzung. Bitte Appmenu neu starten.".into());
-    }
-    known.extend(found);
+    remember_packages(&mut known, found);
     Ok(result)
 }
 
@@ -746,6 +753,20 @@ mod safety_regressions {
         let many: Vec<String> = (0..11).map(|i| format!("Vendor.App{i}")).collect();
         let all = many.iter().cloned().collect();
         assert!(validate_selection(&many, &all).is_err());
+    }
+
+    #[test]
+    fn long_sessions_keep_searching() {
+        let mut known = HashSet::new();
+        for search in 0..100 {
+            let found: Vec<String> = (0..15).map(|i| format!("Vendor.App{search}x{i}")).collect();
+            remember_packages(&mut known, found.clone());
+            assert!(validate_selection(&found[..10], &known).is_ok());
+            assert!(known.len() <= 512);
+        }
+        let before = known.len();
+        remember_packages(&mut known, vec!["Vendor.App99x0".into()]);
+        assert_eq!(known.len(), before);
     }
 
     #[test]
