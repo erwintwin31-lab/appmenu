@@ -233,6 +233,266 @@ fn os_available_ram_mb() -> Option<u64> {
     None
 }
 
+// ------------------------------------------------------------ hardware
+
+/// One graphics adapter. `vram_mb` is only set when it could be read
+/// reliably; a missing value means "unknown", never "none".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gpu {
+    pub name: String,
+    pub driver: Option<String>,
+    pub vram_mb: Option<u64>,
+}
+
+impl Gpu {
+    pub fn to_value(&self) -> Value {
+        json!({"name": self.name, "driver": self.driver, "vram_mb": self.vram_mb})
+    }
+}
+
+/// A Linux DRM card from `/sys/class/drm/cardN/device`: PCI vendor id,
+/// kernel driver and, for amdgpu, `mem_info_vram_total` in bytes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn drm_gpu(vendor: &str, driver: Option<&str>, vram_bytes: Option<&str>) -> Gpu {
+    let name = match vendor.trim().to_ascii_lowercase().as_str() {
+        "0x10de" => "NVIDIA".to_string(),
+        "0x1002" => "AMD".to_string(),
+        "0x8086" => "Intel".to_string(),
+        other => format!("GPU {other}"),
+    };
+    Gpu {
+        name,
+        driver: driver.map(str::to_string).filter(|d| !d.is_empty()),
+        vram_mb: vram_bytes
+            .and_then(|b| b.trim().parse::<u64>().ok())
+            .map(|b| b / 1_048_576)
+            .filter(|mb| *mb > 0),
+    }
+}
+
+/// `nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits`
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn parse_nvidia_smi(out: &str) -> Vec<Gpu> {
+    out.lines()
+        .filter_map(|line| {
+            let mut parts = line.split(',').map(str::trim);
+            let name = parts.next().filter(|n| !n.is_empty())?;
+            let vram = parts.next().and_then(|m| m.parse::<u64>().ok());
+            let driver = parts.next().filter(|d| !d.is_empty());
+            Some(Gpu {
+                name: name.chars().take(120).collect(),
+                driver: driver.map(|d| format!("nvidia {d}")),
+                vram_mb: vram.filter(|mb| *mb > 0),
+            })
+        })
+        .take(8)
+        .collect()
+}
+
+/// `Get-CimInstance Win32_VideoController | Select Name,DriverVersion,AdapterRAM | ConvertTo-Json`
+/// gives one object or an array. AdapterRAM is a 32-bit value and stops at
+/// 4 GiB, so anything at that limit counts as unknown.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn parse_win_video(json_text: &str) -> Vec<Gpu> {
+    let Ok(v) = serde_json::from_str::<Value>(json_text) else {
+        return Vec::new();
+    };
+    let items = match v {
+        Value::Array(items) => items,
+        Value::Object(_) => vec![v],
+        _ => Vec::new(),
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = item["Name"].as_str().filter(|n| !n.trim().is_empty())?;
+            let vram = item["AdapterRAM"]
+                .as_u64()
+                .filter(|b| *b > 0 && *b < 4_294_967_295)
+                .map(|b| b / 1_048_576)
+                .filter(|mb| *mb < 4095);
+            Some(Gpu {
+                name: name.trim().chars().take(120).collect(),
+                driver: item["DriverVersion"].as_str().map(str::to_string),
+                vram_mb: vram,
+            })
+        })
+        .take(8)
+        .collect()
+}
+
+/// Runs a diagnostic tool and gives up after `secs`; a missing tool or a
+/// timeout simply means "no extra information".
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+fn tool_output(cmd: &mut std::process::Command, secs: u64) -> Option<String> {
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) | Err(_) => return None,
+            Ok(None) if std::time::Instant::now() > deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+    let mut out = String::new();
+    use std::io::Read;
+    child.stdout?.take(65_536).read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+#[cfg(target_os = "linux")]
+pub fn detect_gpus() -> Vec<Gpu> {
+    let mut gpus = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
+        return gpus;
+    };
+    let mut cards: Vec<_> = entries
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| {
+            n.strip_prefix("card")
+                .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
+        })
+        .collect();
+    cards.sort();
+    for card in cards {
+        let dev = std::path::Path::new("/sys/class/drm")
+            .join(&card)
+            .join("device");
+        let Ok(vendor) = std::fs::read_to_string(dev.join("vendor")) else {
+            continue;
+        };
+        let driver = std::fs::read_link(dev.join("driver"))
+            .ok()
+            .and_then(|p| p.file_name().map(|f| f.to_string_lossy().to_string()));
+        let vram = std::fs::read_to_string(dev.join("mem_info_vram_total")).ok();
+        gpus.push(drm_gpu(&vendor, driver.as_deref(), vram.as_deref()));
+    }
+    if gpus.iter().any(|g| g.name == "NVIDIA") {
+        let smi = tool_output(
+            std::process::Command::new("nvidia-smi").args([
+                "--query-gpu=name,memory.total,driver_version",
+                "--format=csv,noheader,nounits",
+            ]),
+            3,
+        )
+        .map(|o| parse_nvidia_smi(&o))
+        .unwrap_or_default();
+        if !smi.is_empty() {
+            gpus.retain(|g| g.name != "NVIDIA");
+            gpus.extend(smi);
+        }
+    }
+    gpus
+}
+
+#[cfg(windows)]
+pub fn detect_gpus() -> Vec<Gpu> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    tool_output(
+        std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,AdapterRAM | ConvertTo-Json -Compress",
+            ])
+            .creation_flags(CREATE_NO_WINDOW),
+        8,
+    )
+    .map(|o| parse_win_video(&o))
+    .unwrap_or_default()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn detect_gpus() -> Vec<Gpu> {
+    Vec::new()
+}
+
+/// Total memory in MiB (`MemTotal` on Linux).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn parse_meminfo_total(text: &str) -> Option<u64> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map(|kb| kb / 1024)
+}
+
+#[cfg(target_os = "linux")]
+pub fn total_ram_mb() -> Option<u64> {
+    parse_meminfo_total(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn total_ram_mb() -> Option<u64> {
+    None
+}
+
+/// Larger optional model for strong devices (#28): only with plenty of free
+/// memory and a graphics card whose memory could actually be read.
+pub const STRONG_MODEL: &str = "phi4-mini:3.8b";
+
+/// The RAM recommendation plus what the graphics check adds: whether VRAM
+/// was verified, and Phi-4-mini as an optional alternative on strong devices.
+pub fn recommend_with_hardware(ram_mb: Option<u64>, installed: &[String], gpus: &[Gpu]) -> Value {
+    let mut v = recommend_model(ram_mb, installed);
+    let vram = gpus.iter().filter_map(|g| g.vram_mb).max();
+    v["gpu_verified"] = json!(vram.is_some());
+    v["gpu_vram_mb"] = json!(vram);
+    let strong = ram_mb.is_some_and(|r| r >= 12_288) && vram.is_some_and(|m| m >= 6_144);
+    v["alternatives"] = if strong {
+        json!([{
+            "model": STRONG_MODEL,
+            "installed": installed.iter().any(|m| m == STRONG_MODEL || m == "phi4-mini:latest" || m == "phi4-mini"),
+            "reason": "Optional for strong devices. Not evaluated on this device."
+        }])
+    } else {
+        json!([])
+    };
+    v
+}
+
+/// Request for a short trial answer that shows the model loads and replies.
+pub fn trial_request(model: &str) -> Value {
+    json!({
+        "model": model,
+        "stream": false,
+        "think": false,
+        "options": {"temperature": 0, "num_predict": 16},
+        "messages": [{"role": "user", "content": "Reply with the single word OK."}]
+    })
+}
+
+/// Trial run with an installed model only; returns the time and a short
+/// excerpt of the reply. The reply is never used for anything else.
+pub fn trial_model(model: &str, installed: &[String]) -> Result<Value, String> {
+    if !installed.iter().any(|m| m == model) {
+        return Err("model_missing".into());
+    }
+    let started = std::time::Instant::now();
+    let reply = ask_ollama(&trial_request(model))?;
+    let excerpt: String = reply.trim().chars().take(80).collect();
+    Ok(json!({
+        "model": model,
+        "ok": !excerpt.is_empty(),
+        "ms": started.elapsed().as_millis() as u64,
+        "reply": excerpt
+    }))
+}
+
 // ------------------------------------------------------------ overview
 
 /// Local Ollama only; nothing leaves the computer.
@@ -666,5 +926,87 @@ mod tests {
         assert!(OLLAMA.starts_with("http://127.0.0.1:"));
         let long = source_text("A", "", &"x".repeat(5000));
         assert_eq!(long.chars().count(), 1500);
+    }
+    #[test]
+    fn drm_cards_name_vendor_driver_and_amd_vram() {
+        let amd = drm_gpu("0x1002\n", Some("amdgpu"), Some("8573157376\n"));
+        assert_eq!(
+            amd,
+            Gpu {
+                name: "AMD".into(),
+                driver: Some("amdgpu".into()),
+                vram_mb: Some(8176)
+            }
+        );
+        let intel = drm_gpu("0x8086", Some("i915"), None);
+        assert_eq!((intel.name.as_str(), intel.vram_mb), ("Intel", None));
+        assert_eq!(drm_gpu("0x1af4", None, Some("x")).name, "GPU 0x1af4");
+    }
+
+    #[test]
+    fn nvidia_smi_lines_are_parsed() {
+        let g = parse_nvidia_smi("NVIDIA GeForce RTX 3060, 12288, 550.54.14\n\nbroken\n");
+        assert_eq!(g.len(), 2);
+        assert_eq!(
+            g[0],
+            Gpu {
+                name: "NVIDIA GeForce RTX 3060".into(),
+                driver: Some("nvidia 550.54.14".into()),
+                vram_mb: Some(12288)
+            }
+        );
+        assert_eq!(g[1].vram_mb, None);
+    }
+
+    #[test]
+    fn windows_video_controllers_treat_the_4gib_cap_as_unknown() {
+        let one = parse_win_video(
+            r#"{"Name":"Intel(R) UHD Graphics","DriverVersion":"31.0.101","AdapterRAM":1073741824}"#,
+        );
+        assert_eq!(one[0].vram_mb, Some(1024));
+        let many = parse_win_video(
+            r#"[{"Name":"NVIDIA GeForce RTX 4070","DriverVersion":"32.0","AdapterRAM":4293918720},{"Name":" ","AdapterRAM":1}]"#,
+        );
+        assert_eq!(many.len(), 1);
+        assert_eq!(many[0].vram_mb, None);
+        assert!(parse_win_video("not json").is_empty());
+    }
+
+    #[test]
+    fn strong_model_needs_ram_and_verified_vram() {
+        let big = [Gpu {
+            name: "AMD".into(),
+            driver: None,
+            vram_mb: Some(8192),
+        }];
+        let small = [Gpu {
+            name: "Intel".into(),
+            driver: None,
+            vram_mb: None,
+        }];
+        let v = recommend_with_hardware(Some(16_384), &[], &big);
+        assert_eq!(v["model"], "qwen3:4b");
+        assert_eq!(v["gpu_verified"], true);
+        assert_eq!(v["alternatives"][0]["model"], STRONG_MODEL);
+        assert_eq!(v["automatically_selected"], false);
+        let v = recommend_with_hardware(Some(16_384), &[], &small);
+        assert_eq!(v["gpu_verified"], false);
+        assert_eq!(v["alternatives"], json!([]));
+        assert_eq!(
+            recommend_with_hardware(Some(8_000), &[], &big)["alternatives"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn meminfo_total_and_trial_request() {
+        assert_eq!(
+            parse_meminfo_total("MemTotal:       16303100 kB\nMemAvailable: 1 kB"),
+            Some(15920)
+        );
+        let r = trial_request("qwen3:1.7b");
+        assert_eq!(r["options"]["num_predict"], 16);
+        assert_eq!(r["stream"], false);
+        assert_eq!(trial_model("qwen3:1.7b", &[]).unwrap_err(), "model_missing");
     }
 }
