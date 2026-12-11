@@ -291,6 +291,8 @@ pub struct StoreState {
     /// Search results with the same app from several sources merged (filter "All").
     pub merged: Vec<AppItem>,
     pub searching: bool,
+    /// The query whose results are awaited; answers to older searches are dropped.
+    pub pending: Option<String>,
     pub src: Option<Source>,
     pub selected: Vec<AppItem>,
     pub error: Option<String>,
@@ -586,6 +588,8 @@ impl State {
                 }
             }
             Message::Section(s) => {
+                self.store.pending = None;
+                self.store.searching = false;
                 self.store.results = None;
                 self.store.query.clear();
                 let t = self.load_section(s);
@@ -599,6 +603,7 @@ impl State {
                     return Task::none();
                 }
                 self.store.searching = true;
+                self.store.pending = Some(q.clone());
                 self.store.error = None;
                 let mut cmds = vec![args(&["search", &q])];
                 if LINUX {
@@ -630,6 +635,11 @@ impl State {
                 }
             }
             Message::Searched(q, results) => {
+                // A slower, older search must not replace the newer results.
+                if self.store.pending.as_deref() != Some(q.as_str()) {
+                    return Task::none();
+                }
+                self.store.pending = None;
                 self.store.searching = false;
                 let mut items = Vec::new();
                 let mut values = Vec::new();
@@ -1276,6 +1286,22 @@ mod tests {
         );
         assert_eq!(Page::Category("dat").nav_key(), "cat:dat");
         assert_eq!(Page::Settings.nav_key(), "settings");
+    }
+
+    #[test]
+    fn older_search_results_do_not_replace_newer_ones() {
+        let (mut s, _) = State::boot();
+        let found = |id: &str| vec![Ok(serde_json::json!({"items": [{"id": id, "nm": id}]}))];
+        for q in ["gimp", "krita"] {
+            s.store.query = q.into();
+            let _ = s.update(Message::Submit);
+        }
+        let _ = s.update(Message::Searched("krita".into(), found("org.kde.krita")));
+        let _ = s.update(Message::Searched("gimp".into(), found("org.gimp.GIMP")));
+        let (q, items) = s.store.results.as_ref().expect("results");
+        assert_eq!(q, "krita");
+        assert_eq!(items[0].id, "org.kde.krita");
+        assert!(!s.store.searching);
     }
 
     fn item(v: serde_json::Value) -> AppItem {
