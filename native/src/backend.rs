@@ -112,15 +112,25 @@ pub async fn icon(url: String) -> Result<Vec<u8>, String> {
     if !ICON_HOSTS.iter().any(|h| url.starts_with(h)) {
         return Err("icon host not allowed".into());
     }
+    // One client for all icons: a blocking client starts its own runtime
+    // thread and connection pool, so a page of 30 icons used to mean 30
+    // runtimes and 30 TLS handshakes with the same host.
+    static CLIENT: std::sync::OnceLock<Option<reqwest::blocking::Client>> =
+        std::sync::OnceLock::new();
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
         let res = (|| {
             use std::io::Read;
-            let client = reqwest::blocking::Client::builder()
-                .timeout(std::time::Duration::from_secs(20))
-                .user_agent("appmenu-native")
-                .build()
-                .map_err(|e| e.to_string())?;
+            let client = CLIENT
+                .get_or_init(|| {
+                    reqwest::blocking::Client::builder()
+                        .timeout(std::time::Duration::from_secs(20))
+                        .user_agent("appmenu-native")
+                        .build()
+                        .ok()
+                })
+                .as_ref()
+                .ok_or("HTTP client could not be created")?;
             let resp = client.get(&url).send().map_err(|e| e.to_string())?;
             if !resp.status().is_success() {
                 return Err(format!("HTTP {}", resp.status()));
@@ -180,7 +190,7 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
         if !found {
             continue;
         }
-        Command::new(bin)
+        let mut child = Command::new(bin)
             .args(pre)
             .args(&inner)
             .stdin(Stdio::null())
@@ -188,6 +198,11 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
+        // Reap the terminal when it closes, or it stays a zombie process
+        // until the native beta exits.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         return Ok(bin.to_string());
     }
     Err("no terminal".into())

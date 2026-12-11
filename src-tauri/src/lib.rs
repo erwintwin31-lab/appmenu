@@ -5,7 +5,7 @@ use std::io::Read;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use tauri::{Manager, State};
 
 mod ai;
@@ -24,10 +24,10 @@ mod terminal;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod win_store;
 
-use ai::{parse_ollama_tags, recommend_model, validate_quotes, TrustedSource};
+use ai::{recommend_model, validate_quotes, TrustedSource};
 use packages::{
-    clean_lines, parse_table, preflight_user_installer, user_installer_args, valid_id,
-    winget_command, winget_failure, winget_version,
+    clean_lines, output_within, parse_table, preflight_user_installer, user_installer_args,
+    valid_id, winget_command, winget_failure, winget_version, QUERY_LIMIT,
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -73,6 +73,16 @@ fn validate_selection(ids: &[String], known: &HashSet<String>) -> Result<(), Str
         return Err("Pakete müssen aus einer erfolgreichen Suche dieser Sitzung stammen.".into());
     }
     Ok(())
+}
+
+/// Adds search hits to the packages this session may install. After about 35
+/// searches the list would pass 512 entries: start a fresh list then (like the
+/// Flatpak store) instead of refusing every further search until a restart.
+fn remember_packages(known: &mut HashSet<String>, found: Vec<String>) {
+    if known.len() + found.iter().filter(|id| !known.contains(*id)).count() > 512 {
+        known.clear();
+    }
+    known.extend(found);
 }
 
 fn env_or(k: &str) -> String {
@@ -156,17 +166,14 @@ async fn search(q: String, state: State<'_, AppState>) -> Result<Value, String> 
         .known_packages
         .lock()
         .map_err(|_| "Interner Fehler.".to_string())?;
-    if known.len() + found.iter().filter(|id| !known.contains(*id)).count() > 512 {
-        return Err("Zu viele Pakete in dieser Sitzung. Bitte Appmenu neu starten.".into());
-    }
-    known.extend(found);
+    remember_packages(&mut known, found);
     Ok(result)
 }
 
 fn winget_search(q: &str) -> Result<Value, String> {
     {
-        let out = winget_command()?
-            .args([
+        let out = output_within(
+            winget_command()?.args([
                 "search",
                 "--query",
                 q,
@@ -174,9 +181,10 @@ fn winget_search(q: &str) -> Result<Value, String> {
                 "winget",
                 "--accept-source-agreements",
                 "--disable-interactivity",
-            ])
-            .output()
-            .map_err(|e| format!("winget konnte nicht gestartet werden: {e}"))?;
+            ]),
+            QUERY_LIMIT,
+            "winget",
+        )?;
         if !out.status.success() {
             if out.status.code().map(|c| c as u32) == Some(0x8a15_0014) {
                 return Ok(json!({ "items": [] }));
@@ -366,26 +374,24 @@ fn job(id: String, state: State<'_, AppState>) -> Result<Value, String> {
 #[tauri::command]
 async fn ai_models() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| -> Result<Value, String> {
-        let response = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .build()
-            .map_err(|_| "Ollama-Client konnte nicht erstellt werden.".to_string())?
-            .get("http://127.0.0.1:11434/api/tags")
-            .send()
-            .map_err(|_| "Ollama ist nicht erreichbar.".to_string())?;
-
-        if !response.status().is_success() {
-            return Err("Ollama hat einen Fehler gemeldet.".into());
-        }
-
-        let body = response
-            .text()
-            .map_err(|_| "Ollama-Antwort konnte nicht gelesen werden.".to_string())?;
-        let models = parse_ollama_tags(&body)?;
+        // Shared with the CLI: no proxy for 127.0.0.1, no redirects, bounded body.
+        let models = ai::installed_models().map_err(|e| ollama_error(&e))?;
         Ok(json!({ "models": models }))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// German texts (mapped to UI keys in `src/i18n/backend-errors.js`) for the
+/// error codes of [`ai::installed_models`].
+fn ollama_error(code: &str) -> String {
+    match code {
+        "client" => "Ollama-Client konnte nicht erstellt werden.".into(),
+        "offline" => "Ollama ist nicht erreichbar.".into(),
+        "status" => "Ollama hat einen Fehler gemeldet.".into(),
+        "read" => "Ollama-Antwort konnte nicht gelesen werden.".into(),
+        other => other.into(),
+    }
 }
 
 /// Works without Ollama too: the recommendation then says a download is needed.
@@ -758,6 +764,20 @@ mod safety_regressions {
         let many: Vec<String> = (0..11).map(|i| format!("Vendor.App{i}")).collect();
         let all = many.iter().cloned().collect();
         assert!(validate_selection(&many, &all).is_err());
+    }
+
+    #[test]
+    fn long_sessions_keep_searching() {
+        let mut known = HashSet::new();
+        for search in 0..100 {
+            let found: Vec<String> = (0..15).map(|i| format!("Vendor.App{search}x{i}")).collect();
+            remember_packages(&mut known, found.clone());
+            assert!(validate_selection(&found[..10], &known).is_ok());
+            assert!(known.len() <= 512);
+        }
+        let before = known.len();
+        remember_packages(&mut known, vec!["Vendor.App99x0".into()]);
+        assert_eq!(known.len(), before);
     }
 
     #[test]

@@ -308,6 +308,10 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
 }
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 struct Captured { status: ExitStatus, stdout: String, stderr: String }
+/// Visible runs (`progress`) are installs, updates and removals. Like the Linux store
+/// (`run_live`) they get at least 30 minutes: the per-process `--timeout` (default 120 s,
+/// 300 s from the native beta) must not kill an installer halfway through.
+fn time_limit(timeout: Duration, progress: bool) -> Duration { if progress { timeout.max(Duration::from_secs(1800)) } else { timeout } }
 // Bounded simultaneous pipe readers prevent child-process deadlocks and unbounded capture.
 fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captured> {
     ctx.check()?;
@@ -330,24 +334,27 @@ fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captu
     if let Some(r) = child.stderr.take() { pump(r, true, tx.clone()) }
     drop(tx);
     let start = Instant::now();
+    let limit = time_limit(ctx.timeout, progress);
     let mut out = Vec::new();
     let mut err = Vec::new();
     let mut status = None;
     let mut drained = false;
     loop {
-        let problem = if ctx.cancel.load(Ordering::Acquire) { Some((130, "Abgebrochen")) } else if start.elapsed() > ctx.timeout { Some((124, "Zeitlimit erreicht")) } else { None };
+        let problem = if ctx.cancel.load(Ordering::Acquire) { Some((130, "Abgebrochen")) } else if start.elapsed() > limit { Some((124, "Zeitlimit erreicht")) } else { None };
         if let Some((code, message)) = problem {
             let _ = child.kill(); let _ = child.wait();
             return Err(Failure {code,message:format!("{message}; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.")});
         }
         match rx.recv_timeout(Duration::from_millis(40)) {
             Ok((is_err, bytes)) => {
-                if out.len() + err.len() + bytes.len() > MAX_CAPTURE {
+                let full = out.len() + err.len() + bytes.len() > MAX_CAPTURE;
+                // A long installer may print more progress than that; it is shown, not kept.
+                if full && !progress {
                     let _ = child.kill(); let _ = child.wait();
                     return Err(Failure::error("Prozessausgabe überschreitet 2 MiB; abgebrochen."));
                 }
                 if progress { eprint!("{}", terminal_text(&String::from_utf8_lossy(&bytes))); }
-                if is_err { err.extend(bytes) } else { out.extend(bytes) }
+                if !full { if is_err { err.extend(bytes) } else { out.extend(bytes) } }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => { drained = true; std::thread::sleep(Duration::from_millis(10)); }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -605,13 +612,9 @@ fn bounded_text(path: &Path) -> Result<String> {
     if s.len() as u64 > MAX_TEXT { return Err(Failure::usage("Textdatei größer als 2 MiB.")); }
     Ok(s)
 }
+/// Same request as the desktop app (shared in ai.rs): no proxy, no redirects, bounded answer.
 fn local_models() -> Result<Vec<String>> {
-    let response = reqwest::blocking::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build().map_err(|e| Failure::error(e.to_string()))?.get("http://127.0.0.1:11434/api/tags").send().map_err(|_| Failure::error("Lokales Ollama nicht erreichbar."))?;
-    if !response.status().is_success() { return Err(Failure::error("Ollama meldet einen Fehler.")); }
-    let mut s = String::new();
-    response.take(MAX_TEXT + 1).read_to_string(&mut s).map_err(io_error)?;
-    if s.len() as u64 > MAX_TEXT { return Err(Failure::error("Ollama-Antwort zu groß.")); }
-    ai::parse_ollama_tags(&s).map_err(Failure::error)
+    ai::installed_models().map_err(|e| Failure::error(match e.as_str() { "offline" => "Lokales Ollama nicht erreichbar.".to_string(), "status" => "Ollama meldet einen Fehler.".into(), "client" => "HTTP-Client konnte nicht erstellt werden.".into(), "read" => "Ollama-Antwort konnte nicht gelesen werden.".into(), _ => e }))
 }
 /// Store search results as trusted sources: Appmenu fetches them itself
 /// (Flathub on Linux, WinGet on Windows); the model never supplies sources.
@@ -818,7 +821,8 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
             if let Some(action) = linux {
                 match execute(&Cli { json: false, timeout, command: Some(action) }, cancel.clone()).and_then(|v| emit(&v, false)) {
                     Ok(()) => {}
-                    Err(e) if e.code == 130 => return Err(e),
+                    // A declined confirmation (also code 130) returns to the menu; only Ctrl+C ends it.
+                    Err(e) if e.code == 130 && cancel.load(Ordering::Acquire) => return Err(e),
                     Err(e) => eprintln!("Fehler: {}", terminal_text(&e.message)),
                 }
                 continue;
@@ -862,8 +866,33 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
         };
         match execute(&Cli { json: false, timeout, command: Some(action) }, cancel.clone()).and_then(|v| emit(&v, false)) {
             Ok(()) => {}
-            Err(e) if e.code == 130 => return Err(e),
+            Err(e) if e.code == 130 && cancel.load(Ordering::Acquire) => return Err(e),
             Err(e) => eprintln!("Fehler: {}", terminal_text(&e.message)),
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(unix)]
+    fn ctx(secs: u64) -> Context { Context { cancel: Arc::new(AtomicBool::new(false)), timeout: Duration::from_secs(secs) } }
+    #[test]
+    fn installs_are_not_cut_off_by_the_query_timeout() {
+        assert_eq!(time_limit(Duration::from_secs(120), false), Duration::from_secs(120));
+        assert_eq!(time_limit(Duration::from_secs(120), true), Duration::from_secs(1800));
+        assert_eq!(time_limit(Duration::from_secs(7200), true), Duration::from_secs(7200));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn visible_runs_outlive_the_timeout_and_may_print_more_than_the_capture_limit() {
+        let mut slow = Command::new("sh");
+        slow.args(["-c", "sleep 2"]);
+        assert_eq!(run_command(&mut slow, &ctx(1), false).err().map(|e| e.code), Some(124));
+        assert!(run_command(&mut slow, &ctx(1), true).is_ok_and(|r| r.status.success()));
+        let mut loud = Command::new("sh");
+        loud.args(["-c", "head -c 3000000 /dev/zero"]);
+        assert!(run_command(&mut loud, &ctx(30), false).is_err());
+        let r = run_command(&mut loud, &ctx(30), true).expect("progress run");
+        assert!(r.status.success() && r.stdout.len() <= MAX_CAPTURE);
     }
 }
