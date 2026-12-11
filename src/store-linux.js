@@ -253,6 +253,8 @@
   const CATEGORIES = ['AudioVideo', 'Development', 'Education', 'Game', 'Graphics', 'Network', 'Office', 'Science', 'System', 'Utility'];
   const loc = () => { const l = window.AppmenuI18n?.getLocale?.(); return T[l] ? l : 'en'; };
   const t = (k, v) => String((T[loc()][k] ?? T.en[k] ?? k)).replace(/\{(\w+)\}/g, (m, n) => (v && n in v ? v[n] : m));
+  // Known fixed backend messages in the UI language (src/i18n/backend-errors.js).
+  const bt = m => (typeof window.appmenuBackendText === 'function' ? window.appmenuBackendText(m) : String(m));
   const permText = key => PERM[loc()][key] || PERM.en[key] || key;
   const num = n => new Intl.NumberFormat(loc()).format(n);
 
@@ -262,7 +264,7 @@
     return TI.invoke(cmd, args || {});
   }
   async function safe(cmd, args) {
-    try { return await call(cmd, args); } catch (e) { const m = (e && e.message) || String(e); toast(m); L.error = m; return null; }
+    try { return await call(cmd, args); } catch (e) { const m = bt((e && e.message) || String(e)); toast(m); L.error = m; return null; }
   }
 
   /* ---------- small view helpers ---------- */
@@ -483,8 +485,8 @@
     L.loading = false; L.source = fh ? fh.source : '';
     L.results = [].concat(fh ? fh.items || [] : [], pk ? pk.items || [] : []);
     remember(L.results);
-    if (!L.results.length && errors.length) L.error = errors[0];
-    else if (errors.length) toast(errors[0]);
+    if (!L.results.length && errors.length) L.error = bt(errors[0]);
+    else if (errors.length) toast(bt(errors[0]));
     draw();
   }
   window.lsSrc = function (k) {

@@ -803,7 +803,7 @@ fn store(s: &State, p: Pal) -> El<'_> {
     }
     col = col.push(container(chips.wrap().vertical_spacing(8)).padding([8, 0]));
     if let Some(e) = &s.store.error {
-        col = col.push(note(p, "bad", e.clone()));
+        col = col.push(note(p, "bad", crate::i18n::backend(s.cfg.lang, e)));
     }
     let (head, busy) = match &s.store.results {
         Some((q, _)) => (s.trf("store.results", &[("q", q)]), s.store.searching),
@@ -1224,7 +1224,7 @@ fn tag_page<'a>(s: &'a State, p: Pal, kind: TagKind, name: &'a str) -> El<'a> {
     ]
     .spacing(10);
     if let Some(e) = &s.tag.error {
-        col = col.push(note(p, "bad", e.clone()));
+        col = col.push(note(p, "bad", crate::i18n::backend(s.cfg.lang, e)));
     }
     if s.tag.items.is_empty() && s.tag.loading {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
@@ -1337,7 +1337,7 @@ fn installed(s: &State, p: Pal) -> El<'_> {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
     }
     if let Some(e) = &l.error {
-        col = col.push(note(p, "bad", e.clone()));
+        col = col.push(note(p, "bad", crate::i18n::backend(s.cfg.lang, e)));
     }
     col = notes(p, col, &l.notes);
     if l.apps.is_empty() && l.pkgs.is_empty() {
@@ -1377,7 +1377,7 @@ fn updates(s: &State, p: Pal) -> El<'_> {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
     }
     if let Some(e) = &l.error {
-        col = col.push(note(p, "bad", e.clone()));
+        col = col.push(note(p, "bad", crate::i18n::backend(s.cfg.lang, e)));
     }
     col = notes(p, col, &l.notes);
     if l.apps.is_empty() && l.pkgs.is_empty() {

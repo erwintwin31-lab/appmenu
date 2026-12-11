@@ -290,7 +290,95 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("perm.session-bus", "Full session bus", "Voller Session-Bus", "Bus de session complet"),
     ("perm.system-bus", "Full system bus", "Voller System-Bus", "Bus système complet"),
     ("perm.bluetooth", "Bluetooth", "Bluetooth", "Bluetooth"),
+    ("err.internal", "Internal error.", "Interner Fehler.", "Erreur interne."),
+    ("err.flathubUnreachable", "Flathub cannot be reached.", "Flathub ist nicht erreichbar.", "Flathub est injoignable."),
+    ("err.flathubInvalid", "Invalid response from Flathub.", "Ungültige Antwort von Flathub.", "Réponse invalide de Flathub."),
+    ("err.flathubRead", "Could not read the response from Flathub.", "Flathub-Antwort konnte nicht gelesen werden.", "Impossible de lire la réponse de Flathub."),
+    ("err.aurUnreachable", "The AUR cannot be reached.", "Das AUR ist nicht erreichbar.", "L’AUR est injoignable."),
+    ("err.aurInvalid", "Invalid response from the AUR.", "Ungültige Antwort vom AUR.", "Réponse invalide de l’AUR."),
+    ("err.aurRead", "Could not read the response from the AUR.", "AUR-Antwort konnte nicht gelesen werden.", "Impossible de lire la réponse de l’AUR."),
+    ("err.aurNotFound", "Package not found in the AUR.", "Paket nicht im AUR gefunden.", "Paquet introuvable dans l’AUR."),
+    ("err.unknownJob", "Unknown job.", "Unbekannter Job.", "Tâche inconnue."),
+    ("err.busy", "An installation is already running.", "Es läuft bereits eine Installation.", "Une installation est déjà en cours."),
+    ("err.httpClient", "Could not create the HTTP client.", "HTTP-Client konnte nicht erstellt werden.", "Impossible de créer le client HTTP."),
+    ("err.storeCommand", "This store command is not allowed.", "Dieser Store-Befehl ist nicht erlaubt.", "Cette commande du store n’est pas autorisée."),
+    ("err.cliMissing", "The bundled CLI was not found.", "Die mitgelieferte CLI wurde nicht gefunden.", "La CLI fournie est introuvable."),
+    ("err.cliRead", "Could not read the response from the CLI.", "Antwort der CLI konnte nicht gelesen werden.", "Impossible de lire la réponse de la CLI."),
+    ("err.homeDir", "The user folder could not be determined.", "Der Benutzerordner konnte nicht ermittelt werden.", "Impossible de déterminer le dossier utilisateur."),
+    ("err.ollamaUnreachable", "Ollama cannot be reached.", "Ollama ist nicht erreichbar.", "Ollama est injoignable."),
+    ("err.localOllama", "Local Ollama cannot be reached.", "Lokales Ollama nicht erreichbar.", "Ollama local est injoignable."),
+    ("err.ollamaClient", "Could not create the Ollama client.", "Ollama-Client konnte nicht erstellt werden.", "Impossible de créer le client Ollama."),
+    ("err.ollamaRead", "Could not read the response from Ollama.", "Ollama-Antwort konnte nicht gelesen werden.", "Impossible de lire la réponse d’Ollama."),
+    ("err.ollamaJson", "Invalid JSON from Ollama.", "Ungültiges JSON von Ollama.", "JSON invalide reçu d’Ollama."),
+    ("err.modelMissing", "The model is not installed.", "Modell ist nicht installiert.", "Le modèle n’est pas installé."),
+    ("err.quote", "The model did not quote the sources literally.", "Das Modell hat die Quellen nicht wörtlich zitiert.", "Le modèle n’a pas cité les sources mot pour mot."),
 ];
+
+/// Known fixed backend messages (the backend answers in German), mapped to keys.
+/// Unknown messages and raw tool output stay as they are.
+pub const BACKEND: &[(&str, &str)] = &[
+    ("Interner Fehler.", "err.internal"),
+    ("Flathub ist nicht erreichbar.", "err.flathubUnreachable"),
+    ("Ungültige Antwort von Flathub.", "err.flathubInvalid"),
+    (
+        "Flathub-Antwort konnte nicht gelesen werden.",
+        "err.flathubRead",
+    ),
+    ("Das AUR ist nicht erreichbar.", "err.aurUnreachable"),
+    ("Ungültige Antwort vom AUR.", "err.aurInvalid"),
+    ("AUR-Antwort konnte nicht gelesen werden.", "err.aurRead"),
+    ("Paket nicht im AUR gefunden.", "err.aurNotFound"),
+    ("Unbekannter Job.", "err.unknownJob"),
+    ("Es läuft bereits eine Installation.", "err.busy"),
+    (
+        "HTTP-Client konnte nicht erstellt werden.",
+        "err.httpClient",
+    ),
+    ("Dieser Store-Befehl ist nicht erlaubt.", "err.storeCommand"),
+    (
+        "Die mitgelieferte CLI wurde nicht gefunden.",
+        "err.cliMissing",
+    ),
+    (
+        "Antwort der CLI konnte nicht gelesen werden.",
+        "err.cliRead",
+    ),
+    (
+        "Der Benutzerordner konnte nicht ermittelt werden.",
+        "err.homeDir",
+    ),
+    ("Ollama ist nicht erreichbar.", "err.ollamaUnreachable"),
+    ("Lokales Ollama nicht erreichbar.", "err.localOllama"),
+    (
+        "Ollama-Client konnte nicht erstellt werden.",
+        "err.ollamaClient",
+    ),
+    (
+        "Ollama-Antwort konnte nicht gelesen werden.",
+        "err.ollamaRead",
+    ),
+    ("Invalid Ollama JSON.", "err.ollamaJson"),
+    ("Modell ist nicht installiert.", "err.modelMissing"),
+    (
+        "The model did not quote the sources literally.",
+        "err.quote",
+    ),
+];
+
+/// Translates known backend messages; parts joined with " · " are handled one by one.
+pub fn backend(lang: Lang, message: &str) -> String {
+    message
+        .split(" · ")
+        .map(|part| {
+            BACKEND
+                .iter()
+                .find(|(text, _)| *text == part)
+                .map(|(_, key)| t(lang, key))
+                .unwrap_or_else(|| part.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
 
 pub fn t(lang: Lang, key: &str) -> String {
     T.iter()
@@ -397,6 +485,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn backend_messages_follow_the_language() {
+        for (text, key) in BACKEND {
+            assert!(T.iter().any(|e| e.0 == *key), "{key}");
+            assert_eq!(backend(Lang::De, text), t(Lang::De, key));
+        }
+        assert_eq!(
+            backend(Lang::En, "Flathub ist nicht erreichbar. · raw tool output"),
+            "Flathub cannot be reached. · raw tool output"
+        );
+        assert_eq!(backend(Lang::Fr, "something else"), "something else");
     }
 
     #[test]

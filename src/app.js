@@ -19,7 +19,8 @@ async function mock(p,b){await new Promise(r=>setTimeout(r,250));
  if(p=='job')return{lines:['(Demo) nichts wird installiert'],done:true,ok:true};
  return{message:'Demo: Aktion simuliert. Installiere die App für echte Funktionen.'}}
 async function api(p,b){if(MOCK)return mock(p,b||{});return TI.invoke(p,b||{})}
-const guard=async fn=>{try{return await fn()}catch(e){S.err=(e&&e.message)||String(e);toast(S.err);return null}};
+const backendText=m=>typeof window.appmenuBackendText==='function'?window.appmenuBackendText(m):String(m);
+const guard=async fn=>{try{return await fn()}catch(e){S.err=backendText((e&&e.message)||String(e));toast(S.err);return null}};
 function theme(){const fk=$('ft-keys'),fs=$('ft-style');if(fk)fk.innerHTML=`${esc(tr('footer.search'))} <kbd>${esc(tr('kbd.ctrlK'))}</kbd> · ${esc(tr('footer.help'))} <kbd>?</kbd>`;if(fs)fs.textContent=tr('footer.style');const d=ACC[S.acc],r=document.documentElement.style;r.setProperty('--accent',d[1]);r.setProperty('--at',S.light?d[1]:d[2]);document.body.classList.toggle('light',S.light);$('th').innerHTML=ic(S.light?'circ':'sun');$('st').innerHTML=ic('sl');$('loc').innerHTML=ic('lap')+(MOCK?tr('demo.noBackend'):tr('status.localPrefix')+esc(S.info.user)+' @ '+esc(S.info.pc))}
 function nav(){const linux=document.body.classList.contains('linux-store');$('nav').innerHTML=(linux?'':`<button class="nv ${S.v=='search'||S.v=='plan'?'on':''}" onclick="go('search')">${ic('search')}<span>${tr('nav.store')}</span></button>`)+`<div class="grow"></div><button class="nv ${S.v=='set'?'on':''}" onclick="go('set')">${ic('sl')}<span>${tr('nav.settings')}</span></button>`}
 function go(v){S.v=v;if(v=='plan'&&!S.sel.length){S.v='search';toast(tr('toast.selectFirst'))}S.step=1;S.idx=0;S.done=false;S.job=null;S.jobData=null;draw();}
