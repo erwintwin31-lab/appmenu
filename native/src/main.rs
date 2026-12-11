@@ -437,7 +437,7 @@ impl State {
 
     fn toast(&mut self, msg: impl Into<String>) {
         self.now = Instant::now();
-        self.toast = Some(msg.into());
+        self.toast = Some(i18n::backend(self.cfg.lang, &msg.into()));
         self.toast_anim = self
             .anim(
                 Animation::new(false)

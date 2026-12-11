@@ -1,0 +1,53 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const catalogs = require('../src/i18n/catalogs.js');
+const {createI18n} = require('../src/i18n/core.js');
+const {BACKEND_ERRORS, translateBackend} = require('../src/i18n/backend-errors.js');
+const root = path.resolve(__dirname, '..');
+
+function rustSources(dir) {
+  let out = '';
+  for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out += rustSources(full);
+    else if (entry.name.endsWith('.rs')) out += fs.readFileSync(full, 'utf8');
+  }
+  return out;
+}
+
+test('every mapped message still exists in the backend and has catalog texts', () => {
+  const backend = rustSources(path.join(root, 'src-tauri/src')) + rustSources(path.join(root, 'cli/src'));
+  for (const [text, key] of Object.entries(BACKEND_ERRORS)) {
+    assert.ok(backend.includes(JSON.stringify(text)), `backend no longer says ${text}`);
+    for (const code of Object.keys(catalogs)) assert.ok(key in catalogs[code].messages, `${code}:${key}`);
+  }
+});
+
+test('web and native beta map the same backend messages to the same keys', () => {
+  const rs = fs.readFileSync(path.join(root, 'native/src/i18n.rs'), 'utf8');
+  const block = rs.slice(rs.indexOf('pub const BACKEND'), rs.indexOf('];', rs.indexOf('pub const BACKEND')));
+  const native = Object.fromEntries([...block.matchAll(/\(\s*"([^"]+)",\s*"([^"]+)",?\s*\)/g)].map(m => [m[1], m[2]]));
+  assert.deepEqual(native, BACKEND_ERRORS);
+});
+
+test('known messages follow the UI language; unknown text and raw output stay as they are', () => {
+  const i18n = createI18n(catalogs, {getItem: () => null, setItem() {}});
+  assert.equal(translateBackend(i18n, 'Flathub ist nicht erreichbar.'), 'Flathub cannot be reached.');
+  assert.equal(translateBackend(i18n, 'Das AUR ist nicht erreichbar. · error: target not found: foo'), 'The AUR cannot be reached. · error: target not found: foo');
+  assert.equal(translateBackend(i18n, 'flatpak: <weird> output'), 'flatpak: <weird> output');
+  i18n.setLocale('fr');
+  assert.equal(translateBackend(i18n, 'Es läuft bereits eine Installation.'), 'Une installation est déjà en cours.');
+  i18n.setLocale('de');
+  assert.equal(translateBackend(i18n, 'Invalid Ollama JSON.'), 'Ungültiges JSON von Ollama.');
+  assert.equal(translateBackend(null, 'Interner Fehler.'), 'Interner Fehler.');
+});
+
+test('both entry pages load the backend map after the i18n core', () => {
+  for (const [file, prefix] of [['src/index.html', ''], ['index.html', 'src/']]) {
+    const html = fs.readFileSync(path.join(root, file), 'utf8');
+    const core = html.indexOf(prefix + 'i18n/core.js'), map = html.indexOf(prefix + 'i18n/backend-errors.js'), app = html.indexOf(prefix + 'app.js');
+    assert.ok(core > 0 && map > core && app > map, file);
+  }
+});
