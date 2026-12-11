@@ -26,6 +26,9 @@ pub use pacman::categories;
 /// Windows store: WinGet, Scoop and optional Chocolatey (parsers on every platform).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod windows_store;
+/// Running picked files (AppImages, scripts, programs); shared with the desktop app.
+#[path = "../../src-tauri/src/launcher.rs"]
+pub mod launcher;
 /// Groups hits from several sources that name the same app (shared rules with the interface).
 pub mod merge;
 use clap::{Args, Parser, Subcommand};
@@ -98,6 +101,10 @@ pub enum Action {
     Hash { path: PathBuf },
     /// EXE direkt unter Windows starten; keine MSI/Skripte/Rechteerhöhung.
     Open { path: PathBuf, #[arg(long)] yes: bool },
+    /// Datei starten: Linux AppImage, Skript oder .run, Windows EXE/BAT/CMD/PS1. Zeigt Typ, Prüfsumme,
+    /// Warnungen und bei Skripten den Anfang, macht die Datei nach Bestätigung ausführbar und startet sie.
+    #[command(alias = "run-file")]
+    Start { path: PathBuf, #[arg(long)] yes: bool },
     /// Vorhandene lokale KI-Helfer; keine generative Chatfunktion.
     Ai { #[command(subcommand)] command: AiAction },
     /// Interaktives Menü; leere Eingabe führt zurück.
@@ -294,6 +301,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         Action::FileInfo { path } => file_info(path),
         Action::Hash { path } => hash_file(path, &ctx),
         Action::Open { path, yes } => open_file(path, *yes, &ctx),
+        Action::Start { path, yes } => start_file(path, *yes, &ctx),
         Action::Ai { command } => { let result = ai_action(command, &ctx); ctx.check()?; result }
         Action::Menu => Err(Failure::usage("Menü nur über den interaktiven Einstiegspunkt.")),
     }
@@ -483,6 +491,47 @@ fn scan(dir: Option<&Path>, limit: u16) -> Result<Value> {
     }
     files.sort_by_key(|x| std::cmp::Reverse(x.0));
     Ok(json!({"files":files.into_iter().map(|x|x.1).collect::<Vec<_>>(),"warnings":warnings,"recursive":false}))
+}
+pub fn run_warning_text(key: &str) -> &'static str {
+    match key {
+        "doubleExt" => "Doppelte Dateiendung: Die Datei tarnt sich möglicherweise als anderer Typ.",
+        "sudo" => "Das Skript verlangt Administratorrechte (sudo/pkexec).",
+        "pipeShell" => "Das Skript lädt Code aus dem Internet und führt ihn sofort aus.",
+        "deleteRoot" => "Das Skript enthält Befehle, die das System oder deine Daten löschen können.",
+        "worldWritable" => "Jeder Benutzer kann diese Datei verändern.",
+        "tempDir" => "Die Datei liegt in einem temporären Ordner.",
+        "noShebang" => "Keine Interpreterzeile (#!); das Skript läuft mit der Shell.",
+        "downloaded" => "Windows markiert die Datei als aus dem Internet geladen.",
+        "unsupported" => "Diesen Dateityp startet Appmenu auf diesem System nicht.",
+        "badChars" => "Der Pfad enthält Zeichen, die cmd.exe umdeuten würde.",
+        _ => "Hinweis",
+    }
+}
+fn start_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
+    launcher::require_user().map_err(Failure::error)?;
+    let info = launcher::inspect(path).map_err(Failure::error)?;
+    if !info.kind.supported() { return Err(Failure::error(run_warning_text("unsupported"))); }
+    eprintln!("Datei:    {}\nTyp:      {}\nGröße:    {} Bytes\nSHA-256:  {}", terminal_text(&info.path.display().to_string()), info.kind.key(), info.size, info.sha256);
+    if let Some(s) = &info.shebang { eprintln!("Interpreter: {}", terminal_text(s)); }
+    for w in &info.warnings { eprintln!("Warnung:  {}", run_warning_text(w)); }
+    if let Some(p) = &info.preview { eprintln!("--- Anfang des Skripts ---\n{}\n--- Ende der Vorschau ---", terminal_text(p)); }
+    eprintln!("Bitte mit Bedacht nutzen: Starte nur Dateien und Skripte, die du kennst und denen du vertraust. Appmenu prüft nicht auf Schadsoftware.");
+    confirm(if info.executable { "Diese Datei jetzt mit deinen normalen Rechten starten?" } else { "Diese Datei ausführbar machen (chmod u+x) und mit deinen normalen Rechten starten?" }, yes, ctx)?;
+    let info = launcher::prepare(&info.path, &info.sha256).map_err(Failure::error)?;
+    let made = if matches!(info.kind, launcher::Kind::Exe | launcher::Kind::WinScript) { false } else { launcher::make_executable(&info.path).map_err(Failure::error)? };
+    let plan = launcher::plan(&info).map_err(Failure::error)?;
+    if !plan.terminal {
+        let message = launcher::spawn_direct(&info).map_err(Failure::error)?;
+        return Ok(json!({"file": info.to_value(), "madeExecutable": made, "started": true, "message": message}));
+    }
+    // Already in a terminal: run the script here and wait for it.
+    let mut argv = plan.argv.clone();
+    if let Some(i) = argv.iter().position(|a| a == "/K") { argv[i] = "/C".into(); }
+    argv.retain(|a| a != "-NoExit");
+    if info.kind == launcher::Kind::Script && info.shebang.is_none() { argv.insert(0, "/bin/sh".into()); }
+    let (program, args) = argv.split_first().ok_or_else(|| Failure::error("Leerer Befehl."))?;
+    let status = Command::new(program).args(args).current_dir(info.path.parent().unwrap_or(Path::new("."))).status().map_err(|e| Failure::error(format!("Konnte nicht gestartet werden: {e}")))?;
+    Ok(json!({"file": info.to_value(), "madeExecutable": made, "started": true, "exitCode": status.code(), "ok": status.success()}))
 }
 fn file_info(path: &Path) -> Result<Value> {
     let p = resolved_file(path)?;
@@ -740,9 +789,9 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
     loop {
         ctx.check()?;
         #[cfg(target_os = "linux")]
-        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n14 Repo/AUR-Pakete suchen\n15 Repo/AUR-Paket installieren\n16 System aktualisieren\n17 Apps nach Tag (Kategorie)\n0 Beenden");
+        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n14 Repo/AUR-Pakete suchen\n15 Repo/AUR-Paket installieren\n16 System aktualisieren\n17 Apps nach Tag (Kategorie)\n18 Datei starten (AppImage, Skript)\n0 Beenden");
         #[cfg(not(target_os = "linux"))]
-        eprintln!("\nAppmenu · CLI · Windows-Store (WinGet, Scoop, Chocolatey)\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 EXE starten\n9 Lokale KI\n10 Store-Startseite\n11 Installierte Apps\n12 Updates\n13 Scoop suchen\n14 Scoop installieren\n15 Chocolatey suchen\n0 Beenden");
+        eprintln!("\nAppmenu · CLI · Windows-Store (WinGet, Scoop, Chocolatey)\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 Datei starten (EXE, Skript)\n9 Lokale KI\n10 Store-Startseite\n11 Installierte Apps\n12 Updates\n13 Scoop suchen\n14 Scoop installieren\n15 Chocolatey suchen\n0 Beenden");
         let choice = match prompt("Auswahl")? { Some(s) => s, None => return Ok(()) };
         #[cfg(target_os = "linux")]
         let choice = {
@@ -759,6 +808,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
                 "14" => match prompt("Suchbegriff (mit + am Ende auch im AUR, z. B. spotify+)")? { Some(q) => { let aur = q.ends_with('+'); Some(Action::Pkg { command: PkgAction::Search { query: q.trim_end_matches('+').trim().to_string(), aur } }) } None => continue },
                 "15" => match prompt("Paketname (AUR: aur:name)")? { Some(n) => { let aur = n.starts_with("aur:"); Some(Action::Pkg { command: PkgAction::Install { names: vec![n.trim_start_matches("aur:").to_string()], aur, dry_run: false, yes: false } }) } None => continue },
                 "16" => Some(Action::Pkg { command: PkgAction::Upgrade { yes: false } }),
+                "18" => match prompt("Datei (AppImage, Skript, .run), ohne Anführungszeichen")? { Some(s) => Some(Action::Start { path: s.into(), yes: false }), None => continue },
                 "17" => match prompt("Tag, z. B. Graphics, Graphics/2DGraphics, group:kde-applications, keyword:music, cat:Graphics (Repo-Pakete)")? {
                     Some(t) => Some(if let Some(g) = t.strip_prefix("group:") { Action::Pkg { command: PkgAction::Group { name: g.into() } } } else if let Some(k) = t.strip_prefix("keyword:") { Action::Pkg { command: PkgAction::Keyword { word: k.into() } } } else if let Some(c) = t.strip_prefix("cat:") { Action::Pkg { command: PkgAction::Category { name: c.into(), aur: false } } } else { Action::Tag { tag: t, page: 1 } }),
                     None => continue,
@@ -784,7 +834,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
             "5" => Action::Scan { dir: prompt("Ordner, leer = Downloads/Desktop")?.map(PathBuf::from), limit: 60 },
             "6" => match prompt("Dateipfad, ohne Anführungszeichen")? { Some(s) => Action::FileInfo { path: s.into() }, None => continue },
             "7" => match prompt("Dateipfad, ohne Anführungszeichen")? { Some(s) => Action::Hash { path: s.into() }, None => continue },
-            "8" => match prompt("EXE-Pfad, ohne Anführungszeichen")? { Some(s) => Action::Open { path: s.into(), yes: false }, None => continue },
+            "8" => match prompt("Datei zum Starten (AppImage, Skript, EXE), ohne Anführungszeichen")? { Some(s) => Action::Start { path: s.into(), yes: false }, None => continue },
             "9" => {
                 eprintln!("1 Installierte Ollama-Modelle\n2 Modellvorschlag (freier RAM wird ermittelt)\n3 Zitate prüfen\n4 AI Overview (Frage zu Apps)\n5 Hardware prüfen\n6 Modell testen");
                 let command = match prompt("KI-Auswahl")?.as_deref() {

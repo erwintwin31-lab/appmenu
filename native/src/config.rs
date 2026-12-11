@@ -16,6 +16,8 @@ pub struct Config {
     pub motion: bool,
     /// Navigation as a floating labelled dock instead of the sidebar.
     pub dock: bool,
+    /// "Run files": files the user trusts, as (path, SHA-256). A changed file asks again.
+    pub run_trust: Vec<(String, String)>,
 }
 
 impl Default for Config {
@@ -29,6 +31,7 @@ impl Default for Config {
             choco: false,
             motion: true,
             dock: false,
+            run_trust: vec![],
         }
     }
 }
@@ -56,6 +59,17 @@ impl Config {
             choco: v.get("choco").and_then(Value::as_bool).unwrap_or(false),
             motion: v.get("motion").and_then(Value::as_bool).unwrap_or(true),
             dock: s("nav") == Some("dock"),
+            run_trust: v
+                .get("runTrust")
+                .and_then(Value::as_object)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, h)| h.as_str().map(|h| (k.clone(), h.to_string())))
+                        .filter(|(_, h)| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
+                        .take(200)
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -69,6 +83,11 @@ impl Config {
             "choco": self.choco,
             "motion": self.motion,
             "nav": if self.dock { "dock" } else { "sidebar" },
+            "runTrust": self
+                .run_trust
+                .iter()
+                .map(|(k, h)| (k.clone(), Value::from(h.clone())))
+                .collect::<serde_json::Map<String, Value>>(),
         })
     }
 
@@ -109,6 +128,7 @@ mod tests {
             choco: true,
             motion: false,
             dock: true,
+            run_trust: vec![("/home/u/Downloads/tool.AppImage".into(), "a".repeat(64))],
         };
         let back = Config::from_value(&c.to_value());
         assert_eq!(back.surface, Surface::Midnight);
@@ -116,6 +136,10 @@ mod tests {
         assert_eq!(back.accent, "violett");
         assert_eq!(back.lang, Lang::De);
         assert!(back.aur && back.choco && !back.motion && back.dock);
+        assert_eq!(back.run_trust, c.run_trust);
+        // Trust entries without a valid SHA-256 are dropped.
+        let junk = Config::from_value(&json!({"runTrust": {"/x.sh": "nope", "/y.sh": 3}}));
+        assert!(junk.run_trust.is_empty());
         // Existing settings without the key keep the sidebar.
         assert!(!Config::from_value(&json!({})).dock);
         assert!(!Config::from_value(&json!({"nav": "weird"})).dock);

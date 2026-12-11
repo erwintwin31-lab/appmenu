@@ -413,6 +413,7 @@ fn sidebar(s: &State, p: Pal) -> El<'_> {
             Page::Updates
         ),
         item("ai", "spark", s.tr("nav.ai"), None, Page::Ai),
+        item("run", "play", s.tr("run.nav"), None, Page::Run),
         lab(s.tr("nav.home")),
         item("home", "home", s.tr("nav.home"), None, Page::Home),
         item(
@@ -495,6 +496,7 @@ fn main(s: &State, base: Pal, t: f32) -> El<'_> {
         Page::Installed => installed(s, p),
         Page::Updates => updates(s, p),
         Page::Ai => ai(s, p),
+        Page::Run => run_page(s, p),
         Page::Home => home(s, p),
         Page::All => features(s, p, s.tr("nav.all"), FEATURES.iter().collect()),
         Page::Favorites => features(
@@ -1504,6 +1506,230 @@ fn ai(s: &State, p: Pal) -> El<'_> {
                 .width(Fill)
                 .style(th::card(p, false)),
         );
+    }
+    col.into()
+}
+
+// ---- run files ---------------------------------------------------------
+
+fn size_text(n: u64) -> String {
+    match n {
+        n if n >= 1 << 30 => format!("{:.1} GB", n as f64 / (1u64 << 30) as f64),
+        n if n >= 1 << 20 => format!("{:.1} MB", n as f64 / (1u64 << 20) as f64),
+        n if n >= 1024 => format!("{} KB", n / 1024),
+        n => format!("{n} B"),
+    }
+}
+
+fn check_row<'a>(p: Pal, on: bool, text: String, msg: Message) -> El<'a> {
+    button(
+        row![
+            checkbox(p, on, msg.clone()),
+            label(text, 13.5, p.text).width(Fill)
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .padding([4, 0])
+    .style(th::link(p))
+    .on_press(msg)
+    .into()
+}
+
+/// What the file is, warnings, script preview and the two confirmations.
+fn run_review<'a>(s: &'a State, p: Pal, info: &'a appmenu_cli::launcher::Info) -> El<'a> {
+    let mut col = column![label(info.name.clone(), 18.0, p.text).font(BOLD)].spacing(10);
+    if !info.warnings.is_empty() {
+        let mut w = column![label(s.tr("run.warnings"), 13.5, p.text).font(BOLD)].spacing(4);
+        for key in &info.warnings {
+            w = w.push(label(
+                format!("• {}", s.tr(&format!("run.warn.{key}"))),
+                13.0,
+                p.text,
+            ));
+        }
+        col = col.push(
+            container(w)
+                .padding([12, 14])
+                .width(Fill)
+                .style(th::note(p, "warn")),
+        );
+    }
+    let how = if info.kind.in_terminal() {
+        s.tr("run.howTerminal")
+    } else {
+        s.tr("run.howDirect")
+    };
+    let exec = if info.executable {
+        s.tr("run.execYes")
+    } else {
+        s.tr("run.execAuto")
+    };
+    col = col
+        .push(fact(
+            p,
+            s.tr("run.type"),
+            s.tr(&format!("run.kind.{}", info.kind.key())),
+        ))
+        .push(fact(
+            p,
+            s.tr("run.where"),
+            info.path
+                .parent()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default(),
+        ))
+        .push(fact(p, s.tr("run.size"), size_text(info.size)))
+        .push(fact(p, s.tr("run.how"), how))
+        .push(fact(p, s.tr("run.exec"), exec));
+    if let Some(sb) = &info.shebang {
+        col = col.push(fact(p, s.tr("run.interpreter"), sb.clone()));
+    }
+    col = col.push(fact(p, "SHA-256".into(), info.sha256.clone()));
+    if let Some(pre) = &info.preview {
+        col = col.push(label(s.tr("run.preview"), 13.5, p.text).font(BOLD));
+        col = col.push(
+            container(
+                scrollable(label(pre.clone(), 12.5, p.text).font(iced::Font::MONOSPACE))
+                    .height(iced::Length::Shrink),
+            )
+            .max_height(260)
+            .padding(12)
+            .width(Fill)
+            .style(th::card(p, false)),
+        );
+    }
+    if info.kind.supported() {
+        col = col
+            .push(check_row(
+                p,
+                s.run_ok,
+                s.tr("run.confirm"),
+                Message::RunConfirm(!s.run_ok),
+            ))
+            .push(check_row(
+                p,
+                s.run_trust,
+                s.tr("run.trust"),
+                Message::RunTrust(!s.run_trust),
+            ));
+    } else {
+        col = col.push(note(p, "warn", s.tr("run.warn.unsupported")));
+    }
+    col = col.push(
+        row![
+            secondary(p, s.tr("run.cancel"), Some(Message::RunClose)),
+            primary(
+                p,
+                s.tr("run.start"),
+                (info.kind.supported() && s.run_ok).then_some(Message::RunStart)
+            )
+        ]
+        .spacing(10),
+    );
+    container(col)
+        .padding(18)
+        .width(Fill)
+        .style(th::card(p, true))
+        .into()
+}
+
+fn run_page(s: &State, p: Pal) -> El<'_> {
+    let mut col = column![
+        eye(p, s.tr("run.eyebrow")),
+        h1(p, s.tr("run.title")),
+        mute(p, s.tr("run.intro")),
+        note(
+            p,
+            "warn",
+            format!("{} {}", s.tr("run.carefulTitle"), s.tr("run.careful"))
+        )
+    ]
+    .spacing(10);
+    if let Some((name, r)) = &s.run_last {
+        let (kind, text) = match r {
+            Ok(t) => ("ok", t.clone()),
+            Err(e) => ("bad", crate::i18n::backend(s.cfg.lang, e)),
+        };
+        col = col.push(note(p, kind, format!("{name}: {text}")));
+    }
+    match &s.run_info {
+        Some(Ok(info)) => col = col.push(run_review(s, p, info)),
+        Some(Err(e)) => col = col.push(note(p, "bad", crate::i18n::backend(s.cfg.lang, e))),
+        None => {}
+    }
+    col = col.push(
+        row![
+            primary(p, s.tr("run.pick"), Some(Message::RunPick)),
+            secondary(
+                p,
+                s.tr("run.refresh"),
+                (!s.run_busy).then_some(Message::RunScan)
+            )
+        ]
+        .spacing(10),
+    );
+    col = col
+        .push(h2(p, s.tr("run.found")))
+        .push(mute(p, s.tr("run.foundNote")));
+    match &s.run_files {
+        None => col = col.push(spinner_text(p, s.tr("run.scanning"))),
+        Some(files) if files.is_empty() => col = col.push(mute(p, s.tr("run.none"))),
+        Some(files) => {
+            for (path, kind) in files {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let dir = path
+                    .parent()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default();
+                let icon = match kind {
+                    appmenu_cli::launcher::Kind::AppImage => "box",
+                    _ => "file",
+                };
+                col = col.push(
+                    button(
+                        row![
+                            ico(icon, 20.0, p.at),
+                            column![
+                                label(name, 14.0, p.text).font(SEMI),
+                                label(dir, 12.0, p.mute)
+                            ]
+                            .spacing(2)
+                            .width(Fill),
+                            chip_tag(p, "", None, s.tr(&format!("run.kind.{}", kind.key())))
+                        ]
+                        .spacing(12)
+                        .align_y(Alignment::Center),
+                    )
+                    .width(Fill)
+                    .padding([10, 14])
+                    .style(th::nav(p, 0.0))
+                    .on_press(Message::RunOpen(path.clone())),
+                );
+            }
+        }
+    }
+    if !s.cfg.run_trust.is_empty() {
+        col = col
+            .push(h2(p, s.tr("run.trustedTitle")))
+            .push(mute(p, s.tr("run.trustedNote")));
+        for (path, _) in &s.cfg.run_trust {
+            col = col.push(
+                row![
+                    label(path.clone(), 13.0, p.text).width(Fill),
+                    secondary(
+                        p,
+                        s.tr("run.untrust"),
+                        Some(Message::RunUntrust(path.clone()))
+                    )
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            );
+        }
     }
     col.into()
 }

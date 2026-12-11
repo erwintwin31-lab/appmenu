@@ -1,0 +1,19 @@
+/* "Run files" page and its confirmation dialog. */
+.run-careful{line-height:1.5}
+.run-list{display:grid;gap:8px;margin-bottom:18px}
+.run-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.run-row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.run-row .t b,.run-row .t .mute{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-ic svg{width:22px;height:22px;stroke:var(--accent)}
+.run-box{width:min(620px,94vw);display:grid;gap:10px}
+.run-kv{display:grid;grid-template-columns:150px 1fr;gap:12px;font-size:13.5px;align-items:baseline}
+.run-kv span{color:var(--mute)}
+.run-kv b{font-weight:600;word-break:break-word}
+.run-hash{font-size:12px;word-break:break-all;user-select:all}
+.run-warnings ul{margin:6px 0 0;padding-left:18px}
+.run-preview pre{max-height:240px;overflow:auto;margin:8px 0 0;padding:12px;border-radius:10px;background:color-mix(in srgb,var(--panel) 88%,currentColor 6%);color:var(--text);opacity:1;border:1px solid var(--line);font-size:12.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.run-preview summary{cursor:pointer;font-weight:600}
+.run-check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.4;cursor:pointer}
+.run-check input{margin-top:2px;accent-color:var(--accent)}
+.run-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+@media (max-width:560px){.run-kv{grid-template-columns:1fr;gap:2px}}
