@@ -26,6 +26,8 @@
 
   const scanForOverview = () => {
     MAIN.querySelectorAll('.ai, .ai-overview').forEach((node) => {
+      // Not inside the simulated terminal: its AI lines also use the class "ai".
+      if (node.closest('.cli-term')) return;
       if (!node.querySelector('.frost-more')) addMoreButton(node);
     });
   };

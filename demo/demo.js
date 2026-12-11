@@ -129,5 +129,8 @@ bn.className='demo-banner';
 var banner=function(){bn.innerHTML='<span>'+esc(dt('demo.banner'))+'</span><a href="https://github.com/erwintwin31-lab/appmenu/releases" target="_blank" rel="noopener">'+esc(dt('demo.download'))+'</a>';};
 banner();
 window.AppmenuI18n&&AppmenuI18n.subscribe(banner);
+/* Header buttons: index.html ships German titles; follow the selected language. */
+var hdr=function(){var th=document.getElementById('th'),st=document.getElementById('st'),l=dt('mode.light')+' / '+dt('mode.dark');if(th){th.title=l;th.setAttribute('aria-label',l)}if(st){st.title=dt('settings.title');st.setAttribute('aria-label',dt('settings.title'))}};
+hdr();window.AppmenuI18n&&AppmenuI18n.subscribe(hdr);
 document.body.appendChild(bn);
 })();

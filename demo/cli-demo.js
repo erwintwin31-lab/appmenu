@@ -8,13 +8,13 @@
   const UI = {
     en: {btn: 'CLI', title: 'appmenu-cli', sub: 'Command line without a GUI: same store functions, fewer resources.',
       banner: 'Simulated terminal: nothing is installed or executed. The real CLI answers in German.',
-      examples: 'Examples', back: 'Back', input: 'Type a command, e.g. appmenu-cli help'},
+      examples: 'Examples', back: 'Back', btnTitle: 'appmenu-cli (browser preview)', input: 'Type a command, e.g. appmenu-cli help'},
     de: {btn: 'CLI', title: 'appmenu-cli', sub: 'Kommandozeile ohne GUI: dieselben Store-Funktionen, weniger Ressourcen.',
       banner: 'Simuliertes Terminal: Es wird nichts installiert oder ausgeführt.',
-      examples: 'Beispiele', back: 'Zurück', input: 'Befehl eingeben, z. B. appmenu-cli help'},
+      examples: 'Beispiele', back: 'Zurück', btnTitle: 'appmenu-cli (Browser-Vorschau)', input: 'Befehl eingeben, z. B. appmenu-cli help'},
     fr: {btn: 'CLI', title: 'appmenu-cli', sub: 'Ligne de commande sans interface : mêmes fonctions du store, moins de ressources.',
       banner: 'Terminal simulé : rien n’est installé ni exécuté. Le vrai CLI répond en allemand.',
-      examples: 'Exemples', back: 'Retour', input: 'Saisir une commande, p. ex. appmenu-cli help'}
+      examples: 'Exemples', back: 'Retour', btnTitle: 'appmenu-cli (aperçu dans le navigateur)', input: 'Saisir une commande, p. ex. appmenu-cli help'}
   };
   const u = k => { const l = window.AppmenuI18n?.getLocale?.(); return (UI[l] || UI.en)[k]; };
   const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -220,7 +220,10 @@
       out('Vorschau: Im echten CLI gibt es noch keinen KI-Chat. Hier antwortet eine simulierte lokale KI (qwen3:1.7b über Ollama).', 'dim');
       await sleep(500);
       const hit = ANSWERS.find(([re]) => re.test(q));
-      const text = hit ? hit[1] : 'Dazu habe ich in dieser Vorschau keine passende Antwort. Versuch es mit Fragen zu Apps, Updates oder Berechtigungen.';
+      // Simulated like the AI Overview (demo/fake-ai.js); the real CLI answers in German.
+      const F = window.AppmenuFakeAI, catalog = F && store() ? F.normalise(store()) : null;
+      const fake = !hit && catalog ? F.generate({q, lang: 'de', texts: window.AppmenuDemoTexts, catalog, seed: F.seedOf(q, T.hist.length)}) : null;
+      const text = hit ? hit[1] : fake ? fake.paragraphs.join(' ') : 'Dazu habe ich in dieser Vorschau keine passende Antwort. Versuch es mit Fragen zu Apps, Updates oder Berechtigungen.';
       let shown = '';
       T.lines.push({k: 'ai', t: ''});
       for (const word of text.split(' ')) { shown += (shown ? ' ' : '') + word; T.lines[T.lines.length - 1].t = shown; paint(); await sleep(35); }
@@ -354,7 +357,8 @@ Browser-Vorschau: zusätzlich clear und exit.`);
   if (st && !document.getElementById('appmenu-cli-demo')) {
     const b = document.createElement('button');
     b.className = 'ib'; b.id = 'appmenu-cli-demo'; b.type = 'button'; b.textContent = 'CLI';
-    b.title = 'appmenu-cli (Browser-Vorschau)'; b.setAttribute('aria-label', 'appmenu-cli (Browser-Vorschau)');
+    const label = () => { b.title = u('btnTitle'); b.setAttribute('aria-label', u('btnTitle')); };
+    label(); window.AppmenuI18n?.subscribe?.(label);
     b.onclick = () => (S.v === 'cli' ? leave() : cliOpen());
     st.parentNode.insertBefore(b, st);
   }
