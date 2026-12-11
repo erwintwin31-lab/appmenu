@@ -78,6 +78,7 @@ pub fn default_source() -> Source {
 pub const SEARCH_ID: &str = "store-search";
 pub const MAIN_ID: &str = "main-scroll";
 pub const DOCK_ID: &str = "dock-scroll";
+pub const TABS_ID: &str = "tabs-scroll";
 
 /// Dock entries in display order: nav key, icon, catalog key. Shared by the
 /// view and the keyboard (Tab/Shift+Tab, Enter), so both always agree.
@@ -284,7 +285,21 @@ pub enum Message {
     SetChoco(bool),
     SetMotion(bool),
     SettingsTab(SettingsTab),
-    SetDock(bool),
+    SetNav(config::Nav),
+    /// Layout tab: density preset, one number, corner preset, an on/off area.
+    SetDensity(&'static str),
+    SetNumber(&'static str, u16),
+    SetCorners(&'static str),
+    SetArea(&'static str, bool),
+    /// Slider released: write the settings once instead of on every step.
+    SaveConfig,
+    /// Typing in the own accent colour field (#rrggbb).
+    AccentHex(String),
+    LayoutExport,
+    LayoutExported(Result<Option<std::path::PathBuf>, String>),
+    LayoutImport,
+    LayoutImported(Option<Result<Value, ()>>),
+    LayoutReset,
     OpenSearch,
     /// Off = back to the classic (web) interface.
     NativeUi(bool),
@@ -294,6 +309,8 @@ pub enum Message {
     Resized(Size),
     /// Plain mouse wheel over the dock: scroll it sideways.
     DockWheel(f32),
+    /// Same for the tab bar (Nav::Bar / Nav::Bottom).
+    TabWheel(f32),
     Key(keyboard::Key, keyboard::Modifiers),
     ShowKeys,
 }
@@ -375,6 +392,8 @@ pub struct State {
     pub user: String,
     /// Dock entry selected with the keyboard (iced buttons take no focus).
     pub dock_focus: Option<usize>,
+    /// Content of the own-accent field while it is edited.
+    pub accent_draft: String,
 }
 
 fn hostname() -> String {
@@ -431,7 +450,9 @@ impl State {
             width: 1190.0,
             user: format!("{user} @ {}", hostname()),
             dock_focus: None,
+            accent_draft: String::new(),
         };
+        s.accent_draft = s.cfg.accent_color.clone();
         let first = s.load_section("popular".into());
         (
             s,
@@ -448,7 +469,19 @@ impl State {
     }
 
     pub fn pal(&self) -> Pal {
-        Pal::new(self.cfg.surface, self.light(), &self.cfg.accent)
+        self.pal_for(self.cfg.surface)
+    }
+
+    /// Palette of a theme with this window's accent, corners and opacity
+    /// (also used for the theme previews in the settings).
+    pub fn pal_for(&self, surface: Surface) -> Pal {
+        let p = Pal::new(surface, self.light(), &self.cfg.accent);
+        let p = if self.cfg.accent == "custom" {
+            p.with_accent(theme::hex(&self.cfg.accent_color))
+        } else {
+            p
+        };
+        p.shaped(&self.cfg.look)
     }
 
     pub fn tr(&self, key: &str) -> String {
@@ -1050,6 +1083,9 @@ impl State {
             }
             Message::SetAccent(a) => {
                 self.cfg.accent = a;
+                if self.cfg.accent == "custom" {
+                    self.accent_draft = self.cfg.accent_color.clone();
+                }
                 self.cfg.save();
             }
             Message::SetLang(l) => {
@@ -1071,8 +1107,79 @@ impl State {
                 self.cfg.save();
             }
             Message::SettingsTab(tab) => self.settings_tab = tab,
-            Message::SetDock(on) => {
-                self.cfg.dock = on;
+            Message::SetNav(n) => {
+                self.cfg.nav = n;
+                self.dock_focus = None;
+                self.cfg.save();
+            }
+            Message::SetDensity(name) => {
+                self.cfg.look.density(name);
+                self.cfg.save();
+            }
+            Message::SetNumber(key, v) => self.cfg.look.set(key, v),
+            Message::SaveConfig => self.cfg.save(),
+            Message::SetCorners(name) => {
+                self.cfg.look.corners(name);
+                self.cfg.save();
+            }
+            Message::SetArea(key, on) => {
+                let l = &mut self.cfg.look;
+                match key {
+                    "rounded" => l.rounded = on,
+                    "logo" => l.logo = on,
+                    "subtitle" => l.subtitle = on,
+                    "footer" => l.footer = on,
+                    _ => {}
+                }
+                self.cfg.save();
+            }
+            Message::AccentHex(v) => {
+                let v: String = v.trim().chars().take(7).collect();
+                let v = if v.starts_with('#') {
+                    v
+                } else {
+                    format!("#{v}")
+                };
+                if v.len() == 7 && v[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+                    self.cfg.accent = "custom".into();
+                    self.cfg.accent_color = v.to_lowercase();
+                    self.cfg.save();
+                }
+                self.accent_draft = v;
+            }
+            Message::LayoutExport => {
+                let json =
+                    serde_json::to_string_pretty(&self.cfg.layout_export()).unwrap_or_default();
+                return Task::perform(run::export_layout(json), Message::LayoutExported);
+            }
+            Message::LayoutExported(r) => match r {
+                Ok(Some(path)) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.toast(self.trf("layout.exported", &[("file", &name)]));
+                }
+                Ok(None) => {}
+                Err(e) => self.toast(e),
+            },
+            Message::LayoutImport => {
+                return Task::perform(run::import_layout(), Message::LayoutImported)
+            }
+            Message::LayoutImported(r) => match r {
+                None => {}
+                Some(Ok(v)) if self.cfg.layout_import(&v) => {
+                    self.accent_draft = self.cfg.accent_color.clone();
+                    self.dock_focus = None;
+                    self.cfg.save();
+                    self.toast(self.tr("layout.imported"));
+                }
+                Some(_) => self.toast(self.tr("toast.invalidLayout")),
+            },
+            Message::LayoutReset => {
+                self.cfg.layout_reset();
+                self.accent_draft = self.cfg.accent_color.clone();
+                self.dock_focus = None;
                 self.cfg.save();
             }
             Message::NativeUi(on) => {
@@ -1108,9 +1215,12 @@ impl State {
             Message::DockWheel(dx) => {
                 return operation::scroll_by(DOCK_ID, operation::AbsoluteOffset { x: dx, y: 0.0 });
             }
+            Message::TabWheel(dx) => {
+                return operation::scroll_by(TABS_ID, operation::AbsoluteOffset { x: dx, y: 0.0 });
+            }
             Message::Key(key, mods) => {
                 use keyboard::key::Named;
-                if self.cfg.dock && self.modal.is_none() {
+                if self.cfg.nav == config::Nav::Dock && self.modal.is_none() {
                     match key.as_ref() {
                         keyboard::Key::Named(Named::Tab) => {
                             let i = dock_step(self.dock_focus, mods.shift());

@@ -80,3 +80,40 @@ fn in_terminal(plan: &launcher::Plan, info: &Info) -> Result<String, String> {
 fn in_terminal(_plan: &launcher::Plan, _info: &Info) -> Result<String, String> {
     Err("Diesen Dateityp startet Appmenu auf diesem System nicht.".into())
 }
+
+/// Settings → Layout → Export: writes the layout file of the web app's format.
+pub async fn export_layout(json: String) -> Result<Option<PathBuf>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("JSON", &["json"])
+        .set_file_name("appmenu-layout.json")
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    worker(move || {
+        std::fs::write(&path, json).map_err(|e| e.to_string())?;
+        Ok(Some(path))
+    })
+    .await
+}
+
+/// Settings → Layout → Import: reads a layout file (at most 50 kB, as the web app).
+pub async fn import_layout() -> Option<Result<serde_json::Value, ()>> {
+    let file = rfd::AsyncFileDialog::new()
+        .add_filter("JSON", &["json"])
+        .pick_file()
+        .await?;
+    let path = file.path().to_path_buf();
+    let read = worker(move || {
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        if meta.len() > 50_000 {
+            return Err("size".into());
+        }
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| e.to_string())
+    })
+    .await;
+    Some(read.map_err(|_| ()))
+}

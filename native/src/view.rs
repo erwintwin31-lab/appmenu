@@ -1,13 +1,14 @@
 //! All screens, 1:1 after the web layout (header, sidebar, main, footer).
+use crate::config::{Nav, CORNERS, DENSITY, NUMBERS};
 use crate::model::{AppItem, Source};
 use crate::theme::{self as th, Pal, Surface, ACCENTS};
 use crate::{
     dock_message, is_main_category, sections, Message, Modal, Page, SettingsTab, State, TagKind,
-    DOCK, DOCK_ID, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS,
+    DOCK, DOCK_ID, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS, TABS_ID,
 };
 use iced::widget::{
-    button, center, column, container, image, mouse_area, opaque, row, scrollable, space, stack,
-    svg, text, text_input, toggler, Column, Row,
+    button, center, column, container, image, mouse_area, opaque, row, scrollable, slider, space,
+    stack, svg, text, text_input, toggler, tooltip, Column, Row,
 };
 use iced::{font, Alignment, Color, Element, Fill, Font, Length, Padding};
 use serde_json::Value;
@@ -157,33 +158,44 @@ fn secondary<'a>(p: Pal, s: String, msg: Option<Message>) -> El<'a> {
 pub fn view(s: &State) -> El<'_> {
     let p = s.pal();
     let t_page = s.page_anim.interpolate(0.0f32, 1.0, s.now);
-    let middle: El<'_> = if s.cfg.dock {
-        // Keep the last content clear of the floating dock.
-        stack![
-            container(main(s, p, t_page)).height(Fill).padding(Padding {
-                bottom: DOCK_SPACE,
-                ..Padding::ZERO
-            }),
-            container(dock(s, p))
-                .width(Fill)
-                .height(Fill)
-                .align_x(Alignment::Center)
-                .align_y(Alignment::End)
-                .padding(Padding {
-                    bottom: 14.0,
-                    left: 12.0,
-                    right: 12.0,
+    let middle: El<'_> = match s.cfg.nav {
+        Nav::Dock => {
+            // Keep the last content clear of the floating dock.
+            stack![
+                container(main(s, p, t_page)).height(Fill).padding(Padding {
+                    bottom: DOCK_SPACE,
                     ..Padding::ZERO
-                })
-        ]
-        .height(Fill)
-        .into()
-    } else {
-        row![sidebar(s, p), vline(p), main(s, p, t_page)]
+                }),
+                container(dock(s, p))
+                    .width(Fill)
+                    .height(Fill)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::End)
+                    .padding(Padding {
+                        bottom: 14.0,
+                        left: 12.0,
+                        right: 12.0,
+                        ..Padding::ZERO
+                    })
+            ]
             .height(Fill)
             .into()
+        }
+        Nav::Sidebar | Nav::Rail => row![sidebar(s, p), vline(p), main(s, p, t_page)]
+            .height(Fill)
+            .into(),
+        // Tab bar above or below the content (themes.css data-tabs=bar/bottom).
+        Nav::Bar => column![tab_bar(s, p), hline(p), main(s, p, t_page)]
+            .height(Fill)
+            .into(),
+        Nav::Bottom => column![main(s, p, t_page), hline(p), tab_bar(s, p)]
+            .height(Fill)
+            .into(),
     };
-    let content = column![header(s, p), hline(p), middle, hline(p), footer(s, p),];
+    let mut content = column![header(s, p), hline(p), middle];
+    if s.cfg.look.footer {
+        content = content.push(hline(p)).push(footer(s, p));
+    }
     let win = container(content)
         .width(Fill)
         .height(Fill)
@@ -209,7 +221,12 @@ pub fn view(s: &State) -> El<'_> {
                 .align_x(Alignment::Center)
                 .align_y(Alignment::End)
                 .padding(Padding {
-                    bottom: 50.0 - 16.0 * (1.0 - t) + if s.cfg.dock { DOCK_SPACE } else { 0.0 },
+                    bottom: 50.0 - 16.0 * (1.0 - t)
+                        + if s.cfg.nav == Nav::Dock {
+                            DOCK_SPACE
+                        } else {
+                            0.0
+                        },
                     ..Padding::ZERO
                 }),
         );
@@ -281,12 +298,12 @@ fn vline<'a>(p: Pal) -> El<'a> {
 }
 
 fn header(s: &State, p: Pal) -> El<'_> {
-    let logo = row![
-        ico("grid", 26.0, p.at),
-        label("appmenu", 17.0, p.text).font(BOLD)
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    // Layout → Areas: the logo icon and the platform subtitle can be hidden.
+    let mut logo = row![].spacing(10).align_y(Alignment::Center);
+    if s.cfg.look.logo {
+        logo = logo.push(ico("grid", 26.0, p.at));
+    }
+    let logo = logo.push(label("appmenu", 17.0, p.text).font(BOLD));
     let sub = row![
         container(space()).width(1).height(20).style(th::divider(p)),
         label(if LINUX { "Linux" } else { "Windows" }, 13.0, p.mute)
@@ -307,6 +324,11 @@ fn header(s: &State, p: Pal) -> El<'_> {
             .style(th::icon_button(p))
             .on_press(msg)
     };
+    let sub: El<'_> = if s.cfg.look.subtitle {
+        sub.into()
+    } else {
+        space().width(0).into()
+    };
     let bar = row![
         logo,
         sub,
@@ -318,7 +340,10 @@ fn header(s: &State, p: Pal) -> El<'_> {
     .spacing(14)
     .align_y(Alignment::Center)
     .padding([0, 24]);
-    container(bar).height(64).align_y(Alignment::Center).into()
+    container(bar)
+        .height(s.cfg.look.get("hh") as f32)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 fn footer(s: &State, p: Pal) -> El<'_> {
@@ -339,152 +364,252 @@ fn footer(s: &State, p: Pal) -> El<'_> {
     .into()
 }
 
-fn sidebar(s: &State, p: Pal) -> El<'_> {
-    let item = |key: &'static str,
-                icon: &'static str,
-                name: String,
-                count: Option<usize>,
-                page: Page|
-     -> El<'_> {
-        let on = s
-            .nav_anim
-            .get(key)
-            .map(|a| a.interpolate(0.0f32, 1.0, s.now))
-            .unwrap_or(0.0);
-        let selected = s.page.nav_key() == key;
-        let mut r = row![
-            ico(icon, 20.0, if selected { p.text } else { p.mute }),
-            label(name, 14.5, p.text)
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
-        if let Some(n) = count.filter(|n| *n > 0) {
-            r = r
-                .push(space::horizontal())
-                .push(label(n.to_string(), 12.5, p.mute));
-        }
-        button(r)
-            .width(Fill)
-            .padding([11, 12])
-            .style(th::nav(p, on))
-            .on_press(Message::Nav(page))
-            .into()
-    };
-    let lab = |s: String| -> El<'_> {
-        container(label(s, 12.5, p.mute))
-            .padding(Padding {
-                top: 22.0,
-                bottom: 8.0,
-                left: 12.0,
-                right: 12.0,
-            })
-            .into()
+/// One entry of the navigation, shared by the sidebar, the icon rail and the
+/// tab bars (same order as the web app's nav). Built per frame and used at
+/// once, so the size of the Message inside does not matter.
+#[allow(clippy::large_enum_variant)]
+enum NavEntry {
+    Item {
+        key: &'static str,
+        icon: &'static str,
+        name: String,
+        count: Option<usize>,
+        hint: Option<&'static str>,
+        msg: Message,
+    },
+    Label(String),
+    Grow,
+}
+
+fn nav_entries(s: &State) -> Vec<NavEntry> {
+    let item = |key, icon, name: String, count: Option<usize>, page: Page| NavEntry::Item {
+        key,
+        icon,
+        name,
+        count,
+        hint: None,
+        msg: Message::Nav(page),
     };
     let inst = s.installed.apps.len() + s.installed.pkgs.len();
     let upd = s.updates.apps.len() + s.updates.pkgs.len();
-    let col = column![
+    vec![
         item("store", "store", s.tr("nav.store"), None, Page::Store),
-        button(
-            row![
-                ico("search", 20.0, p.mute),
-                label(s.tr("nav.search"), 14.5, p.text),
-                space::horizontal(),
-                label("Ctrl K", 12.5, p.mute)
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center)
-        )
-        .width(Fill)
-        .padding([11, 12])
-        .style(th::nav(p, 0.0))
-        .on_press(Message::OpenSearch),
+        NavEntry::Item {
+            key: "search",
+            icon: "search",
+            name: s.tr("nav.search"),
+            count: None,
+            hint: Some("Ctrl K"),
+            msg: Message::OpenSearch,
+        },
         item(
             "installed",
             "box",
             s.tr("nav.installed"),
             Some(inst),
-            Page::Installed
+            Page::Installed,
         ),
         item(
             "updates",
             "up",
             s.tr("nav.updates"),
             Some(upd),
-            Page::Updates
+            Page::Updates,
         ),
         item("ai", "spark", s.tr("nav.ai"), None, Page::Ai),
         item("run", "play", s.tr("run.nav"), None, Page::Run),
-        lab(s.tr("nav.home")),
+        NavEntry::Label(s.tr("nav.home")),
         item("home", "home", s.tr("nav.home"), None, Page::Home),
         item(
             "all",
             "grid",
             s.tr("nav.all"),
             Some(FEATURES.len()),
-            Page::All
+            Page::All,
         ),
         item(
             "fav",
             "star",
             s.tr("nav.favorites"),
             Some(PINNED.len()),
-            Page::Favorites
+            Page::Favorites,
         ),
-        lab(s.tr("nav.categories")),
+        NavEntry::Label(s.tr("nav.categories")),
         item(
             "cat:inst",
             "box",
             s.tr("cat.inst"),
             None,
-            Page::Category("inst")
+            Page::Category("inst"),
         ),
         item(
             "cat:dat",
             "file",
             s.tr("cat.dat"),
             None,
-            Page::Category("dat")
+            Page::Category("dat"),
         ),
         item(
             "cat:pruef",
             "shield",
             s.tr("cat.pruef"),
             None,
-            Page::Category("pruef")
+            Page::Category("pruef"),
         ),
         item(
             "cat:sys",
             "lock",
             s.tr("cat.sys"),
             None,
-            Page::Category("sys")
+            Page::Category("sys"),
         ),
-        space::vertical(),
+        NavEntry::Grow,
         item("settings", "sl", s.tr("nav.settings"), None, Page::Settings),
-        button(
-            row![
-                ico("kb", 20.0, p.mute),
-                label(s.tr("nav.shortcuts"), 14.5, p.text),
-                space::horizontal(),
-                label("?", 12.5, p.mute)
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center)
-        )
-        .width(Fill)
-        .padding([11, 12])
-        .style(th::nav(p, 0.0))
-        .on_press(Message::ShowKeys),
+        NavEntry::Item {
+            key: "keys",
+            icon: "kb",
+            name: s.tr("nav.shortcuts"),
+            count: None,
+            hint: Some("?"),
+            msg: Message::ShowKeys,
+        },
     ]
-    .spacing(4)
-    .padding(Padding {
+}
+
+/// Highlight strength of an entry (animated for pages, none for actions).
+fn nav_on(s: &State, key: &str) -> f32 {
+    s.nav_anim
+        .get(key)
+        .map(|a| a.interpolate(0.0f32, 1.0, s.now))
+        .unwrap_or(0.0)
+}
+
+/// Sidebar with labels and counts, or (Nav::Rail) a 64 px rail with icons only
+/// and the name as a tooltip (themes.css .ed-icons).
+fn sidebar(s: &State, p: Pal) -> El<'_> {
+    let rail = s.cfg.nav == Nav::Rail;
+    let current = s.page.nav_key();
+    let mut col = Column::new().spacing(4).height(Fill);
+    for e in nav_entries(s) {
+        match e {
+            NavEntry::Item {
+                key,
+                icon,
+                name,
+                count,
+                hint,
+                msg,
+            } => {
+                let selected = current == key;
+                let glyph = ico(icon, 20.0, if selected { p.text } else { p.mute });
+                if rail {
+                    let b = button(center(glyph).height(22))
+                        .width(Fill)
+                        .padding([12, 0])
+                        .style(th::nav(p, nav_on(s, key)))
+                        .on_press(msg);
+                    let tip = container(label(name, 13.0, p.text))
+                        .padding([6, 10])
+                        .style(th::toast(p, 1.0));
+                    col = col.push(tooltip(b, tip, tooltip::Position::Right).gap(8));
+                    continue;
+                }
+                let mut r = row![glyph, label(name, 14.5, p.text)]
+                    .spacing(12)
+                    .align_y(Alignment::Center);
+                if let Some(n) = count.filter(|n| *n > 0) {
+                    r = r
+                        .push(space::horizontal())
+                        .push(label(n.to_string(), 12.5, p.mute));
+                } else if let Some(h) = hint {
+                    r = r.push(space::horizontal()).push(label(h, 12.5, p.mute));
+                }
+                col = col.push(
+                    button(r)
+                        .width(Fill)
+                        .padding([11, 12])
+                        .style(th::nav(p, nav_on(s, key)))
+                        .on_press(msg),
+                );
+            }
+            NavEntry::Label(text) if !rail => {
+                col = col.push(container(label(text, 12.5, p.mute)).padding(Padding {
+                    top: 22.0,
+                    bottom: 8.0,
+                    left: 12.0,
+                    right: 12.0,
+                }));
+            }
+            NavEntry::Label(_) => col = col.push(space().height(14)),
+            NavEntry::Grow => col = col.push(space::vertical()),
+        }
+    }
+    let pad = if rail { 8.0 } else { 12.0 };
+    let width = if rail {
+        64.0
+    } else {
+        s.cfg.look.get("side") as f32
+    };
+    container(col.padding(Padding {
         top: 20.0,
-        right: 12.0,
+        right: pad,
         bottom: 12.0,
-        left: 12.0,
-    })
-    .height(Fill);
-    container(col).width(200).height(Fill).into()
+        left: pad,
+    }))
+    .width(width)
+    .height(Fill)
+    .into()
+}
+
+/// Navigation as a row of tabs above or below the content: every entry with
+/// icon and name, no group labels or counts; scrolls sideways when narrow.
+fn tab_bar(s: &State, p: Pal) -> El<'_> {
+    let current = s.page.nav_key();
+    let mut r = Row::new().spacing(6).align_y(Alignment::Center);
+    for e in nav_entries(s) {
+        if let NavEntry::Item {
+            key,
+            icon,
+            name,
+            msg,
+            ..
+        } = e
+        {
+            let selected = current == key;
+            r = r.push(
+                button(
+                    row![
+                        ico(icon, 18.0, if selected { p.text } else { p.mute }),
+                        label(name, 13.5, p.text)
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .padding([8, 12])
+                .style(th::nav(p, nav_on(s, key)))
+                .on_press(msg),
+            );
+        }
+    }
+    let bar = scrollable(container(r).padding([8, 10]))
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new()
+                .width(3)
+                .scroller_width(3)
+                .spacing(2),
+        ))
+        .id(TABS_ID)
+        .style(th::scroll(p))
+        .width(Fill);
+    // The mouse wheel moves the tabs sideways, as in the dock.
+    mouse_area(bar)
+        .on_scroll(|delta| {
+            Message::TabWheel(match delta {
+                iced::mouse::ScrollDelta::Lines { y, .. } => -y * 60.0,
+                iced::mouse::ScrollDelta::Pixels { y, .. } => -y,
+            })
+        })
+        .into()
 }
 
 fn main(s: &State, base: Pal, t: f32) -> El<'_> {
@@ -514,11 +639,12 @@ fn main(s: &State, base: Pal, t: f32) -> El<'_> {
         Page::Settings => settings(s, p),
     };
     let offset = 6.0 * (1.0 - t);
+    let pad = s.cfg.look.get("pad") as f32;
     let scroll = scrollable(container(body).width(Fill).padding(Padding {
-        top: 24.0 + offset,
-        right: 32.0,
-        bottom: 24.0,
-        left: 32.0,
+        top: pad + offset,
+        right: pad,
+        bottom: pad,
+        left: pad,
     }))
     .id(MAIN_ID)
     .height(Fill)
@@ -541,7 +667,7 @@ fn main(s: &State, base: Pal, t: f32) -> El<'_> {
             ),
         ]
         .align_y(Alignment::Center)
-        .padding([12, 32]);
+        .padding([12.0, pad]);
         col = col.push(hline(base)).push(bar);
     }
     container(col).width(Fill).height(Fill).into()
@@ -549,21 +675,32 @@ fn main(s: &State, base: Pal, t: f32) -> El<'_> {
 
 // ---- store ---------------------------------------------------------------
 
+/// Card columns: as many as fit (about 330 px each), at most Layout → Columns.
 fn columns(s: &State) -> usize {
-    let w = (s.width - 200.0 - 64.0).max(300.0);
-    ((w + 10.0) / 340.0).floor().clamp(1.0, 4.0) as usize
+    let l = &s.cfg.look;
+    let nav = match s.cfg.nav {
+        Nav::Sidebar => l.get("side") as f32 + 1.0,
+        Nav::Rail => 65.0,
+        _ => 0.0,
+    };
+    let gap = l.get("gap") as f32;
+    let w = (s.width - nav - 2.0 * l.get("pad") as f32).max(300.0);
+    ((w + gap) / (330.0 + gap))
+        .floor()
+        .clamp(1.0, l.get("cols") as f32) as usize
 }
 
 fn grid<'a>(s: &'a State, p: Pal, items: Vec<AppItem>, installed_view: bool) -> El<'a> {
     let cols = columns(s);
-    let mut grid = Column::new().spacing(10);
+    let gap = s.cfg.look.get("gap") as f32;
+    let mut grid = Column::new().spacing(gap);
     let mut cards: Vec<El<'a>> = items
         .into_iter()
         .map(|a| card(s, p, a, installed_view))
         .collect();
     while !cards.is_empty() {
         let rest = cards.split_off(cards.len().min(cols));
-        let mut r = Row::new().spacing(10);
+        let mut r = Row::new().spacing(gap);
         let n = cards.len();
         for c in cards {
             r = r.push(container(c).width(Length::FillPortion(1)));
@@ -1880,25 +2017,31 @@ fn home(s: &State, p: Pal) -> El<'_> {
     .padding(0)
     .style(|_: &iced::Theme, _| button::Style::default())
     .on_press(Message::Nav(Page::Store));
-    let mut pins = Row::new().spacing(8);
+    let l = &s.cfg.look;
+    let (gap, ps, pp) = (l.get("gap") as f32, l.get("ps") as f32, l.get("pp") as f32);
+    let mut pins = Row::new().spacing(gap.min(16.0));
     for id in PINNED {
         let f = FEATURES.iter().find(|f| f.0 == id).expect("pinned feature");
         pins = pins.push(
             button(
                 column![
-                    ico(f.3, 26.0, p.at),
+                    ico(f.3, ps, p.at),
                     label(s.tr(f.1), 13.0, p.text).font(SEMI)
                 ]
                 .spacing(12)
                 .align_x(Alignment::Center),
             )
             .width(Length::FillPortion(1))
-            .padding([18, 6])
+            .padding([pp, 6.0])
             .style(th::card_button(p, false))
             .on_press(feature_msg(f.0)),
         );
     }
-    let mut groups = Row::new().spacing(16);
+    // Discover groups: Layout → Columns per row (at most the four groups).
+    let per_row = (l.get("cols") as usize).clamp(1, 4);
+    let mut groups = Column::new().spacing(gap);
+    let mut line = Row::new().spacing(gap);
+    let mut in_line = 0;
     for cat in ["inst", "dat", "pruef", "sys"] {
         let mut g = Column::new().spacing(8).align_x(Alignment::Center);
         for f in FEATURES.iter().filter(|f| f.2 == cat).take(3) {
@@ -1930,12 +2073,24 @@ fn home(s: &State, p: Pal) -> El<'_> {
         )
         .style(th::link(p))
         .on_press(Message::Nav(Page::Category(cat)));
-        groups = groups.push(
+        line = line.push(
             column![panel, link]
                 .spacing(20)
                 .align_x(Alignment::Center)
                 .width(Length::FillPortion(1)),
         );
+        in_line += 1;
+        if in_line == per_row {
+            groups = groups.push(line);
+            line = Row::new().spacing(gap);
+            in_line = 0;
+        }
+    }
+    if in_line > 0 {
+        for _ in in_line..per_row {
+            line = line.push(space().width(Length::FillPortion(1)));
+        }
+        groups = groups.push(line);
     }
     let show_all = button(
         row![
@@ -2032,7 +2187,7 @@ fn features<'a>(
 fn settings(s: &State, p: Pal) -> El<'_> {
     let mut themes = Row::new().spacing(12);
     for surf in Surface::ALL {
-        let prev = Pal::new(surf, s.light(), &s.cfg.accent);
+        let prev = s.pal_for(surf);
         let selected = s.cfg.surface == surf;
         let swatch = |c: Color, w: f32| {
             container(space())
@@ -2093,7 +2248,7 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                 .on_press(Message::SetAppearance(m)),
         );
     }
-    let mut accents = Row::new().spacing(12);
+    let mut accents = Row::new().spacing(12).align_y(Alignment::Center);
     for (key, c, _) in ACCENTS {
         accents = accents.push(
             button(space())
@@ -2103,6 +2258,27 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                 .on_press(Message::SetAccent(key.to_string())),
         );
     }
+    // Own colour (themes.js edColor): a swatch plus a #rrggbb field.
+    let custom = s.cfg.accent == "custom";
+    accents = accents.push(space().width(8)).push(
+        button(space())
+            .width(32)
+            .height(32)
+            .style(th::swatch(th::hex(&s.cfg.accent_color), custom, p.text))
+            .on_press(Message::SetAccent("custom".into())),
+    );
+    accents = accents.push(
+        row![
+            label(s.tr("accent.custom"), 13.5, p.mute),
+            text_input("#0078d4", &s.accent_draft)
+                .on_input(Message::AccentHex)
+                .width(110)
+                .padding([7, 10])
+                .size(14)
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    );
     let mut langs = Row::new().spacing(8);
     for l in crate::i18n::Lang::ALL {
         langs = langs.push(
@@ -2137,35 +2313,13 @@ fn settings(s: &State, p: Pal) -> El<'_> {
             modes,
             space().height(8),
             h2(p, s.tr("set.accent")),
-            accents,
+            accents.wrap().vertical_spacing(10),
+            space().height(8),
+            h2(p, s.tr("design.glass")),
+            number(s, p, "opacity", "design.opacity"),
+            label(s.tr("design.glass.native"), 12.5, p.mute),
         ],
-        SettingsTab::Layout => {
-            let mut cards = Row::new().spacing(12);
-            for (dock, icon, name, desc) in [
-                (false, "grid", "set.navSidebar", "set.navSidebarDesc"),
-                (true, "home", "set.navDock", "set.navDockDesc"),
-            ] {
-                let selected = s.cfg.dock == dock;
-                let mut head = row![
-                    ico(icon, 18.0, p.at),
-                    label(s.tr(name), 14.5, p.text).font(BOLD),
-                    space::horizontal()
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center);
-                if selected {
-                    head = head.push(ico("check", 16.0, p.at));
-                }
-                cards = cards.push(
-                    button(column![head, label(s.tr(desc), 12.5, p.mute)].spacing(8))
-                        .width(Length::FillPortion(1))
-                        .padding(14)
-                        .style(th::theme_card(p, selected))
-                        .on_press(Message::SetDock(dock)),
-                );
-            }
-            column![h2(p, s.tr("set.nav")), cards]
-        }
+        SettingsTab::Layout => layout_tab(s, p),
         SettingsTab::System => {
             let store = if LINUX {
                 column![
@@ -2184,14 +2338,7 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                     label(s.tr("set.chocoNote"), 12.5, p.mute)
                 ]
             };
-            let mut c = column![
-                store.spacing(12),
-                space().height(8),
-                h2(p, s.tr("set.motion")),
-                toggler(s.cfg.motion)
-                    .label(s.tr("set.motionOn"))
-                    .on_toggle(Message::SetMotion),
-            ];
+            let mut c = column![store.spacing(12)];
             if crate::classic::available() {
                 c = c
                     .push(space().height(8))
@@ -2221,6 +2368,159 @@ fn settings(s: &State, p: Pal) -> El<'_> {
         }
     };
     head.push(body.spacing(12)).into()
+}
+
+/// One number of the Layout tab as a slider (range from config::NUMBERS);
+/// the settings are written when the slider is released.
+fn number<'a>(s: &'a State, p: Pal, key: &'static str, name: &str) -> El<'a> {
+    let (lo, hi) = NUMBERS
+        .iter()
+        .find(|x| x.0 == key)
+        .map(|x| (x.1, x.2))
+        .unwrap_or((0, 100));
+    let v = s.cfg.look.get(key);
+    let r = row![
+        container(label(s.tr(name), 13.5, p.text)).width(170),
+        slider(lo..=hi, v, move |x| Message::SetNumber(key, x))
+            .on_release(Message::SaveConfig)
+            .width(Fill),
+        container(label(v.to_string(), 13.0, p.mute))
+            .width(36)
+            .align_x(Alignment::End),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    container(r).max_width(640).into()
+}
+
+/// Settings → Layout, the same groups as the web app (src/themes.js layoutView).
+fn layout_tab(s: &State, p: Pal) -> Column<'_, Message> {
+    let l = &s.cfg.look;
+    let mut cards = Row::new().spacing(12);
+    for nav in Nav::ALL {
+        let (icon, name, desc) = match nav {
+            Nav::Sidebar => ("grid", "layout.card.sidebar", "layout.card.sidebar.desc"),
+            Nav::Rail => ("store", "layout.card.rail", "layout.card.rail.desc"),
+            Nav::Bar => ("up", "layout.card.bar", "layout.card.bar.desc"),
+            Nav::Bottom => ("down", "layout.card.bottom", "layout.card.bottom.desc"),
+            Nav::Dock => ("home", "layout.card.dock", "set.navDockDesc"),
+        };
+        let selected = s.cfg.nav == nav;
+        let mut head = row![
+            ico(icon, 18.0, p.at),
+            label(s.tr(name), 14.5, p.text).font(BOLD),
+            space::horizontal()
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        if selected {
+            head = head.push(ico("check", 16.0, p.at));
+        }
+        cards = cards.push(
+            button(column![head, label(s.tr(desc), 12.5, p.mute)].spacing(8))
+                .width(220)
+                .padding(14)
+                .style(th::theme_card(p, selected))
+                .on_press(Message::SetNav(nav)),
+        );
+    }
+    let chips = |items: Vec<(&'static str, String, bool, Message)>| -> El<'_> {
+        let mut r = Row::new().spacing(8);
+        for (_, name, on, msg) in items {
+            r = r.push(
+                button(label(name, 14.0, p.text))
+                    .padding([9, 16])
+                    .style(th::chip(p, on))
+                    .on_press(msg),
+            );
+        }
+        r.wrap().vertical_spacing(8).into()
+    };
+    let density = chips(
+        DENSITY
+            .iter()
+            .map(|d| {
+                (
+                    d.0,
+                    s.tr(&format!("layout.{}", d.0)),
+                    l.density == d.0,
+                    Message::SetDensity(d.0),
+                )
+            })
+            .collect(),
+    );
+    let corner_names = [
+        "corner.square",
+        "corner.small",
+        "corner.medium",
+        "corner.large",
+        "corner.round",
+    ];
+    let corners = chips(
+        CORNERS
+            .iter()
+            .zip(corner_names)
+            .map(|(c, name)| {
+                let on = l.rounded
+                    && [c.1, c.2, c.3, c.4] == [l.get("wr"), l.get("cr"), l.get("br"), l.get("ir")];
+                (c.0, s.tr(name), on, Message::SetCorners(c.0))
+            })
+            .collect(),
+    );
+    let area = |key: &'static str, on: bool, name: &str| -> El<'_> {
+        toggler(on)
+            .label(s.tr(name))
+            .on_toggle(move |v| Message::SetArea(key, v))
+            .into()
+    };
+    let mut c = column![
+        h2(p, s.tr("layout.navigation")),
+        cards.wrap().vertical_spacing(12),
+    ];
+    if s.cfg.nav == Nav::Dock {
+        c = c.push(label(s.tr("layout.dockNote"), 12.5, p.mute));
+    }
+    c.push(space().height(8))
+        .push(h2(p, s.tr("layout.density")))
+        .push(density)
+        .push(label(s.tr("layout.note"), 12.5, p.mute))
+        .push(number(s, p, "side", "layout.sidebar"))
+        .push(number(s, p, "hh", "layout.header"))
+        .push(number(s, p, "pad", "layout.contentPadding"))
+        .push(number(s, p, "gap", "layout.cardGap"))
+        .push(space().height(8))
+        .push(h2(p, s.tr("layout.tiles")))
+        .push(number(s, p, "cols", "layout.cardColumns"))
+        .push(number(s, p, "ps", "layout.iconSize"))
+        .push(number(s, p, "pp", "layout.tileGap"))
+        .push(space().height(8))
+        .push(h2(p, s.tr("layout.corners")))
+        .push(area("rounded", l.rounded, "layout.rounded"))
+        .push(corners)
+        .push(number(s, p, "wr", "layout.window"))
+        .push(number(s, p, "cr", "layout.cards"))
+        .push(number(s, p, "br", "layout.buttons"))
+        .push(number(s, p, "ir", "layout.inputs"))
+        .push(space().height(8))
+        .push(h2(p, s.tr("layout.areas")))
+        .push(area("logo", l.logo, "layout.logo"))
+        .push(area("subtitle", l.subtitle, "layout.subtitle"))
+        .push(area("footer", l.footer, "layout.footer"))
+        .push(
+            toggler(s.cfg.motion)
+                .label(s.tr("set.motionOn"))
+                .on_toggle(Message::SetMotion),
+        )
+        .push(space().height(8))
+        .push(
+            row![
+                secondary(p, s.tr("layout.export"), Some(Message::LayoutExport)),
+                secondary(p, s.tr("layout.import"), Some(Message::LayoutImport)),
+                secondary(p, s.tr("layout.reset"), Some(Message::LayoutReset)),
+            ]
+            .spacing(8),
+        )
+        .push(label(s.tr("layout.fileNote"), 12.5, p.mute))
 }
 
 // ---- modal ---------------------------------------------------------------

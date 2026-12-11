@@ -51,6 +51,7 @@ pub fn path(name: &str) -> &'static str {
             r##"<path d="M4 7h16l-1.2 11.2A2 2 0 0 1 16.8 20H7.2a2 2 0 0 1-2-1.8z"/><path d="M9 7V6a3 3 0 0 1 6 0v1"/>"##
         }
         "up" => r##"<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>"##,
+        "down" => r##"<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>"##,
         "spark" => r##"<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>"##,
         "play" => r##"<path d="M8 5l11 7-11 7z"/>"##,
         "trash" => r##"<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>"##,

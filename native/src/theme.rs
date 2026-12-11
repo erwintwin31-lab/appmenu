@@ -114,6 +114,11 @@ pub struct Pal {
     pub glass: bool,
     pub light: bool,
     pub radius: f32,
+    /// Corner radii from the Layout tab: window, cards, buttons, inputs.
+    pub wr: f32,
+    pub cr: f32,
+    pub br: f32,
+    pub ir: f32,
 }
 
 impl Pal {
@@ -233,6 +238,55 @@ impl Pal {
             glass,
             light,
             radius: 14.0,
+            wr: 20.0,
+            cr: 14.0,
+            br: 10.0,
+            ir: 12.0,
+        }
+    }
+
+    /// Own accent colour (accent "custom"); the text accent on dark themes is a
+    /// lighter mix, as the web app derives it.
+    pub fn with_accent(mut self, accent: Color) -> Self {
+        self.accent = accent;
+        self.at = if self.light {
+            accent
+        } else {
+            mix(accent, Color::WHITE, 0.4)
+        };
+        self.asoft = alpha(accent, if self.light { 0.16 } else { 0.22 });
+        self.aline = alpha(accent, 0.55);
+        if self.glass && self.glow.a > 0.0 && self.glow2.a == 0.0 {
+            self.glow = alpha(accent, 0.14);
+        }
+        self
+    }
+
+    /// Corners and window opacity from the Layout / Design tabs.
+    pub fn shaped(mut self, look: &crate::config::Look) -> Self {
+        let r = |k: &str| {
+            if look.rounded {
+                look.get(k) as f32
+            } else {
+                0.0
+            }
+        };
+        self.wr = r("wr");
+        self.cr = r("cr");
+        self.br = r("br");
+        self.ir = r("ir");
+        self.radius = self.cr;
+        // .win{background:color-mix(in srgb,var(--win) var(--ed-opacity),transparent)}
+        self.win.a *= look.get("opacity") as f32 / 100.0;
+        self
+    }
+
+    /// Radius of a pill (chips, tags): round unless corners are switched off.
+    fn pill(&self) -> f32 {
+        if self.br > 0.0 || self.cr > 0.0 {
+            999.0
+        } else {
+            0.0
         }
     }
 
@@ -327,7 +381,7 @@ pub fn window(p: Pal) -> impl Fn(&Theme) -> container::Style {
         container::Style {
             background: Some(bg),
             text_color: Some(p.text),
-            border: border(p.line, 1.0, 20.0),
+            border: border(p.line, 1.0, p.wr),
             shadow: Shadow {
                 color: hex("#00000088"),
                 offset: Vector::new(0.0, 30.0),
@@ -348,7 +402,7 @@ pub fn divider(p: Pal) -> impl Fn(&Theme) -> container::Style {
 pub fn card(p: Pal, selected: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(if selected { p.asoft } else { p.tile })),
-        border: border(if selected { p.aline } else { p.line }, 1.0, 16.0),
+        border: border(if selected { p.aline } else { p.line }, 1.0, p.cr + 2.0),
         text_color: Some(p.text),
         ..Default::default()
     }
@@ -387,7 +441,7 @@ pub fn note(p: Pal, kind: &'static str) -> impl Fn(&Theme) -> container::Style {
         };
         container::Style {
             background: Some(Background::Color(fill)),
-            border: border(line, 1.0, 12.0),
+            border: border(line, 1.0, (p.cr - 2.0).max(0.0)),
             text_color: Some(p.text),
             ..Default::default()
         }
@@ -405,7 +459,7 @@ pub fn tag(p: Pal, kind: &'static str) -> impl Fn(&Theme) -> container::Style {
         };
         container::Style {
             text_color: Some(fg),
-            border: border(line, 1.0, 999.0),
+            border: border(line, 1.0, p.pill()),
             ..Default::default()
         }
     }
@@ -420,7 +474,7 @@ pub fn toast(p: Pal, t: f32) -> impl Fn(&Theme) -> container::Style {
             },
             t,
         ))),
-        border: border(alpha(p.aline, t), 1.0, 12.0),
+        border: border(alpha(p.aline, t), 1.0, (p.cr - 2.0).max(0.0)),
         text_color: Some(alpha(p.text, t)),
         shadow: Shadow {
             color: alpha(hex("#00000055"), t),
@@ -435,7 +489,7 @@ pub fn toast(p: Pal, t: f32) -> impl Fn(&Theme) -> container::Style {
 pub fn dock(p: Pal) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(alpha(p.opaque_win(), 0.82))),
-        border: border(p.line, 1.0, 20.0),
+        border: border(p.line, 1.0, p.wr),
         text_color: Some(p.text),
         shadow: Shadow {
             color: hex("#00000040"),
@@ -466,9 +520,9 @@ pub fn dock_item(
             background: Some(Background::Color(bg)),
             text_color: p.text,
             border: if focused {
-                border(p.accent, 2.0, 14.0)
+                border(p.accent, 2.0, p.cr)
             } else {
-                border(if on { p.aline } else { Color::TRANSPARENT }, 1.0, 14.0)
+                border(if on { p.aline } else { Color::TRANSPARENT }, 1.0, p.cr)
             },
             ..Default::default()
         }
@@ -488,7 +542,7 @@ pub fn modal_box(p: Pal) -> impl Fn(&Theme) -> container::Style {
             a: 1.0,
             ..mix(p.opaque_win(), p.panel, 0.35)
         })),
-        border: border(p.line, 1.0, 18.0),
+        border: border(p.line, 1.0, p.cr + 4.0),
         text_color: Some(p.text),
         shadow: Shadow {
             color: hex("#00000066"),
@@ -502,7 +556,7 @@ pub fn modal_box(p: Pal) -> impl Fn(&Theme) -> container::Style {
 pub fn code_box(p: Pal) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(hex("#00000077"))),
-        border: border(p.line, 1.0, 12.0),
+        border: border(p.line, 1.0, (p.cr - 2.0).max(0.0)),
         text_color: Some(hex("#d6e2f0")),
         ..Default::default()
     }
@@ -531,7 +585,7 @@ pub fn nav(p: Pal, on: f32) -> impl Fn(&Theme, button::Status) -> button::Style 
         button::Style {
             background: Some(Background::Color(fill)),
             text_color: p.text,
-            border: border(Color::TRANSPARENT, 0.0, 12.0),
+            border: border(Color::TRANSPARENT, 0.0, p.br + 2.0),
             ..Default::default()
         }
     }
@@ -544,7 +598,7 @@ pub fn icon_button(p: Pal) -> impl Fn(&Theme, button::Status) -> button::Style {
         button::Style {
             background: hover.then_some(Background::Color(p.sel)),
             text_color: if hover { p.text } else { p.mute },
-            border: border(Color::TRANSPARENT, 0.0, 10.0),
+            border: border(Color::TRANSPARENT, 0.0, p.br),
             ..Default::default()
         }
     }
@@ -557,7 +611,7 @@ pub fn chip(p: Pal, on: bool) -> impl Fn(&Theme, button::Status) -> button::Styl
         button::Style {
             background: Some(Background::Color(if on { p.asoft } else { p.tile })),
             text_color: p.text,
-            border: border(if on || hover { p.aline } else { p.line }, 1.0, 999.0),
+            border: border(if on || hover { p.aline } else { p.line }, 1.0, p.pill()),
             ..Default::default()
         }
     }
@@ -579,7 +633,7 @@ pub fn primary(p: Pal) -> impl Fn(&Theme, button::Status) -> button::Style {
             } else {
                 Color::WHITE
             },
-            border: border(Color::TRANSPARENT, 0.0, 11.0),
+            border: border(Color::TRANSPARENT, 0.0, p.br + 1.0),
             ..Default::default()
         }
     }
@@ -596,7 +650,7 @@ pub fn secondary(p: Pal) -> impl Fn(&Theme, button::Status) -> button::Style {
             } else {
                 p.text
             },
-            border: border(if hover { p.aline } else { p.line }, 1.0, 11.0),
+            border: border(if hover { p.aline } else { p.line }, 1.0, p.br + 1.0),
             ..Default::default()
         }
     }
@@ -609,7 +663,11 @@ pub fn card_button(p: Pal, selected: bool) -> impl Fn(&Theme, button::Status) ->
         button::Style {
             background: Some(Background::Color(if selected { p.asoft } else { p.tile })),
             text_color: p.text,
-            border: border(if selected || hover { p.aline } else { p.line }, 1.0, 16.0),
+            border: border(
+                if selected || hover { p.aline } else { p.line },
+                1.0,
+                p.cr + 2.0,
+            ),
             shadow: if hover && !selected {
                 Shadow {
                     color: hex("#0000002a"),
@@ -665,7 +723,7 @@ pub fn theme_card(p: Pal, selected: bool) -> impl Fn(&Theme, button::Status) -> 
                     p.line
                 },
                 if selected { 2.0 } else { 1.0 },
-                16.0,
+                p.cr + 2.0,
             ),
             ..Default::default()
         }
@@ -708,7 +766,7 @@ pub fn search_box(p: Pal, focused: bool) -> impl Fn(&Theme) -> container::Style 
         } else {
             p.panel
         })),
-        border: border(if focused { p.aline } else { p.line }, 1.0, 14.0),
+        border: border(if focused { p.aline } else { p.line }, 1.0, p.ir + 2.0),
         shadow: if focused {
             Shadow {
                 color: p.asoft,
