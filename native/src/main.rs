@@ -223,6 +223,8 @@ pub enum Modal {
         done: Option<Result<String, String>>,
     },
     Keys,
+    /// Pending system updates: a single repo install would be a partial upgrade.
+    Partial,
 }
 
 #[derive(Debug, Clone)]
@@ -254,6 +256,8 @@ pub enum Message {
     Launch(AppItem),
     Launched(String, Result<Value, String>),
     Terminal(AppItem),
+    /// Repo package, whether the system has pending updates.
+    PkgChecked(AppItem, bool),
     SystemUpdate,
     Installed(Vec<Result<Value, String>>),
     Updates(Vec<Result<Value, String>>),
@@ -924,8 +928,18 @@ impl State {
                 Ok(_) => self.toast(self.trf("toast.launched", &[("name", &name)])),
                 Err(e) => self.toast(e),
             },
-            Message::Terminal(a) => self.terminal_pkg(&a),
+            Message::Terminal(a) => return self.terminal_pkg(a),
+            Message::PkgChecked(a, pending) => {
+                if pending {
+                    self.open_modal(Modal::Partial);
+                } else {
+                    self.terminal(&args(&["sudo", "pacman", "-S", "--needed", "--", &a.name]));
+                }
+            }
             Message::SystemUpdate => {
+                if matches!(self.modal, Some(Modal::Partial)) {
+                    self.modal = None;
+                }
                 let cmd = if which("paru") {
                     args(&["paru", "-Syu"])
                 } else {
@@ -1287,9 +1301,9 @@ impl State {
         }
     }
 
-    fn terminal_pkg(&mut self, a: &AppItem) {
+    fn terminal_pkg(&mut self, a: AppItem) -> Task<Message> {
         if !backend::valid_pkg_name(&a.name) {
-            return;
+            return Task::none();
         }
         let cmd = match (a.source, a.installed) {
             (_, true) => args(&["sudo", "pacman", "-Rs", "--", &a.name]),
@@ -1297,9 +1311,18 @@ impl State {
                 let helper = if which("paru") { "paru" } else { "yay" };
                 args(&[helper, "-S", "--", &a.name])
             }
-            _ => args(&["sudo", "pacman", "-S", "--needed", "--", &a.name]),
+            // Repo install: check for pending updates first (no partial upgrades).
+            #[cfg(target_os = "linux")]
+            _ => {
+                return Task::perform(backend::pending_updates(), move |p| {
+                    Message::PkgChecked(a.clone(), p)
+                });
+            }
+            #[cfg(not(target_os = "linux"))]
+            _ => return Task::none(),
         };
         self.terminal(&cmd);
+        Task::none()
     }
 
     /// Items currently shown on the store page, after the source filter.
@@ -1521,6 +1544,20 @@ mod tests {
         assert_eq!(q, "krita");
         assert_eq!(items[0].id, "org.kde.krita");
         assert!(!s.store.searching);
+    }
+
+    #[test]
+    fn pending_updates_block_a_single_repo_install() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "pkg:extra/gimp", "nm": "gimp"}),
+            Source::Repo,
+        )
+        .unwrap();
+        let _ = s.update(Message::PkgChecked(a, true));
+        assert!(matches!(s.modal, Some(Modal::Partial)));
+        let _ = s.update(Message::CloseModal);
+        assert!(s.modal.is_none());
     }
 
     fn item(v: serde_json::Value) -> AppItem {

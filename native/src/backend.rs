@@ -107,6 +107,25 @@ pub fn args(list: &[&str]) -> Vec<String> {
 const ICON_HOSTS: [&str; 2] = ["https://dl.flathub.org/", "https://flathub.org/"];
 const ICON_MAX: usize = 1 << 20;
 
+/// True when the local sync database has updates the system has not installed yet.
+/// Installing a single repo package then would be a partial upgrade, which Arch
+/// does not support. Only reads the local database (`pacman -Qu`); no network.
+#[cfg(target_os = "linux")]
+pub async fn pending_updates() -> bool {
+    let (tx, rx) = oneshot::channel();
+    std::thread::spawn(move || {
+        let out = std::process::Command::new("pacman")
+            .arg("-Qu")
+            .env("LC_ALL", "C.UTF-8")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        let pending = out.is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty());
+        let _ = tx.send(pending);
+    });
+    rx.await.unwrap_or(false)
+}
+
 /// Downloads an app icon from Flathub (HTTPS only, size limited).
 pub async fn icon(url: String) -> Result<Vec<u8>, String> {
     if !ICON_HOSTS.iter().any(|h| url.starts_with(h)) {
