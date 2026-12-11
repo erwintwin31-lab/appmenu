@@ -2639,6 +2639,17 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
             }
             c
         }
+        Modal::Partial => column![
+            label(s.tr("partial.title"), 17.0, p.text).font(BOLD),
+            label(s.tr("partial.text"), 13.5, p.mute),
+            row![
+                space::horizontal(),
+                secondary(p, s.tr("act.cancel"), Some(close)),
+                primary(p, s.tr("act.systemUpdate"), Some(Message::SystemUpdate))
+            ]
+            .spacing(10),
+        ]
+        .spacing(12),
         Modal::Keys => {
             let line = |k: &'a str, d: String| {
                 row![container(kbd(p, k)).width(80), label(d, 14.0, p.text)]

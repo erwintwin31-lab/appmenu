@@ -135,6 +135,8 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("act.done", "Done", "Fertig", "Terminé"),
     ("act.refresh", "Refresh", "Aktualisieren", "Actualiser"),
     ("act.systemUpdate", "Update system", "System aktualisieren", "Mettre à jour le système"),
+    ("partial.title", "Update the system first", "Erst das System aktualisieren", "Mettez d’abord le système à jour"),
+    ("partial.text", "Your system has pending updates. Installing single packages now would be a partial upgrade, which Arch does not support. Update the whole system first.", "Dein System hat ausstehende Updates. Einzelne Pakete jetzt zu installieren wäre ein Teil-Update, das Arch nicht unterstützt. Aktualisiere zuerst das ganze System.", "Des mises à jour sont en attente. Installer des paquets isolés maintenant serait une mise à jour partielle, non prise en charge par Arch. Mettez d’abord tout le système à jour."),
     ("act.updateApps", "Update all apps", "Alle Apps aktualisieren", "Mettre à jour toutes les apps"),
     ("detail.description", "Description", "Beschreibung", "Description"),
     ("detail.permissions", "Permissions", "Berechtigungen", "Autorisations"),
