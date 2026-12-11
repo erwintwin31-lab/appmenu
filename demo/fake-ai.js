@@ -149,7 +149,7 @@
   /**
    * Builds one simulated answer.
    * @param {{q:string, lang?:string, texts:object, catalog:Array, seed?:number}} o
-   * @returns {{lang, category, topic, apps:Array<{id,name}>, paragraphs:string[], followups:string[], thinking:string[], seed:number}}
+   * @returns {{lang, category, topic, apps:Array<{id,name,summary}>, paragraphs:string[], followups:string[], thinking:string[], seed:number}}
    */
   function generate(o) {
     const texts = o.texts || {}, lang = texts[o.lang] ? o.lang : 'en', T = table(texts, lang), EN = table(texts, 'en');
@@ -238,7 +238,7 @@
     paragraphs.push(shuffle(second.slice(0, -1)).concat(second.slice(-1)).join(' '));
     paragraphs.push(from('close'));
 
-    return {lang, category: a.category, topic, apps: apps.map(i => ({id: i.id, name: i.name})), paragraphs, followups: followups(a.category),
+    return {lang, category: a.category, topic, apps: apps.map(i => ({id: i.id, name: i.name, summary: i.summary})), paragraphs, followups: followups(a.category),
       thinking: thinking(apps.length), seed, mods: a.mods};
   }
 

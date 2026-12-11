@@ -70,7 +70,7 @@
   }
   // Language change: the same answer (same seed) in the new language, complete at once.
   function relocalise() {
-    if (!run) return;
+    if (!run || run.local) return; // a local AI answer stays as the model wrote it
     const built = build(run.q, run.seed);
     Object.assign(run, {res: built.res, words: built.words});
     if (run.phase === 'stopped') run.n = Math.min(run.n, total(run));
@@ -81,6 +81,11 @@
 
   /* ---------- rendering (shared with the native preview) ---------- */
   function paragraphs(r) {
+    if (r.local) {
+      const parts = String(r.text || '').split(/\n{2,}/).map(t => t.trim()).filter(Boolean);
+      const caret = r.phase === 'type' ? '<span class="ai-caret" aria-hidden="true"></span>' : '';
+      return (parts.length ? parts : ['']).map((t, i, all) => `<p>${h(t)}${i === all.length - 1 ? caret : ''}</p>`).join('');
+    }
     let left = r.n;
     const shown = [];
     for (const p of r.words) { if (left <= 0) break; shown.push(p.slice(0, left).join(' ')); left -= p.length; }
@@ -98,25 +103,29 @@
       body = `<div class="ai-think"><i></i><i></i><i></i><span>${h(r.thinking || '')}</span></div><div class="ai-sk"></div><div class="ai-sk s2"></div><div class="ai-sk s3"></div>`;
     } else {
       body = `<div class="fai-txt">${paragraphs(r)}</div>`;
-      if (r.phase === 'stopped') body += `<div class="mute fai-stopped">${h(dx('aip.stopped'))}</div>`;
+      if (r.phase === 'stopped') body += `<div class="mute fai-stopped">${h(r.error || dx('aip.stopped'))}</div>`;
     }
     let after = '';
     if (r.phase === 'done') {
       const apps = r.res.apps;
       if (apps.length) after += `<div class="fai-sec"><div class="fai-lab">${h(dx('aip.apps'))}</div><div class="fai-chips">${apps.map(a => `<button type="button" class="fai-chip app" onclick="${pre}OpenApp(${h(JSON.stringify(a.id))})" aria-label="${h(dx('aip.open', {name: a.name}))}">${h(a.name)}</button>`).join('')}</div></div>`;
-      if (r.res.followups.length) after += `<div class="fai-sec"><div class="fai-lab">${h(dx('aip.next'))}</div><div class="fai-chips">${r.res.followups.map(f => `<button type="button" class="fai-chip" onclick="${pre}Ask(${h(JSON.stringify(f))})">${h(f)}</button>`).join('')}</div></div>`;
+      if (!r.local && r.res.followups.length) after += `<div class="fai-sec"><div class="fai-lab">${h(dx('aip.next'))}</div><div class="fai-chips">${r.res.followups.map(f => `<button type="button" class="fai-chip" onclick="${pre}Ask(${h(JSON.stringify(f))})">${h(f)}</button>`).join('')}</div></div>`;
       after += `<div class="ai-ft"><span>${h(dx('ai.footer'))}</span><span class="ai-fb"><button type="button" onclick="${pre}Ask(${h(JSON.stringify(r.q))})">${h(dx('aip.again'))}</button><button type="button" onclick="aiFeedback()">${h(dx('ai.helpful'))}</button><button type="button" onclick="aiFeedback()">${h(dx('ai.notHelpful'))}</button></span></div>`;
     }
     return `<article class="fai" aria-busy="${busy}" aria-label="${h(dx('aip.label'))}">
-      <div class="fai-h"><svg viewBox="0 0 24 24" aria-hidden="true">${(typeof P === 'object' && P.spark) || ''}</svg><span>${h(ct('ai.title'))}</span><span class="fai-badge">${h(dx('aip.badge'))}</span><span class="fai-sp"></span>${busy ? `<button type="button" class="btn g2 fai-stop" onclick="${pre}Stop()">${h(dx('aip.stop'))}</button>` : ''}</div>
+      <div class="fai-h"><svg viewBox="0 0 24 24" aria-hidden="true">${(typeof P === 'object' && P.spark) || ''}</svg><span>${h(ct('ai.title'))}</span><span class="fai-badge${r.local ? ' local' : ''}">${h(r.local ? dx('loc.badge', {model: r.model}) : dx('aip.badge'))}</span><span class="fai-sp"></span>${busy ? `<button type="button" class="btn g2 fai-stop" onclick="${pre}Stop()">${h(dx('aip.stop'))}</button>` : ''}</div>
       <div class="fai-q">${h(r.q)}</div>${body}${after}
-      <div class="fai-notice" role="note">${h(dx('aip.notice'))}</div></article>`;
+      <div class="fai-notice" role="note">${h(dx(r.local ? 'loc.notice' : 'aip.notice'))}</div></article>`;
   }
   function examples(pre) {
     return `<div class="fai-sec"><div class="fai-lab">${h(dx('aip.examples'))}</div><div class="fai-chips">${[0, 1, 2, 3].map(i => dx('aip.ex.' + i)).map(q => `<button type="button" class="fai-chip" onclick="${pre || 'ai'}Ask(${h(JSON.stringify(q))})">${h(q)}</button>`).join('')}</div></div>`;
   }
   window.aiFeedback = () => toast(dx('ai.thanks'));
-  window.AppmenuDemoAI = {ask, stop, card, examples, current: () => run, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }, catalog: getCatalog};
+  // Used by demo/ai-local.js: the matching store apps for a question, and an
+  // answer run that is filled in from outside (by the local model).
+  const match = q => build(q, F.seedOf(q, 0)).res;
+  const show = r => { run = Object.assign(r, {id: ++ids}); notify(); return run; };
+  window.AppmenuDemoAI = {ask, stop, card, examples, match, show, update: notify, current: () => run, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }, catalog: getCatalog};
 
   /* ---------- the web demo's AI Overview page ---------- */
   let announced = 0;
@@ -145,8 +154,9 @@
   V.ai = function () {
     setTimeout(paint, 0);
     const modes = window.AppmenuDemoModes ? window.AppmenuDemoModes.html() : '';
-    return `<div class="eye">${h(dx('aip.eyebrow'))}</div><h1>${h(ct('ai.title'))}</h1>
-<div class="mute" style="margin-bottom:14px">${h(dx('aip.mute'))}</div>
+    const local = !!(window.AppmenuDemoLocal && window.AppmenuDemoLocal.active());
+    return `<div class="eye">${h(dx(local ? 'loc.eyebrow' : 'aip.eyebrow'))}</div><h1>${h(ct('ai.title'))}</h1>
+<div class="mute" style="margin-bottom:14px">${h(dx(local ? 'loc.mute' : 'aip.mute'))}</div>
 <div class="sbar fai-bar">${ic('spark', 22)}<input id="ai-q" value="${h(run ? run.q : '')}" placeholder="${h(ct('ai.placeholder'))}" aria-label="${h(ct('ai.title'))}" maxlength="300" onkeydown="if(event.key==='Enter')aiAsk(this.value)"><button type="button" class="btn" onclick="aiAsk(document.getElementById('ai-q').value)">${h(ct('ai.ask'))}</button></div>
 <div id="fai-answer" aria-live="off">${run ? card(run) : examples()}</div><div id="fai-live" class="fai-sr" aria-live="polite"></div>${modes}`;
   };

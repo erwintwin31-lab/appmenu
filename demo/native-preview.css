@@ -89,3 +89,36 @@ body.np-on>.win,body.np-on>.demo-banner{visibility:hidden}
 @media(max-width:900px){.np-item{padding:8px 6px}}
 @media(max-width:700px){.np-root{padding:0}.np-win{border-radius:0;border:0;height:100%}.np-top{padding:0 12px;gap:8px}.np-loc,.np-vl,.np-sub{display:none}.np-main{padding:18px 16px 100px}.np-main h1{font-size:23px}.np-fm{display:none}.np-foot{padding:0 14px}.np-banner{padding:8px 12px;font-size:12.5px}.np-banner-t{min-width:0;flex-basis:100%;order:3;font-weight:600}}
 @media(prefers-reduced-transparency:reduce){.np-dock{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--np-wino)}}
+/* Motion (clean, short, like the native beta's own transitions): the window opens
+   with a soft scale-in, a page change fades the content up and settles the dock
+   item, cards follow with a small stagger, hover states ease. Nothing loops. */
+.np-root.np-enter{animation:np-fade .3s ease-out}
+.np-root.np-enter .np-win{animation:np-win-in .42s cubic-bezier(.2,.8,.2,1)}
+.np-root.np-enter .np-dock{animation:np-dock-in .5s cubic-bezier(.2,.8,.2,1) .12s both}
+.np-root.np-leave{animation:np-fade-out .22s ease-in forwards;pointer-events:none}
+.np-root.np-leave .np-win{animation:np-win-out .22s ease-in forwards}
+.np-root.np-turn .np-main>*{animation:np-page-in .3s cubic-bezier(.2,.8,.2,1) both}
+.np-root.np-turn .np-main>:nth-child(2){animation-delay:.03s}
+.np-root.np-turn .np-main>:nth-child(3){animation-delay:.06s}
+.np-root.np-turn .np-main>:nth-child(n+4){animation-delay:.09s}
+.np-root:is(.np-enter,.np-turn) .np-grid>.np-card{animation:np-page-in .34s cubic-bezier(.2,.8,.2,1) both}
+.np-root:is(.np-enter,.np-turn) .np-grid>.np-card:nth-child(2){animation-delay:.04s}
+.np-root:is(.np-enter,.np-turn) .np-grid>.np-card:nth-child(3){animation-delay:.08s}
+.np-root:is(.np-enter,.np-turn) .np-grid>.np-card:nth-child(4){animation-delay:.12s}
+.np-root:is(.np-enter,.np-turn) .np-grid>.np-card:nth-child(n+5){animation-delay:.16s}
+.np-root.np-turn .np-item.on{animation:np-settle .34s cubic-bezier(.2,.8,.2,1)}
+.np-root.np-turn .np-item.on svg{animation:np-icon .38s cubic-bezier(.2,.8,.2,1)}
+.np-item,.np-chip,.np-card,.np-tile,.np-ib,.np-round,.np-primary,.np-secondary{transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease}
+.np-card:hover,.np-tile:hover{transform:translateY(-1px);box-shadow:0 6px 18px #0000002a}
+.np-item:active,.np-chip:active,.np-primary:active,.np-secondary:active,.np-round:active{transform:scale(.97)}
+.np-scrim{animation:np-fade .2s ease-out}
+.np-modal{animation:np-win-in .26s cubic-bezier(.2,.8,.2,1)}
+@keyframes np-fade{from{opacity:0}to{opacity:1}}
+@keyframes np-fade-out{from{opacity:1}to{opacity:0}}
+@keyframes np-win-in{from{opacity:0;transform:translateY(10px) scale(.975)}to{opacity:1;transform:none}}
+@keyframes np-win-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(6px) scale(.985)}}
+@keyframes np-dock-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes np-page-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes np-settle{from{transform:scale(.94)}to{transform:none}}
+@keyframes np-icon{0%{transform:translateY(0)}40%{transform:translateY(-2px)}100%{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.np-root *,.np-root{animation:none!important;transition:none!important}.np-card:hover,.np-tile:hover{transform:none}}

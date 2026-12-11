@@ -29,3 +29,13 @@
 span.fai-mode.on{border:1px solid var(--aline);background:var(--asoft);color:var(--text);font-weight:600}
 @media(max-width:700px){.fai{padding:14px}.fai-txt{font-size:14px}.fai-bar .btn{padding:8px 12px}}
 @media(prefers-reduced-motion:reduce){.fai .ai-caret{animation:none}}
+/* Local AI in the AI Overview (demo/ai-local.js) */
+.ailoc{margin:10px 0 6px;display:grid;gap:8px}
+.ailoc p{margin:0}
+.ailoc-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ailoc-row .spin{margin:0}
+.ailoc-dot{width:9px;height:9px;border-radius:50%;background:#2fbf71;box-shadow:0 0 0 0 #2fbf7166;animation:ailoc-pulse 2.4s ease-out infinite}
+.ailoc-note{font-size:14px;color:var(--mute,inherit)}
+.fai-badge.local{background:color-mix(in srgb,#2fbf71 18%,transparent);color:inherit}
+@keyframes ailoc-pulse{0%{box-shadow:0 0 0 0 #2fbf7166}70%{box-shadow:0 0 0 8px #2fbf7100}100%{box-shadow:0 0 0 0 #2fbf7100}}
+@media (prefers-reduced-motion:reduce){.ailoc-dot{animation:none}}

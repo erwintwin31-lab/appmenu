@@ -78,6 +78,9 @@
         if (data.type === 'ready') {
           clearTimeout(timer); ready = true; busy = false;
           status(tx('lai.ready', {model: modelLabel})); controls();
+          // The AI Overview may later load this model from browser storage (no new download).
+          try { localStorage.setItem('am_local_ai_v1', JSON.stringify({model: modelId})); } catch (_) { /* private mode */ }
+          $('use').hidden = false;
           deadline(180000, tx('lai.idle'));
         }
         if (data.type === 'token' && activeAnswer) activeAnswer.textContent += String(data.text);
