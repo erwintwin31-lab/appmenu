@@ -30,20 +30,21 @@
   };
   function command(q) {
     const text = q.toLowerCase().trim().replace(/[.!?]+$/, '');
-    if (!/^(mach(?:e)?|setz(?:e)?|stell(?:e)?|wechsel(?:e)?|aktiviere|schalte|große suche|grosse suche|kompakte suche|dock einschalten|dock ausschalten)\b/u.test(text)) return null;
-    const colors = {blau:'#0078d4',türkis:'#16b8a6',tuerkis:'#16b8a6',violett:'#7c5cff',rot:'#e05264',grün:'#2f9e44',gruen:'#2f9e44',orange:'#e95420'};
-    if (/\b(theme|farbe|highlight|akzent|akzentfarbe)\b/u.test(text)) {
+    if (!/^(mach(?:e)?|setz(?:e)?|stell(?:e)?|wechsel(?:e)?|aktiviere|schalte|große suche|grosse suche|kompakte suche|dock einschalten|dock ausschalten|make|set|switch|change|turn|use|enable|disable|fais|mets|passe|change|rends|active|désactive|desactive)(?=\s|$)/u.test(text)) return null;
+    const colors = {blau:'#0078d4',blue:'#0078d4',bleu:'#0078d4',türkis:'#16b8a6',tuerkis:'#16b8a6',turquoise:'#16b8a6',violett:'#7c5cff',violet:'#7c5cff',purple:'#7c5cff',rot:'#e05264',red:'#e05264',rouge:'#e05264',grün:'#2f9e44',gruen:'#2f9e44',green:'#2f9e44',vert:'#2f9e44',orange:'#e95420'};
+    // Theme names first: "Frosted Blue" is a theme, not the accent colour blue.
+    for (const [word,value] of [['midnight','midnight'],['frosted blue','frosted-blue'],['frosted-blue','frosted-blue'],['frostly','frosted-blue'],['glass','glass'],['normal','glass'],['black','black']]) {
+      if (text.includes(word)) return {run:() => edSet('surface',value),text:tr('glass.cmd.theme', {name: tr({glass:'theme.glass',black:'theme.black',midnight:'theme.midnight','frosted-blue':'theme.frostedBlue'}[value])})};
+    }
+    if (/(?:^|\s)(theme|thème|farbe|highlight|akzent|akzentfarbe|accent|colou?r|couleur)(?=\s|$)/u.test(text)) {
       for (const [name,value] of Object.entries(colors)) {
-        if (new RegExp('\\b' + name + '\\b', 'u').test(text)) return {run:() => color(value),text:tr('glass.cmd.color', {name})};
+        if (new RegExp('(?:^|\\s)' + name + '(?=\\s|$)', 'u').test(text)) return {run:() => color(value),text:tr('glass.cmd.color', {name})};
       }
     }
-    for (const [word,value] of [['midnight','midnight'],['frosted blue','frosted-blue'],['frosted-blue','frosted-blue'],['frostly','frosted-blue'],['glass','glass'],['normal','glass'],['black','black']]) {
-      if (text.includes(word)) return {run:() => edSet('surface',value),text:tr('glass.cmd.theme', {name: value})};
-    }
-    if (text.includes('suche') && /kompakt|compact/.test(text)) return {run:() => resize('compact'),text:tr('glass.cmd.compact')};
-    if (text.includes('suche') && /groß|gross|large/.test(text)) return {run:() => resize('large'),text:tr('glass.cmd.large')};
-    if (text.includes('dock') && /aus|deaktiviere/.test(text)) return {run:() => edSet('mode','window'),text:tr('glass.cmd.window')};
-    if (text.includes('dock') && /ein|aktiviere/.test(text)) return {run:() => edSet('mode','dock'),text:tr('glass.cmd.dock')};
+    if (/suche|search|recherche/.test(text) && /kompakt|compact/.test(text)) return {run:() => resize('compact'),text:tr('glass.cmd.compact')};
+    if (/suche|search|recherche/.test(text) && /groß|gross|large|big|grande/.test(text)) return {run:() => resize('large'),text:tr('glass.cmd.large')};
+    if (text.includes('dock') && /aus|deaktiviere|\boff\b|disable|désactive|desactive/.test(text)) return {run:() => edSet('mode','window'),text:tr('glass.cmd.window')};
+    if (text.includes('dock') && /ein|aktiviere|\bon\b|enable|active/.test(text)) return {run:() => edSet('mode','dock'),text:tr('glass.cmd.dock')};
     return null;
   }
   const oldSearch = doSearch;
@@ -63,7 +64,8 @@
   const oldNav = nav;
   nav = function () { oldNav(); document.querySelectorAll('.fd-item').forEach(button => { const name = button.querySelector('span')?.textContent; if (name) { button.setAttribute('aria-label',name); button.title = name; } if (button.classList.contains('on')) button.setAttribute('aria-current','page'); }); };
   let tick = 0;
-  const hints = () => [tr('glass.hint1'), 'Mach das Theme Frosted Blue', 'Wechsle zu Midnight', 'Mach die Suche kompakt'];
+  const dx = key => (window.appmenuDemoText ? window.appmenuDemoText(key) : key);
+  const hints = () => [tr('glass.hint1'), dx('hint.theme'), dx('hint.midnight'), dx('hint.compact')];
   const timer = setInterval(() => {
     const input = document.getElementById('qi');
     if (!input || input.value || input === document.activeElement || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;

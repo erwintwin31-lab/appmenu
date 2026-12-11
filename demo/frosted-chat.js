@@ -1,9 +1,11 @@
-/* Appmenu: erweiterbarer, simulierter KI-Chat */
+/* Appmenu: extended, simulated AI chat (demo only) */
 (() => {
   const MAIN = document.getElementById('main');
   const WIN = document.querySelector('.win');
   if (!MAIN || !WIN) return;
 
+  const dx = key => (window.appmenuDemoText ? window.appmenuDemoText(key) : key);
+  const attr = key => dx(key).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let lastQuestion = '';
   let chat = null;
 
@@ -17,7 +19,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'frost-more';
-    button.textContent = 'Mehr dazu';
+    button.textContent = dx('chat.more');
     button.addEventListener('click', () => openChat());
     container.appendChild(button);
   };
@@ -32,19 +34,19 @@
     if (chat) return chat;
     chat = document.createElement('section');
     chat.className = 'frost-chat';
-    chat.setAttribute('aria-label', 'Erweiterter KI-Chat');
+    chat.setAttribute('aria-label', dx('chat.label'));
     chat.innerHTML = `
       <div class="frost-chat-top">
-        <button class="frost-nav" data-action="back" title="Zurück zur Suche" aria-label="Zurück zur Suche">←</button>
-        <button class="frost-nav" data-action="forward" title="Chat erneut öffnen" aria-label="Chat erneut öffnen" disabled>→</button>
+        <button class="frost-nav" data-action="back" title="${attr('chat.back')}" aria-label="${attr('chat.back')}">←</button>
+        <button class="frost-nav" data-action="forward" title="${attr('chat.forward')}" aria-label="${attr('chat.forward')}" disabled>→</button>
         <div class="frost-chat-logo">appmenu</div>
       </div>
       <div class="frost-chat-log" aria-live="polite"></div>
       <form class="frost-chat-form">
-        <input class="frost-chat-input" type="text" placeholder="Anschlussfrage stellen …" aria-label="Anschlussfrage" />
-        <button class="frost-chat-send" type="submit">Senden</button>
+        <input class="frost-chat-input" type="text" placeholder="${attr('chat.placeholder')}" aria-label="${attr('chat.input')}" />
+        <button class="frost-chat-send" type="submit">${attr('chat.send')}</button>
       </form>
-      <p class="frost-chat-note">Simulierte Demo-Oberfläche – keine echte KI-Modellanbindung.</p>
+      <p class="frost-chat-note">${attr('chat.note')}</p>
     `;
 
     const log = chat.querySelector('.frost-chat-log');
@@ -75,7 +77,7 @@
       if (!value) return;
       message(value, 'user');
       input.value = '';
-      setTimeout(() => message('Diese Web-Demo kann Anschlussfragen nur simulieren. In der späteren Appmenu-Version würde hier die passende KI-Antwort erscheinen.'), 350);
+      setTimeout(() => message(dx('chat.reply')), 350);
     });
 
     WIN.appendChild(chat);
@@ -92,7 +94,7 @@
       log.appendChild(intro);
       const answer = document.createElement('div');
       answer.className = 'frost-msg';
-      answer.textContent = 'Hier kannst du die KI-Übersicht vertiefen. Diese Demo simuliert die weiteren Antworten.';
+      answer.textContent = dx('chat.intro');
       log.appendChild(answer);
     }
     panel.classList.add('open');
@@ -109,5 +111,10 @@
   observer.observe(MAIN, { childList: true, subtree: true });
   document.addEventListener('input', captureQuestion, true);
   document.addEventListener('submit', captureQuestion, true);
+  // A language change rebuilds the closed chat and the "learn more" buttons.
+  window.AppmenuI18n?.subscribe?.(() => {
+    MAIN.querySelectorAll('.frost-more').forEach((b) => { b.textContent = dx('chat.more'); });
+    if (chat && !chat.classList.contains('open')) { chat.remove(); chat = null; }
+  });
   scanForOverview();
 })();

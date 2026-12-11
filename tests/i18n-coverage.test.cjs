@@ -25,6 +25,7 @@ const sources = {
   catalogs: Object.fromEntries(Object.entries(catalogs).map(([code, c]) => [code, c.messages])),
   store: T,
   permissions: PERM,
+  demo: require('../demo/demo-texts.js'),
 };
 const slots = text => (text.match(/\{\w+\}/g) || []).sort();
 
@@ -89,6 +90,12 @@ test('every literal key used by the frontend exists in English', () => {
   }
   for (const m of storeSource.matchAll(/\bt\(\s*'([\w-]+)'\s*[,)]/g)) {
     if (!(m[1] in T.en)) missing.push(`store-linux.js: ${m[1]}`);
+  }
+  for (const file of ['demo.js', 'glass-ui.js', 'frosted-chat.js']) {
+    const source = fs.readFileSync(path.join(root, 'demo', file), 'utf8');
+    for (const m of source.matchAll(/\b(?:dx|attr)\(\s*'([\w.-]+)'\s*[,)]/g)) {
+      if (!(m[1] in sources.demo.en)) missing.push(`demo/${file}: ${m[1]}`);
+    }
   }
   assert.deepEqual(missing, []);
 });
