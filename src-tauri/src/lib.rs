@@ -5,7 +5,7 @@ use std::io::Read;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use tauri::{Manager, State};
 
 mod ai;
@@ -22,7 +22,7 @@ mod terminal;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod win_store;
 
-use ai::{parse_ollama_tags, recommend_model, validate_quotes, TrustedSource};
+use ai::{recommend_model, validate_quotes, TrustedSource};
 use packages::{
     clean_lines, parse_table, preflight_user_installer, user_installer_args, valid_id,
     winget_command, winget_failure, winget_version,
@@ -364,26 +364,24 @@ fn job(id: String, state: State<'_, AppState>) -> Result<Value, String> {
 #[tauri::command]
 async fn ai_models() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| -> Result<Value, String> {
-        let response = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .build()
-            .map_err(|_| "Ollama-Client konnte nicht erstellt werden.".to_string())?
-            .get("http://127.0.0.1:11434/api/tags")
-            .send()
-            .map_err(|_| "Ollama ist nicht erreichbar.".to_string())?;
-
-        if !response.status().is_success() {
-            return Err("Ollama hat einen Fehler gemeldet.".into());
-        }
-
-        let body = response
-            .text()
-            .map_err(|_| "Ollama-Antwort konnte nicht gelesen werden.".to_string())?;
-        let models = parse_ollama_tags(&body)?;
+        // Shared with the CLI: no proxy for 127.0.0.1, no redirects, bounded body.
+        let models = ai::installed_models().map_err(|e| ollama_error(&e))?;
         Ok(json!({ "models": models }))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// German texts (mapped to UI keys in `src/i18n/backend-errors.js`) for the
+/// error codes of [`ai::installed_models`].
+fn ollama_error(code: &str) -> String {
+    match code {
+        "client" => "Ollama-Client konnte nicht erstellt werden.".into(),
+        "offline" => "Ollama ist nicht erreichbar.".into(),
+        "status" => "Ollama hat einen Fehler gemeldet.".into(),
+        "read" => "Ollama-Antwort konnte nicht gelesen werden.".into(),
+        other => other.into(),
+    }
 }
 
 /// Works without Ollama too: the recommendation then says a download is needed.

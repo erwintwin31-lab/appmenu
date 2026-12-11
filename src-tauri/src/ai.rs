@@ -656,6 +656,33 @@ pub fn ask_ollama(body: &Value) -> Result<String, String> {
         .ok_or_else(|| "Ollama reply without text.".into())
 }
 
+/// Installed models of the local Ollama (`/api/tags`). Like every other call
+/// to Ollama: never through a proxy (a system or `HTTP_PROXY` proxy would
+/// otherwise receive the request for 127.0.0.1), no redirects, bounded answer.
+/// Errors: the codes `client`, `offline`, `status`, `read`, or the reason
+/// from [`parse_ollama_tags`].
+pub fn installed_models() -> Result<Vec<String>, String> {
+    use std::io::Read;
+    let response = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .map_err(|_| "client".to_string())?
+        .get(format!("{OLLAMA}/api/tags"))
+        .send()
+        .map_err(|_| "offline".to_string())?;
+    if !response.status().is_success() {
+        return Err("status".into());
+    }
+    let mut text = String::new();
+    response
+        .take(1_048_577)
+        .read_to_string(&mut text)
+        .map_err(|_| "read".to_string())?;
+    parse_ollama_tags(&text)
+}
+
 /// Request body that asks Ollama to unload a model from memory right away
 /// (`keep_alive: 0`). A request that is still running finishes first.
 pub fn unload_request(model: &str) -> Value {

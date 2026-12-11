@@ -556,13 +556,9 @@ fn bounded_text(path: &Path) -> Result<String> {
     if s.len() as u64 > MAX_TEXT { return Err(Failure::usage("Textdatei größer als 2 MiB.")); }
     Ok(s)
 }
+/// Same request as the desktop app (shared in ai.rs): no proxy, no redirects, bounded answer.
 fn local_models() -> Result<Vec<String>> {
-    let response = reqwest::blocking::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build().map_err(|e| Failure::error(e.to_string()))?.get("http://127.0.0.1:11434/api/tags").send().map_err(|_| Failure::error("Lokales Ollama nicht erreichbar."))?;
-    if !response.status().is_success() { return Err(Failure::error("Ollama meldet einen Fehler.")); }
-    let mut s = String::new();
-    response.take(MAX_TEXT + 1).read_to_string(&mut s).map_err(io_error)?;
-    if s.len() as u64 > MAX_TEXT { return Err(Failure::error("Ollama-Antwort zu groß.")); }
-    ai::parse_ollama_tags(&s).map_err(Failure::error)
+    ai::installed_models().map_err(|e| Failure::error(match e.as_str() { "offline" => "Lokales Ollama nicht erreichbar.".to_string(), "status" => "Ollama meldet einen Fehler.".into(), "client" => "HTTP-Client konnte nicht erstellt werden.".into(), "read" => "Ollama-Antwort konnte nicht gelesen werden.".into(), _ => e }))
 }
 /// Store search results as trusted sources: Appmenu fetches them itself
 /// (Flathub on Linux, WinGet on Windows); the model never supplies sources.
