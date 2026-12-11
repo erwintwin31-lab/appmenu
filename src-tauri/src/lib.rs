@@ -340,11 +340,14 @@ async fn install(ids: Vec<String>, state: State<'_, AppState>) -> Result<Value, 
     .map_err(|e| e.to_string())??;
     let job = Arc::new(Mutex::new(Job::default()));
     let jid = new_id();
-    state
-        .jobs
-        .lock()
-        .map_err(|_| "Interner Fehler.".to_string())?
-        .insert(jid.clone(), job.clone());
+    {
+        let mut jobs = state
+            .jobs
+            .lock()
+            .map_err(|_| "Interner Fehler.".to_string())?;
+        prune_jobs(&mut jobs);
+        jobs.insert(jid.clone(), job.clone());
+    }
     std::thread::Builder::new()
         .name("appmenu-install".into())
         .spawn(move || {
@@ -353,6 +356,16 @@ async fn install(ids: Vec<String>, state: State<'_, AppState>) -> Result<Value, 
         })
         .map_err(|e| format!("Installation konnte nicht gestartet werden: {e}"))?;
     Ok(json!({ "job": jid }))
+}
+
+/// Finished jobs are kept for their last status poll, but not for the whole
+/// session: once there are many, the finished ones are dropped. Installs run one
+/// at a time, so the job the UI is still polling is never removed.
+fn prune_jobs(jobs: &mut HashMap<String, Arc<Mutex<Job>>>) {
+    const KEEP: usize = 16;
+    if jobs.len() >= KEEP {
+        jobs.retain(|_, j| j.lock().map(|j| !j.done).unwrap_or(false));
+    }
 }
 
 #[tauri::command]
@@ -742,6 +755,22 @@ pub fn run() {
 #[cfg(test)]
 mod safety_regressions {
     use super::*;
+
+    #[test]
+    fn finished_jobs_do_not_pile_up() {
+        let mut jobs = HashMap::new();
+        for i in 0..20 {
+            let done = i != 7;
+            let job = Job {
+                done,
+                ..Job::default()
+            };
+            jobs.insert(i.to_string(), Arc::new(Mutex::new(job)));
+            prune_jobs(&mut jobs);
+        }
+        assert!(jobs.len() < 16);
+        assert!(jobs.contains_key("7"), "a running job is kept");
+    }
 
     #[test]
     fn ids_reject_options_and_shell_fragments() {
