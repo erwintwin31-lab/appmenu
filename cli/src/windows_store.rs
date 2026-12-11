@@ -65,7 +65,7 @@ pub(crate) fn winget_rows(lines: &[String], limit: usize) -> Vec<Value> {
     if di == 0 {
         return vec![];
     }
-    let header: Vec<char> = lines[di - 1].chars().collect();
+    let header = crate::packages::cells(&lines[di - 1]);
     let starts: Vec<usize> = (0..header.len())
         .filter(|&i| header[i] != ' ' && (i == 0 || header[i - 1] == ' '))
         .collect();
@@ -77,11 +77,11 @@ pub(crate) fn winget_rows(lines: &[String], limit: usize) -> Vec<Value> {
         if rows.len() >= limit {
             break;
         }
-        let c: Vec<char> = line.chars().collect();
+        let c = crate::packages::cells(line);
         let cell = |i: usize| -> String {
             let a = starts[i].min(c.len());
             let b = starts.get(i + 1).map_or(c.len(), |&b| b.min(c.len()));
-            c[a..b].iter().collect::<String>().trim().to_string()
+            crate::packages::cell_text(&c[a..b]).trim().to_string()
         };
         let id = cell(1);
         // Ids never contain spaces; a cell with one means the row is not
@@ -547,6 +547,31 @@ mod tests {
         assert!(rows[1].get("available").is_none());
         assert_eq!(rows[1]["ver"], "131.0");
         assert!(winget_rows(&lines("Keine Pakete gefunden."), 10).is_empty());
+    }
+
+    #[test]
+    fn wide_characters_take_two_columns_like_in_winget() {
+        // WinGet pads by display width: CJK characters count twice.
+        let pad = |s: &str, w: usize| format!("{s}{}", " ".repeat(w - crate::packages::cells(s).len()));
+        let row = |c: [&str; 4]| format!("{}{}{}{}", pad(c[0], 17), pad(c[1], 18), pad(c[2], 9), c[3]);
+        let table = [
+            row(["名称", "ID", "版本", "源"]),
+            "-".repeat(52),
+            row(["微信", "Tencent.WeChat", "3.9.12", "winget"]),
+            row(["QQ音乐", "Tencent.QQMusic", "20.43", "winget"]),
+            row(["Firefox", "Mozilla.Firefox", "146.0", "winget"]),
+        ]
+        .join("\n");
+        let rows = winget_rows(&lines(&table), 10);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["id"], "Tencent.WeChat");
+        assert_eq!(rows[0]["nm"], "微信");
+        assert_eq!(rows[0]["ver"], "3.9.12");
+        assert_eq!(rows[1]["nm"], "QQ音乐");
+        assert_eq!(rows[2]["id"], "Mozilla.Firefox");
+        let gui = crate::packages::parse_table(&lines(&table));
+        assert_eq!(gui[0]["nm"], "微信");
+        assert_eq!(gui[1]["id"], "Tencent.QQMusic");
     }
 
     #[test]

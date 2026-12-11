@@ -163,6 +163,48 @@ pub(crate) fn clean_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Placeholder for the second terminal column of a wide character.
+const WIDE_PAD: char = '\0';
+
+/// East Asian wide and fullwidth characters (and emoji) take two terminal
+/// columns. WinGet pads its tables by that display width, so a name like
+/// "微信" shifts every later column by two cells, not one.
+fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115F
+        | 0x2E80..=0x303E
+        | 0x3041..=0x33FF
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xA000..=0xA4CF
+        | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFF60
+        | 0xFFE0..=0xFFE6
+        | 0x1F300..=0x1F64F
+        | 0x1F900..=0x1F9FF
+        | 0x20000..=0x3FFFD)
+}
+
+/// A table line as terminal cells: one entry per display column, so header
+/// positions line up with the rows whatever script the names are in.
+pub(crate) fn cells(line: &str) -> Vec<char> {
+    let mut out = Vec::with_capacity(line.len());
+    for c in line.chars() {
+        out.push(c);
+        if is_wide(c) {
+            out.push(WIDE_PAD);
+        }
+    }
+    out
+}
+
+/// The text of a cell range, without the placeholders `cells` added.
+pub(crate) fn cell_text(c: &[char]) -> String {
+    c.iter().filter(|&&ch| ch != WIDE_PAD).collect()
+}
+
 pub(crate) fn find_word(h: &[char], word: &str) -> Option<usize> {
     let w: Vec<char> = word.chars().collect();
     if h.len() < w.len() {
@@ -182,7 +224,7 @@ pub(crate) fn find_word(h: &[char], word: &str) -> Option<usize> {
 }
 
 pub(crate) fn first_token(c: &[char]) -> String {
-    let s: String = c.iter().collect();
+    let s = cell_text(c);
     s.split_whitespace().next().unwrap_or("").to_string()
 }
 
@@ -194,7 +236,7 @@ pub(crate) fn parse_table(lines: &[String]) -> Vec<Value> {
         Some(i) if i >= 1 => i,
         _ => return vec![],
     };
-    let header: Vec<char> = lines[di - 1].chars().collect();
+    let header = cells(&lines[di - 1]);
     let id_i = match find_word(&header, "id") {
         Some(i) => i,
         None => return vec![],
@@ -205,14 +247,14 @@ pub(crate) fn parse_table(lines: &[String]) -> Vec<Value> {
         if res.len() >= 15 {
             break;
         }
-        let c: Vec<char> = l.chars().collect();
+        let c = cells(l);
         if c.len() <= id_i {
             continue;
         }
-        let name: String = c[..id_i].iter().collect::<String>().trim().to_string();
+        let name = cell_text(&c[..id_i]).trim().to_string();
         let (id, ver) = match ver_i {
             Some(v) if v > id_i && c.len() > v => (
-                c[id_i..v].iter().collect::<String>().trim().to_string(),
+                cell_text(&c[id_i..v]).trim().to_string(),
                 first_token(&c[v..]),
             ),
             _ => (first_token(&c[id_i..]), String::new()),
