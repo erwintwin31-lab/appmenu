@@ -300,6 +300,10 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
 }
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 struct Captured { status: ExitStatus, stdout: String, stderr: String }
+/// Visible runs (`progress`) are installs, updates and removals. Like the Linux store
+/// (`run_live`) they get at least 30 minutes: the per-process `--timeout` (default 120 s,
+/// 300 s from the native beta) must not kill an installer halfway through.
+fn time_limit(timeout: Duration, progress: bool) -> Duration { if progress { timeout.max(Duration::from_secs(1800)) } else { timeout } }
 // Bounded simultaneous pipe readers prevent child-process deadlocks and unbounded capture.
 fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captured> {
     ctx.check()?;
@@ -322,24 +326,27 @@ fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captu
     if let Some(r) = child.stderr.take() { pump(r, true, tx.clone()) }
     drop(tx);
     let start = Instant::now();
+    let limit = time_limit(ctx.timeout, progress);
     let mut out = Vec::new();
     let mut err = Vec::new();
     let mut status = None;
     let mut drained = false;
     loop {
-        let problem = if ctx.cancel.load(Ordering::Acquire) { Some((130, "Abgebrochen")) } else if start.elapsed() > ctx.timeout { Some((124, "Zeitlimit erreicht")) } else { None };
+        let problem = if ctx.cancel.load(Ordering::Acquire) { Some((130, "Abgebrochen")) } else if start.elapsed() > limit { Some((124, "Zeitlimit erreicht")) } else { None };
         if let Some((code, message)) = problem {
             let _ = child.kill(); let _ = child.wait();
             return Err(Failure {code,message:format!("{message}; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.")});
         }
         match rx.recv_timeout(Duration::from_millis(40)) {
             Ok((is_err, bytes)) => {
-                if out.len() + err.len() + bytes.len() > MAX_CAPTURE {
+                let full = out.len() + err.len() + bytes.len() > MAX_CAPTURE;
+                // A long installer may print more progress than that; it is shown, not kept.
+                if full && !progress {
                     let _ = child.kill(); let _ = child.wait();
                     return Err(Failure::error("Prozessausgabe überschreitet 2 MiB; abgebrochen."));
                 }
                 if progress { eprint!("{}", terminal_text(&String::from_utf8_lossy(&bytes))); }
-                if is_err { err.extend(bytes) } else { out.extend(bytes) }
+                if !full { if is_err { err.extend(bytes) } else { out.extend(bytes) } }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => { drained = true; std::thread::sleep(Duration::from_millis(10)); }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -811,5 +818,30 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
             Err(e) if e.code == 130 => return Err(e),
             Err(e) => eprintln!("Fehler: {}", terminal_text(&e.message)),
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(unix)]
+    fn ctx(secs: u64) -> Context { Context { cancel: Arc::new(AtomicBool::new(false)), timeout: Duration::from_secs(secs) } }
+    #[test]
+    fn installs_are_not_cut_off_by_the_query_timeout() {
+        assert_eq!(time_limit(Duration::from_secs(120), false), Duration::from_secs(120));
+        assert_eq!(time_limit(Duration::from_secs(120), true), Duration::from_secs(1800));
+        assert_eq!(time_limit(Duration::from_secs(7200), true), Duration::from_secs(7200));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn visible_runs_outlive_the_timeout_and_may_print_more_than_the_capture_limit() {
+        let mut slow = Command::new("sh");
+        slow.args(["-c", "sleep 2"]);
+        assert_eq!(run_command(&mut slow, &ctx(1), false).err().map(|e| e.code), Some(124));
+        assert!(run_command(&mut slow, &ctx(1), true).is_ok_and(|r| r.status.success()));
+        let mut loud = Command::new("sh");
+        loud.args(["-c", "head -c 3000000 /dev/zero"]);
+        assert!(run_command(&mut loud, &ctx(30), false).is_err());
+        let r = run_command(&mut loud, &ctx(30), true).expect("progress run");
+        assert!(r.status.success() && r.stdout.len() <= MAX_CAPTURE);
     }
 }
