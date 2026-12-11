@@ -1,29 +1,34 @@
 # Removes old automatic pre-releases (tags like v0.1.0-pre.N) together with their tags.
-# Only the newest KEEP pre-releases (by N) stay. Stable releases, drafts and any release
-# whose tag does not match the -pre.N pattern are never touched.
+# A pre-release is removed when it is
+#   - older than MAX_AGE days, or
+#   - not among the newest KEEP pre-releases (by N).
+# The newest pre-release always stays. Stable releases, drafts and any release whose
+# tag does not match the -pre.N pattern are never touched.
 #
-# Safety: by default this is a dry run that only lists what would be deleted.
-# Deleting happens only when
-#   - the workflow is started manually with "delete" checked, or
-#   - the repository variable PRUNE_PRERELEASES is set to "true"
-#     (then it also deletes automatically after each Prerelease run).
-# Deleted releases and tags cannot be restored.
+# Runs after every Prerelease run, once a day and on demand. A manual run can be a
+# dry run (uncheck "delete"). Deleted releases and tags cannot be restored.
 name: Prune pre-releases
 
 on:
   workflow_run:
     workflows: [Prerelease]
     types: [completed]
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       keep:
-        description: Number of newest pre-releases to keep
+        description: Number of newest pre-releases to keep at most
         default: "10"
+        required: true
+      max_age:
+        description: Remove pre-releases older than this many days
+        default: "30"
         required: true
       delete:
         description: Really delete (unchecked = dry run, only list)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -40,27 +45,34 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KEEP: ${{ inputs.keep || '10' }}
-          DELETE: ${{ inputs.delete == true || vars.PRUNE_PRERELEASES == 'true' }}
+          MAX_AGE: ${{ inputs.max_age || '30' }}
+          DELETE: ${{ github.event_name != 'workflow_dispatch' || inputs.delete }}
         run: |
           set -euo pipefail
-          case "$KEEP" in ''|*[!0-9]*) echo "keep must be a number" >&2; exit 1;; esac
+          for v in KEEP MAX_AGE; do
+            case "${!v}" in ''|*[!0-9]*) echo "$v must be a number" >&2; exit 1;; esac
+          done
           if [ "$KEEP" -lt 1 ]; then echo "keep must be at least 1" >&2; exit 1; fi
+          CUTOFF=$(date -u -d "-${MAX_AGE} days" +%s)
 
-          # id <TAB> pre number <TAB> tag, only published pre-releases named v...-pre.N
+          # id <TAB> pre number <TAB> created (epoch) <TAB> tag, only published pre-releases named v...-pre.N
           gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.tag_name)"' \
-            > pre.tsv
+            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.created_at | fromdateiso8601)\t\(.tag_name)"' \
+            | sort -t$'\t' -k2,2nr > pre.tsv
+
+          # Line 1 is the newest and always stays; later lines go when too many or too old.
+          awk -F'\t' -v keep="$KEEP" -v cutoff="$CUTOFF" \
+            'NR > 1 && (NR > keep || $3 < cutoff)' pre.tsv > old.tsv
 
           TOTAL=$(wc -l < pre.tsv)
-          sort -t$'\t' -k2,2nr pre.tsv | tail -n +$((KEEP + 1)) > old.tsv
           COUNT=$(wc -l < old.tsv)
-          echo "Pre-releases found: $TOTAL, keeping newest $KEEP, to remove: $COUNT"
+          echo "Pre-releases found: $TOTAL, keep at most $KEEP, max age $MAX_AGE days, to remove: $COUNT"
           {
             echo "### Prune pre-releases"
-            echo "Found $TOTAL, keeping newest $KEEP, removing $COUNT (delete=$DELETE)."
+            echo "Found $TOTAL, keep at most $KEEP, max age $MAX_AGE days, removing $COUNT (delete=$DELETE)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-          while IFS=$'\t' read -r ID N TAG; do
+          while IFS=$'\t' read -r ID N CREATED TAG; do
             [ -n "$ID" ] || continue
             if [ "$DELETE" = "true" ]; then
               echo "Deleting $TAG"
