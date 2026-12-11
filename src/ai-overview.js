@@ -26,14 +26,25 @@
     ]
   };
 
-  async function loadModels() {
-    if (A.models !== null) return;
-    A.models = [];
-    if (MOCK) { A.models = ['qwen3:1.7b']; A.rec = {model: 'qwen3:1.7b', installed: true, available_ram_mb: 8192}; draw(); return; }
-    try { A.models = arr((await api('ai_models')).models); } catch (_) { A.offline = true; }
-    try { A.rec = await api('ai_recommend', {}); } catch (_) { A.rec = null; }
-    if (S.v === 'ai') draw();
+  // Loaded again each time the page is opened or the window gets focus again
+  // (at most every 4 s), so a model installed meanwhile (ollama pull) shows up.
+  let loadedAt = 0, loading = false;
+  async function loadModels(force) {
+    if (loading || (A.models !== null && !force && Date.now() - loadedAt < 4000)) return;
+    loading = true; loadedAt = Date.now();
+    try { await fetchModels(); } finally { loading = false; }
   }
+  async function fetchModels() {
+    const first = A.models === null;
+    if (first) A.models = [];
+    if (MOCK) { A.models = ['qwen3:1.7b']; A.rec = {model: 'qwen3:1.7b', installed: true, available_ram_mb: 8192}; if (first && S.v === 'ai') draw(); return; }
+    const before = JSON.stringify([A.models, A.offline, A.rec]);
+    try { A.models = arr((await api('ai_models')).models); A.offline = false; } catch (_) { A.models = []; A.offline = true; }
+    try { A.rec = await api('ai_recommend', {}); } catch (_) { A.rec = null; }
+    if (A.model && !A.models.includes(A.model)) A.model = '';
+    if (S.v === 'ai' && (first || before !== JSON.stringify([A.models, A.offline, A.rec]))) draw();
+  }
+  window.addEventListener('focus', () => { if (S.v === 'ai') loadModels(); });
 
   window.aiAsk = async function (value) {
     const q = String(value ?? A.q).trim();

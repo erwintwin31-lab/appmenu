@@ -3,6 +3,8 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const M = window.AppmenuLocalAiModels;
+  // Hidden upper bound per page session; the page only says that the browser preview is limited.
+  const LIMIT = 15;
   let worker = null, used = 0, busy = false, ready = false, ended = false, timer = null;
   let history = [], activeAnswer = null, modelLabel = '';
   // Texts in the demo language (demo/demo-texts.js), English fallback.
@@ -22,9 +24,8 @@
     $('start').disabled = !M || !$('agree').checked || !!worker || ended;
     $('model').disabled = !M || !!worker || ended;
     $('question').disabled = !ready || busy || ended;
-    $('send').disabled = !ready || busy || ended || used >= 5;
+    $('send').disabled = !ready || busy || ended || used >= LIMIT;
     $('stop').disabled = !worker;
-    $('count').textContent = tx('lai.count', {n: used});
   }
   function stop(message) {
     clearTimeout(timer); timer = null;
@@ -78,6 +79,9 @@
         if (data.type === 'ready') {
           clearTimeout(timer); ready = true; busy = false;
           status(tx('lai.ready', {model: modelLabel})); controls();
+          // The AI Overview may later load this model from browser storage (no new download).
+          try { localStorage.setItem('am_local_ai_v1', JSON.stringify({model: modelId})); } catch (_) { /* private mode */ }
+          $('use').hidden = false;
           deadline(180000, tx('lai.idle'));
         }
         if (data.type === 'token' && activeAnswer) activeAnswer.textContent += String(data.text);
@@ -86,7 +90,7 @@
           history.push({role:'assistant',content:String(data.text).slice(0,4000)});
           if (activeAnswer) activeAnswer.textContent = tx('lai.ai') + ': ' + (data.text || tx('lai.noAnswer'));
           activeAnswer = null; busy = false;
-          if (used >= 5) stop(tx('lai.limit'));
+          if (used >= LIMIT) { stop(tx('lai.limit')); $('use').hidden = true; $('getapp').hidden = false; }
           else { status(tx('lai.answered', {model: modelLabel})); controls(); deadline(180000, tx('lai.idle')); }
         }
         if (data.type === 'error') stop(tx('lai.failed', {e: String(data.message).slice(0,500)}));
@@ -97,7 +101,7 @@
   $('form').addEventListener('submit', event => {
     event.preventDefault();
     const q = $('question').value.trim();
-    if (!q || q.length > 1200 || !worker || !ready || busy || used >= 5 || ended) return;
+    if (!q || q.length > 1200 || !worker || !ready || busy || used >= LIMIT || ended) return;
     used++; busy = true; history.push({role:'user',content:q});
     message('lai.you',q); activeAnswer = message('lai.ai',''); $('question').value = '';
     status(tx('lai.generating')); controls();

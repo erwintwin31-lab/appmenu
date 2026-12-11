@@ -29,7 +29,7 @@
   const DOCK = [['store', 'store', 'np.nav.store'], ['search', 'search', 'np.nav.search'], ['installed', 'box', 'np.nav.installed'], ['updates', 'up', 'np.nav.updates'],
     ['ai', 'spark', 'np.nav.ai'], ['run', 'play', 'np.nav.run'], ['home', 'home', 'np.nav.home'], ['settings', 'sl', 'np.nav.settings'], ['keys', 'kb', 'np.nav.keys']];
 
-  const N = {on: false, page: 'store', q: '', section: 'popular', surface: 'glass', light: false, modal: false, updates: null, opener: null};
+  const N = {on: false, enter: false, shown: '', page: 'store', q: '', section: 'popular', surface: 'glass', light: false, modal: false, updates: null, opener: null};
   let root = null, unsub = null;
   const store = () => window.AppmenuLinuxStoreDemo || {apps: []};
 
@@ -127,7 +127,11 @@
     const active = N.page === 'search' ? 'store' : page;
     const surfaceName = ct(SURFACES[N.surface] || SURFACES.glass);
     root.setAttribute('style', palette());
-    root.className = 'np-root' + (N.light ? ' np-light' : '') + ' np-s-' + N.surface;
+    // Motion classes: np-enter while the window opens, np-turn when the page changed
+    // (the content fades up, the dock item settles). Plain re-renders stay still.
+    const turned = N.shown !== page && N.shown !== '';
+    N.shown = page;
+    root.className = 'np-root' + (N.light ? ' np-light' : '') + ' np-s-' + N.surface + (N.enter ? ' np-enter' : '') + (turned ? ' np-turn' : '');
     root.innerHTML = `<div class="np-win" role="application" aria-roledescription="${h(dx('np.badge'))}">
       <div class="np-banner" role="note"><span class="np-badge">${h(dx('np.badge'))}</span><span class="np-banner-t">${h(dx('np.banner'))}</span><button type="button" class="np-secondary" id="np-back" onclick="npOff()">${h(dx('np.back'))}</button></div>
       <header class="np-top"><span class="np-logo">${icon('grid', 26)}<b>appmenu</b></span><span class="np-vl"></span><span class="np-sub">Linux</span><span class="np-sp"></span>
@@ -171,7 +175,8 @@
   window.npOn = function () {
     if (N.on) return;
     N.opener = document.activeElement;
-    N.on = true; N.page = 'store'; N.modal = false;
+    N.on = true; N.page = 'store'; N.modal = false; N.enter = true; N.shown = '';
+    setTimeout(() => { N.enter = false; root?.classList.remove('np-enter'); }, 600);
     N.surface = PAL[document.body.dataset.surface] ? document.body.dataset.surface : 'glass';
     N.light = !!S.light;
     root = document.createElement('div');
@@ -188,7 +193,13 @@
     if (!N.on) return;
     N.on = false; save();
     if (unsub) { unsub(); unsub = null; }
-    root?.remove(); root = null;
+    // Short fade-out over the web demo, which is already back underneath.
+    const old = root; root = null;
+    if (old) {
+      const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      old.classList.add('np-leave');
+      setTimeout(() => old.remove(), reduced ? 0 : 220);
+    }
     document.body.classList.remove('np-on');
     document.querySelector('.win')?.removeAttribute('inert');
     document.querySelector('.demo-banner')?.removeAttribute('inert');

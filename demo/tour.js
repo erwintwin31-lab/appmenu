@@ -71,8 +71,13 @@
     if (step.prepare) step.prepare();
     const hit = rectOf(step);
     if (hit) hit.els[0].scrollIntoView({block: 'nearest', inline: 'nearest'});
-    root.innerHTML = `<div class="tour-spot" aria-hidden="true"></div>
-      <div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body">
+    // Spot and card stay in place between steps, so they glide to the next target
+    // (CSS transitions) and only the text fades in anew.
+    const first = !root.querySelector('.tour-card');
+    if (first) root.innerHTML = `<div class="tour-spot" aria-hidden="true"></div>
+      <div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body"></div>`;
+    const card = root.querySelector('.tour-card');
+    card.innerHTML = `<div class="tour-in">
         <div class="tour-top"><span class="tour-count">${h(dx('tour.step', {n: T.i + 1, total: STEPS.length}))}</span>${step.desktop ? `<span class="tour-desk">${h(dx('tour.desktop'))}</span>` : ''}</div>
         <h2 id="tour-title" tabindex="-1">${h(dx('tour.' + step.id + '.title'))}</h2>
         <p id="tour-body">${h(dx('tour.' + step.id + '.body'))}</p>
@@ -81,7 +86,10 @@
           ${T.i ? `<button type="button" class="btn g2" data-act="back">${h(dx('tour.back'))}</button>` : ''}
           <button type="button" class="btn" data-act="next">${h(dx(last ? 'tour.done' : 'tour.next'))}</button></div></div>`;
     root.setAttribute('aria-label', dx('tour.label'));
+    if (first) root.classList.add('tour-still');
     place();
+    if (first) requestAnimationFrame(() => requestAnimationFrame(() => root && root.classList.remove('tour-still')));
+    else { const spot = root.querySelector('.tour-spot'); spot.classList.remove('tour-arrive'); void spot.offsetWidth; spot.classList.add('tour-arrive'); }
     // Cards and dock items can arrive a moment later; place again once they are there.
     setTimeout(place, 120); setTimeout(place, 450);
     const target = root.querySelector(`[data-act="${focusKey || 'next'}"]`) || root.querySelector('[data-act="next"]');
@@ -114,7 +122,13 @@
     T.open = false;
     clearInterval(T.timer);
     try { localStorage.setItem(KEY, 'done'); } catch (_) { /* private mode */ }
-    root?.remove(); root = null;
+    // Short fade-out; the overlay no longer takes clicks meanwhile.
+    const old = root; root = null;
+    if (old) {
+      const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      old.classList.add('tour-out');
+      setTimeout(() => old.remove(), reduced ? 0 : 200);
+    }
     document.querySelector('.win')?.removeAttribute('aria-hidden');
     // Back to the page the tour was started from (the store on the first visit).
     if (T.view && V[T.view] && T.view !== S.v && T.view !== 'storeApp') { S.v = T.view; draw(); } else toStore();
