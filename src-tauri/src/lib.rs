@@ -13,10 +13,12 @@ mod ai;
 mod desktop_blur;
 #[cfg(target_os = "linux")]
 mod flatpak;
+mod launcher;
 mod native_ui;
 mod packages;
 #[cfg(target_os = "linux")]
 mod pacman;
+mod run_files;
 mod safety;
 mod terminal;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -628,6 +630,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(AppState::default())
         .manage(native_ui::StartupError::default())
+        .manage(run_files::RunState::default())
         .setup(|app| {
             let error = native_ui::startup(app.handle());
             if let Ok(mut slot) = app.state::<native_ui::StartupError>().0.lock() {
@@ -653,6 +656,10 @@ pub fn run() {
                 ai_hardware,
                 ai_test,
                 ai_validate,
+                run_files::run_scan,
+                run_files::run_pick,
+                run_files::run_inspect,
+                run_files::run_file,
                 cli_terminal_status,
                 open_cli_terminal,
                 desktop_blur::desktop_blur,
@@ -700,6 +707,10 @@ pub fn run() {
         ai_test,
         win_store::win_store,
         ai_validate,
+        run_files::run_scan,
+        run_files::run_pick,
+        run_files::run_inspect,
+        run_files::run_file,
         cli_terminal_status,
         open_cli_terminal,
         native_ui::native_ui_status,

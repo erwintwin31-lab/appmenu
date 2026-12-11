@@ -24,7 +24,21 @@
     "Ollama-Antwort konnte nicht gelesen werden.": "err.ollamaRead",
     "Invalid Ollama JSON.": "err.ollamaJson",
     "Modell ist nicht installiert.": "err.modelMissing",
-    "The model did not quote the sources literally.": "err.quote"
+    "The model did not quote the sources literally.": "err.quote",
+    "Die Datei wurde nicht gefunden.": "err.runNotFound",
+    "Das ist keine reguläre Datei.": "err.runNotFile",
+    "Diesen Dateityp startet Appmenu auf diesem System nicht.": "run.warn.unsupported",
+    "Die Datei hat sich seit der Prüfung geändert. Bitte erneut prüfen.": "err.runChanged",
+    "Appmenu startet Dateien nicht mit root-Rechten. Bitte Appmenu als normaler Benutzer öffnen.": "err.runRoot",
+    "Das Programm verlangt Administratorrechte. Appmenu startet es nicht und umgeht das nicht.": "err.runAdmin",
+    "Eine Geräterichtlinie blockiert dieses Programm. Appmenu umgeht das nicht.": "err.runPolicy",
+    "Das AppImage braucht FUSE 2 (Paket fuse2 bzw. libfuse2). Appmenu hat nichts installiert.": "err.runFuse",
+    "Programm gestartet. Appmenu hat die Datei nicht auf Schadsoftware geprüft.": "run.msg.started",
+    "Programm gestartet und wieder beendet.": "run.msg.exited",
+    "Im Terminal gestartet. Dort siehst du jeden Schritt und bestätigst selbst.": "run.msg.terminal",
+    "Im eigenen Konsolenfenster gestartet. Dort siehst du jeden Schritt.": "run.msg.console",
+    "Unbekannte Auswahl.": "err.unknownSelection",
+    "Kein unterstützter Terminalstarter gefunden.": "err.noTerminal"
   };
   function translateBackend(i18n, message) {
     const text = String(message ?? '');

@@ -9,6 +9,7 @@ mod config;
 mod i18n;
 mod icons;
 mod model;
+mod run;
 mod theme;
 mod view;
 
@@ -80,12 +81,13 @@ pub const DOCK_ID: &str = "dock-scroll";
 
 /// Dock entries in display order: nav key, icon, catalog key. Shared by the
 /// view and the keyboard (Tab/Shift+Tab, Enter), so both always agree.
-pub const DOCK: [(&str, &str, &str); 10] = [
+pub const DOCK: [(&str, &str, &str); 11] = [
     ("store", "store", "nav.store"),
     ("search", "search", "nav.search"),
     ("installed", "box", "nav.installed"),
     ("updates", "up", "nav.updates"),
     ("ai", "spark", "nav.ai"),
+    ("run", "play", "run.nav"),
     ("home", "home", "nav.home"),
     ("fav", "star", "nav.favorites"),
     ("all", "grid", "nav.all"),
@@ -100,6 +102,7 @@ pub fn dock_message(key: &str) -> Message {
         "installed" => Message::Nav(Page::Installed),
         "updates" => Message::Nav(Page::Updates),
         "ai" => Message::Nav(Page::Ai),
+        "run" => Message::Nav(Page::Run),
         "home" => Message::Nav(Page::Home),
         "fav" => Message::Nav(Page::Favorites),
         "all" => Message::Nav(Page::All),
@@ -174,6 +177,7 @@ pub enum Page {
     Installed,
     Updates,
     Ai,
+    Run,
     Home,
     All,
     Favorites,
@@ -195,6 +199,7 @@ impl Page {
             Page::Installed => "installed",
             Page::Updates => "updates",
             Page::Ai => "ai",
+            Page::Run => "run",
             Page::Home => "home",
             Page::All => "all",
             Page::Favorites => "fav",
@@ -259,6 +264,18 @@ pub enum Message {
     AiCancel,
     AiUnload(String),
     AiUnloaded(String, Result<Value, String>),
+    RunScan,
+    RunScanned(Vec<(std::path::PathBuf, appmenu_cli::launcher::Kind)>),
+    RunPick,
+    RunPicked(Option<std::path::PathBuf>),
+    RunOpen(std::path::PathBuf),
+    RunInspected(Box<Result<appmenu_cli::launcher::Info, String>>),
+    RunConfirm(bool),
+    RunTrust(bool),
+    RunStart,
+    RunStarted(String, Result<(String, bool), String>),
+    RunClose,
+    RunUntrust(String),
     SetSurface(Surface),
     SetAppearance(Appearance),
     SetAccent(String),
@@ -343,6 +360,13 @@ pub struct State {
     pub ai_busy: bool,
     pub ai_res: Option<Result<Value, String>>,
     ai_seq: u64,
+    pub run_files: Option<Vec<(std::path::PathBuf, appmenu_cli::launcher::Kind)>>,
+    pub run_busy: bool,
+    pub run_info: Option<Result<appmenu_cli::launcher::Info, String>>,
+    pub run_ok: bool,
+    pub run_trust: bool,
+    /// Last start: file name and the backend message or error.
+    pub run_last: Option<(String, Result<String, String>)>,
     pub settings_tab: SettingsTab,
     pub icons: HashMap<String, Option<image::Handle>>,
     pub width: f32,
@@ -394,6 +418,12 @@ impl State {
             ai_busy: false,
             ai_res: None,
             ai_seq: 0,
+            run_files: None,
+            run_busy: false,
+            run_info: None,
+            run_ok: false,
+            run_trust: false,
+            run_last: None,
             settings_tab: SettingsTab::default(),
             icons: HashMap::new(),
             width: 1190.0,
@@ -499,6 +529,7 @@ impl State {
             Page::Installed if !self.installed.loading => self.load_installed(),
             Page::Updates if !self.updates.loading => self.load_updates(),
             Page::Ai => self.load_ai(),
+            Page::Run if self.run_files.is_none() => self.update(Message::RunScan),
             _ => Task::none(),
         };
         Task::batch([scroll, load])
@@ -894,6 +925,84 @@ impl State {
                 return Task::perform(call(args(&["ai", "unload", &model])), move |r| {
                     Message::AiUnloaded(model.clone(), r)
                 });
+            }
+            Message::RunScan => {
+                self.run_busy = true;
+                return Task::perform(run::scan(), Message::RunScanned);
+            }
+            Message::RunScanned(files) => {
+                self.run_busy = false;
+                self.run_files = Some(files);
+            }
+            Message::RunPick => return Task::perform(run::pick(), Message::RunPicked),
+            Message::RunPicked(Some(path)) => return self.update(Message::RunOpen(path)),
+            Message::RunPicked(None) => {}
+            Message::RunOpen(path) => {
+                return Task::perform(run::inspect(path), |r| Message::RunInspected(Box::new(r)));
+            }
+            Message::RunInspected(r) => {
+                let r = *r;
+                self.run_ok = false;
+                self.run_trust = false;
+                if let Ok(info) = &r {
+                    let key = info.path.display().to_string();
+                    let trusted = self
+                        .cfg
+                        .run_trust
+                        .iter()
+                        .any(|(p, h)| *p == key && *h == info.sha256);
+                    if trusted && info.kind.supported() {
+                        let name = info.name.clone();
+                        self.run_info = None;
+                        return Task::perform(
+                            run::start(info.path.clone(), info.sha256.clone()),
+                            move |r| Message::RunStarted(name.clone(), r),
+                        );
+                    }
+                }
+                self.run_info = Some(r);
+            }
+            Message::RunConfirm(on) => self.run_ok = on,
+            Message::RunTrust(on) => self.run_trust = on,
+            Message::RunClose => self.run_info = None,
+            Message::RunStart => {
+                let Some(Ok(info)) = &self.run_info else {
+                    return Task::none();
+                };
+                if !self.run_ok {
+                    return Task::none();
+                }
+                if self.run_trust {
+                    let key = info.path.display().to_string();
+                    self.cfg.run_trust.retain(|(p, _)| *p != key);
+                    self.cfg.run_trust.push((key, info.sha256.clone()));
+                    self.cfg.save();
+                }
+                let name = info.name.clone();
+                let task = Task::perform(
+                    run::start(info.path.clone(), info.sha256.clone()),
+                    move |r| Message::RunStarted(name.clone(), r),
+                );
+                self.run_info = None;
+                return task;
+            }
+            Message::RunStarted(name, r) => {
+                let r = r.map(|(msg, made)| {
+                    let mut text = i18n::backend(self.cfg.lang, &msg);
+                    if made {
+                        text.push(' ');
+                        text.push_str(&self.tr("run.madeExec"));
+                    }
+                    text
+                });
+                match &r {
+                    Ok(text) | Err(text) => self.toast(text.clone()),
+                }
+                self.run_last = Some((name, r));
+            }
+            Message::RunUntrust(path) => {
+                self.cfg.run_trust.retain(|(p, _)| *p != path);
+                self.cfg.save();
             }
             Message::AiUnloaded(model, r) => {
                 let text = match r {
