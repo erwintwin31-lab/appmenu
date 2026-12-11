@@ -241,7 +241,8 @@ pub enum Message {
     Open(Box<AppItem>),
     Detail(String, Result<Value, String>),
     OpenTag(TagKind, String),
-    TagLoaded(bool, Result<Value, String>),
+    /// Request number, append, result. Answers to an older request are dropped.
+    TagLoaded(u64, bool, Result<Value, String>),
     /// Repo (and AUR) packages for a shared main category.
     TagPkgs(String, Result<Value, String>),
     TagMore,
@@ -376,6 +377,8 @@ pub struct State {
     pub store: StoreState,
     pub detail: Option<Result<Value, String>>,
     pub tag: TagState,
+    /// Counts tag requests so a late answer for another tag or page is ignored.
+    pub tag_req: u64,
     pub installed: Lists,
     pub updates: Lists,
     pub ai: Option<Vec<Result<Value, String>>>,
@@ -436,6 +439,7 @@ impl State {
             },
             detail: None,
             tag: TagState::default(),
+            tag_req: 0,
             installed: Lists::default(),
             updates: Lists::default(),
             ai: None,
@@ -783,6 +787,8 @@ impl State {
                     ..Default::default()
                 };
                 let cmd = Self::tag_args(kind, &name, 1);
+                self.tag_req += 1;
+                let req = self.tag_req;
                 let shared = LINUX && kind == TagKind::Flathub && is_main_category(&name);
                 let mut pkg = args(&["pkg", "category", &name]);
                 if self.cfg.aur {
@@ -792,7 +798,7 @@ impl State {
                 let t = self.go(Page::Tag(kind, name), true);
                 let mut tasks = vec![
                     t,
-                    Task::perform(call(cmd), |r| Message::TagLoaded(false, r)),
+                    Task::perform(call(cmd), move |r| Message::TagLoaded(req, false, r)),
                 ];
                 if shared {
                     tasks.push(Task::perform(call(pkg), move |r| {
@@ -811,12 +817,20 @@ impl State {
             }
             Message::TagMore => {
                 if let Page::Tag(kind, name) = self.page.clone() {
+                    if self.tag.loading || self.tag.page >= self.tag.pages {
+                        return Task::none();
+                    }
                     self.tag.loading = true;
+                    self.tag_req += 1;
+                    let req = self.tag_req;
                     let cmd = Self::tag_args(kind, &name, self.tag.page + 1);
-                    return Task::perform(call(cmd), |r| Message::TagLoaded(true, r));
+                    return Task::perform(call(cmd), move |r| Message::TagLoaded(req, true, r));
                 }
             }
-            Message::TagLoaded(append, r) => {
+            Message::TagLoaded(req, append, r) => {
+                if req != self.tag_req {
+                    return Task::none();
+                }
                 self.tag.loading = false;
                 match r {
                     Ok(v) => {
@@ -1558,6 +1572,27 @@ mod tests {
         assert!(matches!(s.modal, Some(Modal::Partial)));
         let _ = s.update(Message::CloseModal);
         assert!(s.modal.is_none());
+    }
+
+    #[test]
+    fn a_late_answer_for_another_tag_is_dropped() {
+        let (mut s, _) = State::boot();
+        let page = |id: &str| {
+            Ok(serde_json::json!({"items": [{"id": id, "nm": id}], "page": 1, "pages": 2}))
+        };
+        let _ = s.update(Message::OpenTag(TagKind::Flathub, "Game".into()));
+        let _ = s.update(Message::OpenTag(TagKind::Flathub, "Graphics".into()));
+        let _ = s.update(Message::TagLoaded(
+            1,
+            false,
+            page("com.valvesoftware.Steam"),
+        ));
+        assert!(s.tag.items.is_empty() && s.tag.loading);
+        let _ = s.update(Message::TagLoaded(2, false, page("org.gimp.GIMP")));
+        assert_eq!(s.tag.items[0].id, "org.gimp.GIMP");
+        let _ = s.update(Message::TagMore);
+        let _ = s.update(Message::TagMore);
+        assert_eq!(s.tag_req, 3, "a second click while loading sends nothing");
     }
 
     fn item(v: serde_json::Value) -> AppItem {
