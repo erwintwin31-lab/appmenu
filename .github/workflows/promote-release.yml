@@ -1,0 +1,240 @@
+# Promotes a tested pre-release to an official release.
+#
+# A pre-release (tag v<version>-pre.N) is promoted only when all of this holds:
+#   1. It is at least MIN_AGE days old (time for people to try it).
+#   2. CI on its commit passed (the "gate" check is green, nothing failed).
+#   3. The full test suite passes RUNS times in a row on Linux and on Windows
+#      (Tauri backend, CLI, native beta; web tests on Linux), run fresh by this workflow.
+#   4. It has at least MIN_APPROVALS 👍 reactions on its release page
+#      (manual "I tested it" votes; 0 by default, set the repository variable
+#      RELEASE_MIN_APPROVALS to require them).
+#   5. Its version (src-tauri/tauri.conf.json) has no official release yet.
+#      For the next release, raise the version first.
+#
+# The release reuses the exact binaries of the pre-release (checksums are verified),
+# so what was tested is what gets published. Without a tag input the newest
+# pre-release that is old enough is chosen.
+name: Promote release
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Pre-release tag to promote (empty = newest old enough)
+        required: false
+        default: ""
+      runs:
+        description: How many times the test suite must pass on each OS
+        default: "3"
+        required: true
+      min_age:
+        description: Minimum age of the pre-release in days
+        default: "3"
+        required: true
+      dry_run:
+        description: Only check and test, do not publish
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote-release
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.pick.outputs.ok }}
+      tag: ${{ steps.pick.outputs.tag }}
+      sha: ${{ steps.pick.outputs.sha }}
+      stable: ${{ steps.pick.outputs.stable }}
+      age: ${{ steps.pick.outputs.age }}
+      approvals: ${{ steps.pick.outputs.approvals }}
+      runs: ${{ steps.pick.outputs.runs }}
+    steps:
+      - id: pick
+        name: Choose and check the candidate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_IN: ${{ inputs.tag }}
+          RUNS: ${{ inputs.runs || '3' }}
+          MIN_AGE: ${{ inputs.min_age || '3' }}
+          MIN_APPROVALS: ${{ vars.RELEASE_MIN_APPROVALS || '0' }}
+        run: |
+          set -euo pipefail
+          for v in RUNS MIN_AGE MIN_APPROVALS; do
+            case "${!v}" in ''|*[!0-9]*) echo "$v must be a number" >&2; exit 1;; esac
+          done
+          [ "$RUNS" -ge 1 ] || { echo "runs must be at least 1" >&2; exit 1; }
+          echo "runs=$RUNS" >> "$GITHUB_OUTPUT"
+          skip() { echo "::notice::Nothing promoted: $1"; echo "Nothing promoted: $1" >> "$GITHUB_STEP_SUMMARY"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          NOW=$(date -u +%s)
+
+          # id <TAB> N <TAB> created (epoch) <TAB> tag, newest first
+          gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.created_at | fromdateiso8601)\t\(.tag_name)"' \
+            | sort -t$'\t' -k2,2nr > pre.tsv
+
+          if [ -n "$TAG_IN" ]; then
+            LINE=$(awk -F'\t' -v t="$TAG_IN" '$4 == t' pre.tsv | head -n1)
+            [ -n "$LINE" ] || skip "$TAG_IN is not a published pre-release"
+          else
+            LINE=$(awk -F'\t' -v cut=$((NOW - MIN_AGE * 86400)) '$3 <= cut' pre.tsv | head -n1)
+            [ -n "$LINE" ] || skip "no pre-release is at least $MIN_AGE days old"
+          fi
+          IFS=$'\t' read -r ID N CREATED TAG <<< "$LINE"
+          AGE=$(( (NOW - CREATED) / 86400 ))
+          [ "$AGE" -ge "$MIN_AGE" ] || skip "$TAG is only $AGE days old (needs $MIN_AGE)"
+
+          SHA=$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)
+          VERSION=$(gh api "repos/${GH_REPO}/contents/src-tauri/tauri.conf.json?ref=${SHA}" --jq .content | base64 -d | jq -r .version)
+          STABLE="v${VERSION}"
+          if gh api "repos/${GH_REPO}/git/ref/tags/${STABLE}" >/dev/null 2>&1; then
+            skip "$STABLE already exists; raise the version in src-tauri/tauri.conf.json for the next release"
+          fi
+
+          gh api --paginate "repos/${GH_REPO}/commits/${SHA}/check-runs?per_page=100" \
+            --jq '.check_runs[] | "\(.name)\t\(.status)\t\(.conclusion)"' > checks.tsv
+          awk -F'\t' '$1 == "gate" && $3 == "success"' checks.tsv | grep -q . || skip "CI gate on ${SHA:0:7} is not green"
+          if awk -F'\t' '$3 == "failure" || $3 == "timed_out"' checks.tsv | grep -q .; then
+            skip "a check on ${SHA:0:7} failed: $(awk -F'\t' '$3 == "failure" || $3 == "timed_out" {print $1}' checks.tsv | paste -sd, -)"
+          fi
+
+          APPROVALS=$(gh api --paginate "repos/${GH_REPO}/releases/${ID}/reactions?per_page=100" \
+            --jq '[.[] | select(.content == "+1" and .user.type != "Bot")] | length' | awk '{s+=$1} END {print s+0}')
+          [ "$APPROVALS" -ge "$MIN_APPROVALS" ] || skip "$TAG has $APPROVALS of $MIN_APPROVALS required 👍 approvals"
+
+          {
+            echo "ok=true"; echo "tag=$TAG"; echo "sha=$SHA"; echo "stable=$STABLE"
+            echo "age=$AGE"; echo "approvals=$APPROVALS"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Candidate: $TAG → $STABLE (commit ${SHA:0:7}, $AGE days old, $APPROVALS 👍, CI green)" >> "$GITHUB_STEP_SUMMARY"
+
+  assets:
+    needs: pick
+    if: needs.pick.outputs.ok == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.pick.outputs.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Icons und Installer-Bilder erzeugen
+        shell: pwsh
+        run: |
+          ./scripts/make-assets.ps1
+          npx tauri icon src-tauri/app-icon.png -o src-tauri/icons
+          New-Item -ItemType Directory -Force -Path assets-out | Out-Null
+          Copy-Item src-tauri/icons assets-out/icons -Recurse
+          Copy-Item src-tauri/installer assets-out/installer -Recurse
+          Copy-Item src-tauri/app-icon.png assets-out/app-icon.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: assets
+          path: assets-out
+          if-no-files-found: error
+
+  test:
+    needs: [pick, assets]
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.pick.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: assets
+          path: src-tauri
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            cli
+            native
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libfuse2 file libxkbcommon-dev libwayland-dev libx11-dev
+      - run: npm ci
+      - name: Run the full test suite ${{ needs.pick.outputs.runs }} times
+        shell: bash
+        env:
+          RUNS: ${{ needs.pick.outputs.runs }}
+        run: |
+          set -euo pipefail
+          for i in $(seq "$RUNS"); do
+            echo "::group::Test run $i of $RUNS"
+            if [ "$RUNNER_OS" = "Linux" ]; then npm test; fi
+            cargo test --manifest-path src-tauri/Cargo.toml --all
+            cargo test --locked --manifest-path cli/Cargo.toml
+            cargo test --locked --manifest-path native/Cargo.toml
+            echo "::endgroup::"
+            echo "- ${{ runner.os }}: run $i of $RUNS passed" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  promote:
+    needs: [pick, test]
+    if: needs.pick.outputs.ok == 'true' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the tested binaries as the official release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.pick.outputs.tag }}
+          SHA: ${{ needs.pick.outputs.sha }}
+          STABLE: ${{ needs.pick.outputs.stable }}
+          AGE: ${{ needs.pick.outputs.age }}
+          APPROVALS: ${{ needs.pick.outputs.approvals }}
+          RUNS: ${{ needs.pick.outputs.runs }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -D dl
+          if [ -f dl/SHA256SUMS.txt ]; then (cd dl && sha256sum -c SHA256SUMS.txt); fi
+          [ -n "$(ls dl)" ] || { echo "pre-release $TAG has no files" >&2; exit 1; }
+
+          PREV=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '.[] | select((.prerelease | not) and (.draft | not)) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .tag_name' | head -n1)
+          {
+            echo "Official release built from pre-release ${TAG} (commit ${SHA})."
+            echo
+            echo "**Checks before release**"
+            echo "- Pre-release was public for ${AGE} days"
+            echo "- CI on this commit passed"
+            echo "- Full test suite (web, Tauri backend, CLI, native beta) passed ${RUNS}× on Linux and ${RUNS}× on Windows: ${RUN_URL}"
+            echo "- 👍 approvals on the pre-release: ${APPROVALS}"
+            echo "- Files are the exact binaries of ${TAG}; checksums verified"
+            echo
+            if [ -n "$PREV" ]; then
+              echo "**Changes since ${PREV}**"
+              gh api "repos/${GH_REPO}/compare/${PREV}...${SHA}" --jq '.commits[] | "- \(.commit.message | split("\n")[0])"'
+            else
+              echo "First official release."
+            fi
+            echo
+            echo "Linux: make the AppImage executable before running it."
+          } > notes.md
+
+          gh release create "$STABLE" dl/* --target "$SHA" --title "Appmenu ${STABLE}" --notes-file notes.md --latest
+          echo "### Published ${STABLE} from ${TAG}" >> "$GITHUB_STEP_SUMMARY"
