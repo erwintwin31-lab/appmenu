@@ -323,15 +323,33 @@ pub fn parse_win_video(json_text: &str) -> Vec<Gpu> {
 
 /// Runs a diagnostic tool and gives up after `secs`; a missing tool or a
 /// timeout simply means "no extra information".
+/// Stdout is read while the tool runs: a tool that writes more than the pipe
+/// buffer would otherwise block and only end at the time limit.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 fn tool_output(cmd: &mut std::process::Command, secs: u64) -> Option<String> {
+    use std::io::Read;
     use std::process::Stdio;
+    const MAX: usize = 65_536;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut kept = Vec::new();
+        let mut buf = [0u8; 8192];
+        // Keep draining after the cap so the tool never blocks on a full pipe.
+        while let Ok(n) = stdout.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            let room = MAX.saturating_sub(kept.len());
+            kept.extend_from_slice(&buf[..n.min(room)]);
+        }
+        kept
+    });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     loop {
         match child.try_wait() {
@@ -345,10 +363,8 @@ fn tool_output(cmd: &mut std::process::Command, secs: u64) -> Option<String> {
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
         }
     }
-    let mut out = String::new();
-    use std::io::Read;
-    child.stdout?.take(65_536).read_to_string(&mut out).ok()?;
-    Some(out)
+    let bytes = reader.join().ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -1008,5 +1024,21 @@ mod tests {
         assert_eq!(r["options"]["num_predict"], 16);
         assert_eq!(r["stream"], false);
         assert_eq!(trial_model("qwen3:1.7b", &[]).unwrap_err(), "model_missing");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tool_output_reads_more_than_a_pipe_buffer() {
+        // 200 KB exceed the 64 KB pipe buffer: reading only after the exit
+        // used to block the tool until the time limit and return nothing.
+        let started = std::time::Instant::now();
+        let out = tool_output(
+            std::process::Command::new("sh").args(["-c", "head -c 200000 /dev/zero | tr '\\0' x"]),
+            20,
+        )
+        .expect("tool output");
+        assert_eq!(out.len(), 65_536);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert!(tool_output(&mut std::process::Command::new("false"), 5).is_none());
     }
 }
