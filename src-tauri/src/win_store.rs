@@ -53,10 +53,16 @@ pub(crate) fn allowed(args: &[String]) -> Result<(), String> {
     }
 }
 
+/// Per-process limit handed to the CLI. It applies to queries (search, list,
+/// updates, details), so a hanging `choco` no longer keeps the page waiting
+/// for 30 minutes; installs, updates and removals always get at least
+/// 30 minutes in the CLI itself.
+const CLI_TIMEOUT: &str = "300";
+
 /// Runs the bundled CLI with `--json` and returns its JSON answer.
 fn run(cli: &std::path::Path, args: &[String]) -> Result<Value, String> {
     let mut cmd = Command::new(cli);
-    cmd.args(["--json", "--timeout", "1800"])
+    cmd.args(["--json", "--timeout", CLI_TIMEOUT])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
