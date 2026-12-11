@@ -6,7 +6,10 @@
   if (typeof V !== 'object') return;
   P.spark = P.spark || '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>';
 
-  const A = {q: '', model: '', busy: false, res: null, err: '', models: null, offline: false, rec: null, seq: 0};
+  const A = {q: '', model: '', busy: false, res: null, err: '', models: null, offline: false, rec: null, seq: 0, hw: null, hwBusy: false, test: null};
+  const DEMO_HW = {cpu_threads: 8, ram_total_mb: 16000, ram_available_mb: 9800, gpus: [{name: 'AMD', driver: 'amdgpu', vram_mb: 8176}],
+    recommendation: {model: 'qwen3:1.7b', installed: true, gpu_verified: true, gpu_vram_mb: 8176, alternatives: []}};
+  const bt = m => (typeof window.appmenuBackendText === 'function' ? window.appmenuBackendText(m) : String(m));
   const linuxStore = () => document.body.classList.contains('linux-store') && typeof window.lsOpen === 'function';
 
   const DEMO_WIN = [
@@ -66,6 +69,30 @@
       toast(tr('ai.unloadFailed', {error: (e && e.message) || String(e)}));
     }
   };
+  // "Check my hardware": shows what was detected; nothing is downloaded or selected.
+  window.aiHardware = async function () {
+    if (A.hwBusy) return;
+    A.hwBusy = true; if (S.v === 'ai') draw();
+    try {
+      A.hw = MOCK ? (await new Promise(r => setTimeout(r, 300)), DEMO_HW) : await api('ai_hardware');
+      if (A.hw && A.hw.recommendation) A.rec = Object.assign({}, A.hw.recommendation, {available_ram_mb: A.hw.ram_available_mb});
+    } catch (e) {
+      toast(bt((e && e.message) || String(e)));
+    }
+    A.hwBusy = false; if (S.v === 'ai') draw();
+  };
+  // Short trial answer: shows that the model loads and replies, and how long it takes.
+  window.aiTest = async function (model) {
+    if (!model || (A.test && A.test.busy)) return;
+    A.test = {model, busy: true}; if (S.v === 'ai') draw();
+    try {
+      const r = MOCK ? (await new Promise(res => setTimeout(res, 500)), {ok: true, ms: 1840}) : await api('ai_test', {model});
+      A.test = {model, ok: !!r.ok, ms: Number(r.ms) || 0};
+    } catch (e) {
+      A.test = {model, error: bt((e && e.message) || String(e))};
+    }
+    if (S.v === 'ai') draw();
+  };
   window.aiOpenSource = function (n) {
     const src = arr(A.res && A.res.sources).find(s => s.source_id === n);
     if (!src) return;
@@ -123,7 +150,35 @@
       h += `<div class="row"><div class="ic">${ic('spark')}</div><div class="t"><b>${tr('ai.recommend')}: ${esc(rec.model)}</b>
         <div>${rec.available_ram_mb ? tr('ai.freeRam', {ram: Number(rec.available_ram_mb) || 0}) + ' · ' : ''}${rec.installed ? tr('ai.installedTag') : tr('ai.download', {model: esc(rec.model)})}</div></div></div>`;
     }
+    if (rec && Array.isArray(rec.alternatives)) for (const alt of rec.alternatives) {
+      h += `<div class="mute" style="margin:6px 0 0">${esc(tr('ai.alternative', {model: alt.model}))}</div>`;
+    }
+    const testable = used && A.models.includes(used) ? used : rec && rec.installed && A.models.includes(rec.model) ? rec.model : '';
+    h += `<div class="bar" style="margin-top:10px"><button class="btn g2" data-ai-hw onclick="aiHardware()" ${A.hwBusy ? 'disabled' : ''}>${A.hwBusy ? '<span class="spin"></span>' : ''}${esc(tr('ai.checkHw'))}</button>`;
+    if (testable) h += `<button class="btn g2" data-ai-test onclick="aiTest(${esc(JSON.stringify(testable))})" ${A.test && A.test.busy ? 'disabled' : ''}>${esc(tr('ai.test', {model: testable}))}</button>`;
+    h += '</div>' + testResult() + hardware();
     return h;
+  }
+
+  function testResult() {
+    const t = A.test;
+    if (!t) return '';
+    if (t.busy) return `<div class="mute" style="margin-top:8px"><span class="spin"></span>${esc(tr('ai.testing', {model: t.model}))}</div>`;
+    if (t.error) return `<div class="bad" style="margin-top:8px">${esc(tr('ai.testFailed', {error: t.error}))}</div>`;
+    const s = (t.ms / 1000).toFixed(1);
+    return `<div class="${t.ok ? 'ok' : 'warn'}" style="margin-top:8px">${esc(tr(t.ok ? 'ai.testOk' : 'ai.testEmpty', {model: t.model, s}))}</div>`;
+  }
+
+  function hardware() {
+    const hw = A.hw;
+    if (!hw) return '';
+    const lines = [];
+    if (hw.cpu_threads) lines.push(tr('ai.hwCpu', {n: Number(hw.cpu_threads) || 0}));
+    if (hw.ram_available_mb && hw.ram_total_mb) lines.push(tr('ai.hwRam', {free: Number(hw.ram_available_mb) || 0, total: Number(hw.ram_total_mb) || 0}));
+    const gpus = arr(hw.gpus);
+    const gpuRows = gpus.length ? gpus.map(g => `<div>${esc(g.name)}${g.driver ? ' · ' + esc(g.driver) : ''} · ${esc(g.vram_mb ? tr('ai.hwVram', {mb: Number(g.vram_mb) || 0}) : tr('ai.hwVramUnknown'))}</div>`).join('') : `<div>${esc(tr('ai.hwNoGpu'))}</div>`;
+    return `<div class="row" data-ai-hwinfo style="display:block;margin-top:10px"><b>${esc(tr('ai.hwTitle'))}</b>
+      ${lines.map(l => `<div>${esc(l)}</div>`).join('')}${gpuRows}<div class="mute" style="margin-top:6px">${esc(tr('ai.hwNote'))}</div></div>`;
   }
 
   // Windows layout: the Linux store adds its own entry; elsewhere the AI

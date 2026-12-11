@@ -199,6 +199,10 @@ pub enum AiAction {
     Unload { model: String },
     /// Zitate gegen bereitgestellte JSON-Quellen prüfen; keine Faktenprüfung.
     Validate { #[arg(long)] response: PathBuf, #[arg(long)] sources: PathBuf },
+    /// Hardware prüfen: CPU-Threads, Speicher, Grafikkarten (VRAM, wo verlässlich lesbar) und Modellvorschlag.
+    Hardware,
+    /// Kurze Probeantwort eines installierten Modells: lädt es und antwortet es?
+    Test { model: String },
 }
 pub fn terminal_text(s: &str) -> String {
     s.chars().filter(|c| (!c.is_control() || matches!(c,'\n'|'\t')) && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{200e}'|'\u{200f}')).collect()
@@ -612,6 +616,12 @@ fn ai_action(cmd: &AiAction, ctx: &Context) -> Result<Value> {
             v["sources"] = json!(trusted.iter().zip(&apps).map(|(t, a)| { let mut a = a.clone(); a["source_id"] = json!(t.id); a["title"] = json!(t.title); a["url"] = json!(t.url); a }).collect::<Vec<_>>());
             Ok(v)
         }
+        AiAction::Hardware => {
+            let models = local_models().unwrap_or_default();
+            let gpus = ai::detect_gpus(); let ram = ai::available_ram_mb();
+            Ok(json!({"cpu_threads": std::thread::available_parallelism().map(|n| n.get()).ok(), "ram_total_mb": ai::total_ram_mb(), "ram_available_mb": ram, "gpus": gpus.iter().map(ai::Gpu::to_value).collect::<Vec<_>>(), "recommendation": ai::recommend_with_hardware(ram, &models, &gpus)}))
+        }
+        AiAction::Test { model } => ai::trial_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
         AiAction::Unload { model } => ai::unload_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
         AiAction::Validate { response, sources } => {
             let raw = bounded_text(response)?;
@@ -776,11 +786,13 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
             "7" => match prompt("Dateipfad, ohne Anführungszeichen")? { Some(s) => Action::Hash { path: s.into() }, None => continue },
             "8" => match prompt("EXE-Pfad, ohne Anführungszeichen")? { Some(s) => Action::Open { path: s.into(), yes: false }, None => continue },
             "9" => {
-                eprintln!("1 Installierte Ollama-Modelle\n2 Modellvorschlag (freier RAM wird ermittelt)\n3 Zitate prüfen\n4 AI Overview (Frage zu Apps)");
+                eprintln!("1 Installierte Ollama-Modelle\n2 Modellvorschlag (freier RAM wird ermittelt)\n3 Zitate prüfen\n4 AI Overview (Frage zu Apps)\n5 Hardware prüfen\n6 Modell testen");
                 let command = match prompt("KI-Auswahl")?.as_deref() {
                     Some("1") => AiAction::Models,
                     Some("2") => AiAction::Recommend { available_ram_mb: None },
                     Some("4") => match prompt("Frage, z. B. Bildbearbeitung für Fotos")? { Some(question) => AiAction::Overview { question, model: None, sources: 5 }, None => continue },
+                    Some("5") => AiAction::Hardware,
+                    Some("6") => match prompt("Installiertes Modell, z. B. qwen3:1.7b")? { Some(model) => AiAction::Test { model }, None => continue },
                     Some("3") => {
                         let response = match prompt("Antwort-JSON-Pfad")? { Some(s) => s.into(), None => continue };
                         let sources = match prompt("Quellen-JSON-Pfad")? { Some(s) => s.into(), None => continue };

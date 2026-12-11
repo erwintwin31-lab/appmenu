@@ -413,6 +413,54 @@ async fn ai_recommend(available_ram_mb: Option<u64>) -> Result<Value, String> {
     Ok(v)
 }
 
+/// Installed Ollama models; empty when Ollama is not running.
+async fn installed_models() -> Vec<String> {
+    ai_models()
+        .await
+        .ok()
+        .and_then(|v| v.get("models").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+/// "Check my hardware": CPU threads, memory and graphics adapters, plus the
+/// recommendation that follows from them. Nothing is downloaded or selected.
+#[tauri::command]
+async fn ai_hardware() -> Result<Value, String> {
+    let installed = installed_models().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let gpus = ai::detect_gpus();
+        let ram = ai::available_ram_mb();
+        json!({
+            "cpu_threads": std::thread::available_parallelism().map(|n| n.get()).ok(),
+            "ram_total_mb": ai::total_ram_mb(),
+            "ram_available_mb": ram,
+            "gpus": gpus.iter().map(ai::Gpu::to_value).collect::<Vec<_>>(),
+            "recommendation": ai::recommend_with_hardware(ram, &installed, &gpus),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Short trial answer from an installed model, to see that it loads and replies.
+#[tauri::command]
+async fn ai_test(model: String) -> Result<Value, String> {
+    let installed = installed_models().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::trial_model(&model, &installed).map_err(|e| match e.as_str() {
+            "model_missing" => "Modell ist nicht installiert.".to_string(),
+            "offline" => "Ollama ist nicht erreichbar.".to_string(),
+            _ => e,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Unloads an installed local model from memory right away. Only names from
 /// Ollama's own list are accepted.
 #[tauri::command]
@@ -602,6 +650,8 @@ pub fn run() {
                 ai_recommend,
                 ai_overview,
                 ai_unload,
+                ai_hardware,
+                ai_test,
                 ai_validate,
                 cli_terminal_status,
                 open_cli_terminal,
@@ -646,6 +696,8 @@ pub fn run() {
         ai_recommend,
         ai_overview,
         ai_unload,
+        ai_hardware,
+        ai_test,
         win_store::win_store,
         ai_validate,
         cli_terminal_status,
