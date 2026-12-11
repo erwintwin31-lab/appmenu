@@ -2,7 +2,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -78,21 +78,59 @@ fn command_for(program: &Path, args: &[String]) -> Command {
     c
 }
 
-fn read_capped<R: Read + Send + 'static>(mut r: R, max: usize) -> JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut kept = Vec::new();
+/// How long readers may keep going after the process itself has ended. A
+/// grandchild (a helper or a daemon the program started) can inherit the pipe and
+/// keep it open for minutes; the result must not wait for it.
+const LINGER: Duration = Duration::from_secs(2);
+
+/// Output of one stream, read in its own thread.
+struct Capped {
+    handle: JoinHandle<()>,
+    data: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Capped {
+    /// What was read so far, once the reader is done or `deadline` has passed.
+    fn take(self, deadline: Instant) -> Vec<u8> {
+        if settle(&self.handle, deadline) {
+            let _ = self.handle.join();
+        }
+        self.data
+            .lock()
+            .map(|mut d| std::mem::take(&mut *d))
+            .unwrap_or_default()
+    }
+}
+
+/// Waits until the thread has finished or `deadline` has passed; true if finished.
+fn settle<T>(handle: &JoinHandle<T>, deadline: Instant) -> bool {
+    while !handle.is_finished() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+fn read_capped<R: Read + Send + 'static>(mut r: R, max: usize) -> Capped {
+    let data = Arc::new(Mutex::new(Vec::new()));
+    let kept = data.clone();
+    let handle = std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
         loop {
             match r.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let room = max.saturating_sub(kept.len());
-                    kept.extend_from_slice(&buf[..n.min(room)]);
+                    if let Ok(mut kept) = kept.lock() {
+                        let room = max.saturating_sub(kept.len());
+                        kept.extend_from_slice(&buf[..n.min(room)]);
+                    }
                 }
             }
         }
-        kept
-    })
+    });
+    Capped { handle, data }
 }
 
 fn wait(child: &mut Child, timeout: Duration) -> Result<Option<i32>, String> {
@@ -112,8 +150,8 @@ fn wait(child: &mut Child, timeout: Duration) -> Result<Option<i32>, String> {
     }
 }
 
-fn join(handle: Option<JoinHandle<Vec<u8>>>) -> String {
-    let bytes = handle.and_then(|h| h.join().ok()).unwrap_or_default();
+fn join(capped: Option<Capped>, deadline: Instant) -> String {
+    let bytes = capped.map(|c| c.take(deadline)).unwrap_or_default();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -147,8 +185,9 @@ fn capture(mut cmd: Command, name: &str, timeout: Duration, max: usize) -> Resul
     let out = child.stdout.take().map(|o| read_capped(o, max));
     let err = child.stderr.take().map(|o| read_capped(o, max));
     let status = wait(&mut child, timeout);
-    let stdout = join(out);
-    let stderr = join(err);
+    let deadline = Instant::now() + LINGER;
+    let stdout = join(out, deadline);
+    let stderr = join(err, deadline);
     Ok(Output {
         status: status?,
         stdout,
@@ -220,8 +259,12 @@ fn stream(
     let h1 = child.stdout.take().map(|o| pump(o, sink.clone()));
     let h2 = child.stderr.take().map(|o| pump(o, sink));
     let status = wait(&mut child, timeout);
+    let deadline = Instant::now() + LINGER;
     for handle in [h1, h2].into_iter().flatten() {
-        let _ = handle.join();
+        // A reader still blocked after LINGER is left to end on its own.
+        if settle(&handle, deadline) {
+            let _ = handle.join();
+        }
     }
     status
 }
@@ -292,14 +335,33 @@ pub fn spawn_detached(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::io::Cursor;
-    use std::sync::Mutex;
 
     #[test]
     fn output_is_capped_but_fully_drained() {
         let kept = read_capped(Cursor::new(vec![b'x'; 10_000]), 10)
-            .join()
-            .unwrap();
+            .take(Instant::now() + Duration::from_secs(5));
         assert_eq!(kept.len(), 10);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_grandchild_holding_the_pipe_does_not_block_the_result() {
+        let start = Instant::now();
+        let script = "sleep 20 & echo started".to_string();
+        let out = run_program(
+            Path::new("/bin/sh"),
+            &["-c".to_string(), script],
+            Duration::from_secs(30),
+            4096,
+        )
+        .unwrap();
+        assert_eq!(out.status, Some(0));
+        assert_eq!(out.stdout.trim(), "started");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[test]
