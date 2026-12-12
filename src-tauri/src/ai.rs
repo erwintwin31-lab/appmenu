@@ -714,9 +714,62 @@ pub fn choose_model(
 
 const SYSTEM: &str = "You help people choose apps. Give one to four findings, the most relevant first. For each finding: source_id is the number of one source; evidence is a passage copied character for character from that source (a phrase or sentence, never a placeholder); text is a short statement in the language of that source that says only what the evidence says, using its words. Do not add facts, numbers or opinions. Reply only with JSON in the requested format.";
 
+/// One earlier round of a follow-up conversation. `answer` is what the
+/// interface showed: checked statements and quotations, never raw model text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Turn {
+    pub question: String,
+    pub answer: String,
+}
+
+/// At most this many earlier rounds go to the model, newest kept.
+pub const MAX_TURNS: usize = 3;
+
+/// Earlier rounds from the interface, bounded: the last [`MAX_TURNS`], each
+/// question up to 200 and each answer up to 600 characters, no control
+/// characters except line breaks.
+pub fn parse_turns(v: &Value) -> Result<Vec<Turn>, String> {
+    if v.is_null() {
+        return Ok(Vec::new());
+    }
+    let items = v.as_array().ok_or("Ungültiger Gesprächsverlauf.")?;
+    if items.len() > 20 {
+        return Err("Ungültiger Gesprächsverlauf.".into());
+    }
+    let clean = |x: &Value, max: usize| -> Result<String, String> {
+        let t = x.as_str().ok_or("Ungültiger Gesprächsverlauf.")?.trim();
+        if t.chars().any(|c| c.is_control() && c != '\n') {
+            return Err("Ungültiger Gesprächsverlauf.".into());
+        }
+        Ok(t.chars().take(max).collect())
+    };
+    let mut turns = Vec::new();
+    for item in &items[items.len().saturating_sub(MAX_TURNS)..] {
+        turns.push(Turn {
+            question: clean(&item["question"], 200)?,
+            answer: clean(&item["answer"], 600)?,
+        });
+    }
+    Ok(turns)
+}
+
 /// Request body for Ollama's /api/chat: deterministic, JSON-only, no thinking.
-pub fn overview_request(model: &str, question: &str, sources: &[TrustedSource]) -> Value {
-    let mut user = format!("Question: {}\n\nSources:\n", question.trim());
+/// Earlier rounds only give context; the answer must still come from the sources.
+pub fn overview_request(
+    model: &str,
+    question: &str,
+    sources: &[TrustedSource],
+    history: &[Turn],
+) -> Value {
+    let mut user = String::new();
+    if !history.is_empty() {
+        user.push_str("Conversation so far (answers were checked against the sources):\n");
+        for t in history {
+            user.push_str(&format!("Q: {}\nA: {}\n", t.question, t.answer));
+        }
+        user.push_str("\nFollow-up question. Answer it from the sources below only.\n");
+    }
+    user.push_str(&format!("Question: {}\n\nSources:\n", question.trim()));
     for s in sources {
         user.push_str(&format!("\n[{}] {}\n{}\n", s.id, s.title, s.text));
     }
@@ -1051,6 +1104,7 @@ pub fn overview(
     sources: &[TrustedSource],
     wanted: Option<&str>,
     installed: Result<Vec<String>, String>,
+    history: &[Turn],
 ) -> Value {
     let base = |ai: &str, model: Option<&str>, message: Option<String>| {
         json!({
@@ -1084,7 +1138,7 @@ pub fn overview(
             return v;
         }
     };
-    match ask_ollama(&overview_request(&model, question, sources)) {
+    match ask_ollama(&overview_request(&model, question, sources, history)) {
         Ok(reply) => {
             let checked = verify_reply(&reply, sources);
             let mut v = base(
@@ -1382,11 +1436,14 @@ mod tests {
     #[test]
     fn overview_without_model_still_answers_with_a_status() {
         let sources = [source()];
-        let v = overview("x", &sources, None, Err("offline".into()));
+        let v = overview("x", &sources, None, Err("offline".into()), &[]);
         assert_eq!(v["ai"], "offline");
-        let v = overview("x", &sources, None, Ok(vec![]));
+        let v = overview("x", &sources, None, Ok(vec![]), &[]);
         assert_eq!(v["ai"], "no_model");
-        assert_eq!(overview("x", &[], None, Ok(vec![]))["ai"], "no_sources");
+        assert_eq!(
+            overview("x", &[], None, Ok(vec![]), &[])["ai"],
+            "no_sources"
+        );
     }
 
     #[test]
@@ -1409,7 +1466,7 @@ mod tests {
 
     #[test]
     fn request_is_local_deterministic_json() {
-        let body = overview_request("qwen3:1.7b", "image editor", &[source()]);
+        let body = overview_request("qwen3:1.7b", "image editor", &[source()], &[]);
         assert_eq!(body["stream"], false);
         assert_eq!(body["options"]["temperature"], 0);
         assert!(body["messages"][1]["content"]
@@ -1594,5 +1651,40 @@ mod tests {
         };
         let v = recommend_with_hardware(Some(16_000), &[], &[gpu]);
         assert_eq!(v["alternatives"][0]["download_mb"], 2500);
+    }
+
+    #[test]
+    fn follow_up_sends_only_checked_earlier_rounds() {
+        let v = json!([
+            {"question": "q1", "answer": "a1"},
+            {"question": "image editor", "answer": "GIMP can be used as a paint program"},
+            {"question": "q3", "answer": "a3"},
+            {"question": "free?", "answer": &"x".repeat(900)}
+        ]);
+        let turns = parse_turns(&v).unwrap();
+        assert_eq!(turns.len(), MAX_TURNS, "only the newest rounds");
+        assert_eq!(turns[0].question, "image editor");
+        assert_eq!(turns[2].answer.chars().count(), 600);
+        assert_eq!(parse_turns(&Value::Null).unwrap(), vec![]);
+        assert!(parse_turns(&json!([{"question": "a\u{1b}[31m", "answer": ""}])).is_err());
+        assert!(parse_turns(&json!({"question": "x"})).is_err());
+        assert!(parse_turns(&json!([{"question": 1, "answer": ""}])).is_err());
+
+        let body = overview_request("m", "is it free?", &[source()], &turns);
+        let user = body["messages"][1]["content"].as_str().unwrap();
+        assert!(user.starts_with("Conversation so far"));
+        assert!(user.contains("Q: image editor\nA: GIMP can be used as a paint program"));
+        assert!(user.contains("Question: is it free?"));
+        assert!(user.find("Question: is it free?") > user.find("Follow-up question"));
+        assert_eq!(
+            body["messages"].as_array().unwrap().len(),
+            2,
+            "no fake assistant turns"
+        );
+        let first = overview_request("m", "q", &[source()], &[]);
+        assert!(first["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("Question: q"));
     }
 }

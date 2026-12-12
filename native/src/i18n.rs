@@ -377,6 +377,7 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("err.pullBusy", "A download is already running.", "Es läuft bereits ein Download.", "Un téléchargement est déjà en cours."),
     ("err.pullStalled", "Ollama stopped sending data; the download was stopped.", "Ollama sendet nichts mehr; Download abgebrochen.", "Ollama n’envoie plus rien ; le téléchargement a été arrêté."),
     ("err.pullEnded", "Ollama ended the download early.", "Ollama hat den Download vorzeitig beendet.", "Ollama a terminé le téléchargement prématurément."),
+    ("err.badHistory", "Invalid conversation history.", "Ungültiger Gesprächsverlauf.", "Historique de conversation invalide."),
     ("err.quote", "The model did not quote the sources literally.", "Das Modell hat die Quellen nicht wörtlich zitiert.", "Le modèle n’a pas cité les sources mot pour mot."),
     ("run.nav", "Run files", "Dateien starten", "Lancer des fichiers"),
     ("run.eyebrow", "Local · AppImages · scripts", "Lokal · AppImages · Skripte", "Local · AppImages · scripts"),
@@ -502,6 +503,7 @@ pub const BACKEND: &[(&str, &str)] = &[
     ("Es läuft bereits ein Download.", "err.pullBusy"),
     ("Ollama sendet nichts mehr; Download abgebrochen.", "err.pullStalled"),
     ("Ollama hat den Download vorzeitig beendet.", "err.pullEnded"),
+    ("Ungültiger Gesprächsverlauf.", "err.badHistory"),
     (
         "The model did not quote the sources literally.",
         "err.quote",
