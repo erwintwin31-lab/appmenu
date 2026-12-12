@@ -712,7 +712,7 @@ pub fn choose_model(
     Ok(installed[0].clone())
 }
 
-const SYSTEM: &str = "You help people choose apps. You may ONLY copy text word for word from the numbered sources. Pick one to four short passages that best answer the question, the most relevant first. Never add, change, translate or summarise words. Reply only with JSON: {\"quotes\":[{\"source_id\":<number>,\"quote\":\"<exact text from that source>\"}]}";
+const SYSTEM: &str = "You help people choose apps. Give one to four findings, the most relevant first. For each finding: source_id is the number of one source; evidence is a passage copied character for character from that source (a phrase or sentence, never a placeholder); text is a short statement in the language of that source that says only what the evidence says, using its words. Do not add facts, numbers or opinions. Reply only with JSON in the requested format.";
 
 /// Request body for Ollama's /api/chat: deterministic, JSON-only, no thinking.
 pub fn overview_request(model: &str, question: &str, sources: &[TrustedSource]) -> Value {
@@ -726,12 +726,16 @@ pub fn overview_request(model: &str, question: &str, sources: &[TrustedSource]) 
         "think": false,
         "format": {
             "type": "object",
-            "properties": {"quotes": {"type": "array", "maxItems": 4, "items": {
+            "properties": {"claims": {"type": "array", "maxItems": 4, "items": {
                 "type": "object",
-                "properties": {"source_id": {"type": "integer"}, "quote": {"type": "string"}},
-                "required": ["source_id", "quote"]
+                "properties": {
+                    "source_id": {"type": "integer"},
+                    "evidence": {"type": "string"},
+                    "text": {"type": "string"}
+                },
+                "required": ["source_id", "evidence", "text"]
             }}},
-            "required": ["quotes"]
+            "required": ["claims"]
         },
         "options": {"temperature": 0, "num_ctx": 4096},
         "messages": [
@@ -741,30 +745,211 @@ pub fn overview_request(model: &str, question: &str, sources: &[TrustedSource]) 
     })
 }
 
-/// Checks every quotation of a model reply on its own: verified ones are
-/// kept, anything not found literally in its source is dropped and counted.
-pub fn verify_reply(reply: &str, sources: &[TrustedSource]) -> (Vec<Value>, usize) {
-    let Ok(v) = serde_json::from_str::<Value>(reply) else {
-        return (vec![], 1);
+// ------------------------------------------------------------ claims
+
+/// Words that carry no content of their own (EN/DE/FR): ignored when a
+/// statement is compared with its evidence.
+const STOP: &[&str] = &[
+    "a",
+    "an",
+    "the",
+    "and",
+    "or",
+    "of",
+    "to",
+    "in",
+    "on",
+    "for",
+    "with",
+    "by",
+    "at",
+    "from",
+    "as",
+    "is",
+    "are",
+    "be",
+    "it",
+    "its",
+    "this",
+    "that",
+    "these",
+    "can",
+    "you",
+    "your",
+    "also",
+    "which",
+    "app",
+    "application",
+    "program",
+    "tool",
+    "lets",
+    "allows",
+    "offers",
+    "provides",
+    "has",
+    "have",
+    "der",
+    "die",
+    "das",
+    "ein",
+    "eine",
+    "und",
+    "oder",
+    "mit",
+    "für",
+    "von",
+    "zu",
+    "im",
+    "ist",
+    "sind",
+    "es",
+    "auch",
+    "man",
+    "kann",
+    "le",
+    "la",
+    "les",
+    "un",
+    "une",
+    "et",
+    "ou",
+    "de",
+    "des",
+    "du",
+    "pour",
+    "avec",
+    "est",
+    "sont",
+    "il",
+    "elle",
+    "qui",
+    "permet",
+];
+
+/// Words that turn a statement around. If the statement and its evidence
+/// disagree on them, the statement is not backed.
+const NEGATION: &[&str] = &[
+    "not", "no", "never", "without", "cannot", "nicht", "kein", "keine", "keinen", "ohne", "nie",
+    "pas", "sans", "jamais", "aucun", "aucune",
+];
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The same word in another form ("edit", "editing", "edits"): equal, or
+/// both at least four letters long with the same first four.
+fn same_word(a: &str, b: &str) -> bool {
+    a == b || {
+        let (a4, b4): (String, String) = (a.chars().take(4).collect(), b.chars().take(4).collect());
+        a4.chars().count() == 4 && a4 == b4
+    }
+}
+
+/// Whether a short statement says no more than its evidence (plus the name
+/// of the app). A word check, not an understanding of the text: every number
+/// must occur in the evidence, negations must match, and at least two thirds
+/// of the content words must occur there. Too long a statement fails.
+pub fn claim_supported(claim: &str, evidence: &str, title: &str) -> bool {
+    let claim_words = words(claim);
+    if claim_words.len() > 30 || claim.chars().count() > 240 {
+        return false;
+    }
+    let backing: Vec<String> = words(evidence).into_iter().chain(words(title)).collect();
+    let has = |w: &str| backing.iter().any(|b| same_word(w, b));
+    let negated = |ws: &[String]| ws.iter().any(|w| NEGATION.contains(&w.as_str()));
+    if negated(&claim_words) != negated(&words(evidence)) {
+        return false;
+    }
+    if claim_words
+        .iter()
+        .filter(|w| w.chars().any(|c| c.is_ascii_digit()))
+        .any(|n| !backing.contains(n))
+    {
+        return false;
+    }
+    let content: Vec<&String> = claim_words
+        .iter()
+        .filter(|w| !STOP.contains(&w.as_str()) && !NEGATION.contains(&w.as_str()))
+        .collect();
+    if content.is_empty() {
+        return false;
+    }
+    let found = content.iter().filter(|w| has(w)).count();
+    found * 3 >= content.len() * 2
+}
+
+/// The checked parts of a model reply.
+#[derive(Debug, Default)]
+pub struct CheckedReply {
+    /// Evidence found word for word in its source (shown even if the
+    /// statement next to it was not backed).
+    pub quotes: Vec<Value>,
+    /// Statements backed by their evidence, with that evidence.
+    pub claims: Vec<Value>,
+    /// Evidence not found word for word, or unreadable entries.
+    pub rejected: usize,
+    /// Statements whose evidence was real but did not back them.
+    pub unsupported: usize,
+}
+
+/// Checks every statement of a model reply on its own. Its evidence must
+/// occur word for word in the named source ([`validate_quotes`]); the
+/// statement itself must pass [`claim_supported`]. Nothing else is kept.
+pub fn verify_reply(reply: &str, sources: &[TrustedSource]) -> CheckedReply {
+    let mut out = CheckedReply::default();
+    let Some(items) = serde_json::from_str::<Value>(reply)
+        .ok()
+        .and_then(|v| v.get("claims").and_then(Value::as_array).cloned())
+    else {
+        out.rejected = 1;
+        return out;
     };
-    let Some(items) = v.get("quotes").and_then(Value::as_array) else {
-        return (vec![], 1);
-    };
-    let mut kept: Vec<Value> = Vec::new();
-    let mut rejected = 0;
     for item in items.iter().take(10) {
-        let one = json!({"quotes": [item]}).to_string();
-        match validate_quotes(&one, sources) {
-            Ok(ok) => {
-                let q = ok["quotes"][0].clone();
-                if !kept.iter().any(|k| k["quote"] == q["quote"]) {
-                    kept.push(q);
-                }
+        let text = item["text"].as_str().map(str::trim).unwrap_or("");
+        let check = |quote: &Value| {
+            let one = json!({"quotes": [{"source_id": item["source_id"], "quote": quote}]});
+            validate_quotes(&one.to_string(), sources)
+                .ok()
+                .map(|ok| ok["quotes"][0].clone())
+        };
+        let mut keep = |quote: &Value| {
+            if !out.quotes.iter().any(|q| q["quote"] == quote["quote"]) {
+                out.quotes.push(quote.clone());
             }
-            Err(_) => rejected += 1,
+        };
+        // Copied word for word (models often do that, small ones with only
+        // the title as "evidence"): a quotation, not a statement of its own.
+        if let Some(own) = (!text.is_empty()).then(|| check(&item["text"])).flatten() {
+            keep(&own);
+            continue;
+        }
+        let Some(quote) = check(&item["evidence"]) else {
+            out.rejected += 1;
+            continue;
+        };
+        keep(&quote);
+        let evidence = quote["quote"].as_str().unwrap_or("");
+        let title = quote["title"].as_str().unwrap_or("");
+        if !text.is_empty() && claim_supported(text, evidence, title) {
+            if !out.claims.iter().any(|c| c["text"] == text) {
+                out.claims.push(json!({
+                    "text": text,
+                    "source_id": quote["source_id"],
+                    "evidence": evidence,
+                    "title": title,
+                    "url": quote["url"],
+                    "check": "words",
+                }));
+            }
+        } else {
+            out.unsupported += 1;
         }
     }
-    (kept, rejected)
+    out
 }
 
 /// Asks the local model and returns the message text of its reply.
@@ -873,9 +1058,14 @@ pub fn overview(
             "model": model,
             "message": message,
             "quotes": [],
+            "claims": [],
             "rejected": 0,
+            "unsupported": 0,
             "experimental": true,
-            "claims_verified": false
+            // Statements are checked word by word against their evidence,
+            // not for meaning; see `claim_supported`.
+            "claims_verified": false,
+            "claim_check": "words"
         })
     };
     if sources.is_empty() {
@@ -896,16 +1086,23 @@ pub fn overview(
     };
     match ask_ollama(&overview_request(&model, question, sources)) {
         Ok(reply) => {
-            let (quotes, rejected) = verify_reply(&reply, sources);
+            let checked = verify_reply(&reply, sources);
             let mut v = base(
-                if quotes.is_empty() { "failed" } else { "ok" },
+                if checked.quotes.is_empty() {
+                    "failed"
+                } else {
+                    "ok"
+                },
                 Some(&model),
-                quotes
+                checked
+                    .quotes
                     .is_empty()
                     .then(|| "The model did not quote the sources literally.".to_string()),
             );
-            v["quotes"] = json!(quotes);
-            v["rejected"] = json!(rejected);
+            v["quotes"] = json!(checked.quotes);
+            v["claims"] = json!(checked.claims);
+            v["rejected"] = json!(checked.rejected);
+            v["unsupported"] = json!(checked.unsupported);
             v
         }
         Err(e) if e == "offline" => base("offline", Some(&model), None),
@@ -1050,29 +1247,136 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_literal_quotes_of_a_reply() {
-        let sources = [TrustedSource {
+    fn keeps_only_literal_evidence_of_a_reply() {
+        let sources = [gimp()];
+        let reply = r#"{"claims":[
+            {"text":"GIMP is an expert quality photo retouching program","source_id":1,"evidence":"an expert quality photo retouching program"},
+            {"text":"GIMP is the best editor","source_id":1,"evidence":"GIMP is the best editor in the world"},
+            {"text":"High-end image creation","source_id":2,"evidence":"High-end image creation and manipulation"},
+            {"text":"GIMP is an expert quality photo retouching program","source_id":1,"evidence":"an expert quality photo retouching program"}
+        ]}"#;
+        let checked = verify_reply(reply, &sources);
+        assert_eq!(checked.quotes.len(), 1);
+        assert_eq!(checked.claims.len(), 1);
+        assert_eq!(checked.rejected, 2);
+        assert_eq!(checked.quotes[0]["quotation_verified"], true);
+        assert_eq!(checked.quotes[0]["claim_verified"], false);
+        assert_eq!(checked.claims[0]["check"], "words");
+        assert_eq!(verify_reply("not json", &sources).rejected, 1);
+        // A passage copied into `text` (placeholder as evidence): a quotation.
+        let swapped = r#"{"claims":[{"source_id":1,"evidence":"<exact text>","text":"It can be used as a paint program"}]}"#;
+        let swapped = verify_reply(swapped, &sources);
+        assert_eq!(
+            (swapped.quotes.len(), swapped.claims.len(), swapped.rejected),
+            (1, 0, 0)
+        );
+        // A whole sentence copied into `text`, with only the title as evidence:
+        // shown as a quotation, not counted as an unbacked statement.
+        let copied = r#"{"claims":[{"source_id":1,"evidence":"GIMP","text":"Free and open source, released under GPL 3."}]}"#;
+        let copied = verify_reply(copied, &sources);
+        assert_eq!(
+            (copied.quotes.len(), copied.claims.len(), copied.unsupported),
+            (1, 0, 0)
+        );
+        // The old quote-only format is not accepted any more.
+        let old =
+            r#"{"quotes":[{"source_id":1,"quote":"an expert quality photo retouching program"}]}"#;
+        assert_eq!(verify_reply(old, &sources).quotes.len(), 0);
+    }
+
+    fn gimp() -> TrustedSource {
+        TrustedSource {
             id: 1,
             title: "GIMP".into(),
             url: "https://flathub.org/apps/org.gimp.GIMP".into(),
             text: source_text(
                 "GIMP",
                 "High-end image creation and manipulation",
-                "It can be used as a paint program, an expert quality photo retouching program.",
+                "It can be used as a paint program, an expert quality photo retouching program. Free and open source, released under GPL 3. It does not need an account.",
             ),
-        }];
-        let reply = r#"{"quotes":[
-            {"source_id":1,"quote":"an expert quality photo retouching program"},
-            {"source_id":1,"quote":"GIMP is the best editor in the world"},
-            {"source_id":2,"quote":"High-end image creation and manipulation"},
-            {"source_id":1,"quote":"an expert quality photo retouching program"}
-        ]}"#;
-        let (kept, rejected) = verify_reply(reply, &sources);
-        assert_eq!(kept.len(), 1);
-        assert_eq!(rejected, 2);
-        assert_eq!(kept[0]["quotation_verified"], true);
-        assert_eq!(kept[0]["claim_verified"], false);
-        assert_eq!(verify_reply("not json", &sources), (vec![], 1));
+        }
+    }
+
+    /// Deliberately wrong answers (#197): real evidence, statement says more.
+    #[test]
+    fn statements_beyond_their_evidence_are_dropped() {
+        let sources = [gimp()];
+        let claim = |text: &str, evidence: &str| {
+            let reply = json!({"claims": [{"text": text, "source_id": 1, "evidence": evidence}]});
+            verify_reply(&reply.to_string(), &sources)
+        };
+        let ok = claim(
+            "GIMP can be used as a paint program",
+            "It can be used as a paint program",
+        );
+        assert_eq!((ok.claims.len(), ok.unsupported), (1, 0));
+        let ok = claim("GIMP is released under GPL 3", "released under GPL 3");
+        assert_eq!(
+            ok.claims.len(),
+            1,
+            "names and numbers from the evidence are fine"
+        );
+
+        for (text, evidence, why) in [
+            (
+                "GIMP is the fastest video editor for professionals",
+                "It can be used as a paint program",
+                "invented facts",
+            ),
+            (
+                "GIMP is released under GPL 2",
+                "released under GPL 3",
+                "wrong number",
+            ),
+            (
+                "GIMP costs 30 euros per month",
+                "Free and open source",
+                "number not in the evidence",
+            ),
+            (
+                "GIMP needs an account",
+                "It does not need an account",
+                "negation dropped",
+            ),
+            (
+                "GIMP cannot be used as a paint program",
+                "It can be used as a paint program",
+                "negation added",
+            ),
+            ("", "It can be used as a paint program", "empty statement"),
+            (
+                "the and of a",
+                "It can be used as a paint program",
+                "no content words",
+            ),
+        ] {
+            let c = claim(text, evidence);
+            assert_eq!((c.claims.len(), c.unsupported), (0, 1), "{why}: {text}");
+            assert_eq!(c.quotes.len(), 1, "{why}: the real evidence is still shown");
+        }
+
+        // Statement attributed to the wrong source: evidence is not there.
+        let wrong = verify_reply(
+            r#"{"claims":[{"text":"paint program","source_id":7,"evidence":"It can be used as a paint program"}]}"#,
+            &sources,
+        );
+        assert_eq!(
+            (wrong.claims.len(), wrong.quotes.len(), wrong.rejected),
+            (0, 0, 1)
+        );
+    }
+
+    #[test]
+    fn word_forms_count_as_the_same_word() {
+        assert!(same_word("editing", "edit"));
+        assert!(same_word("programs", "program"));
+        assert!(!same_word("art", "artist"));
+        assert!(claim_supported(
+            "Photos are retouched",
+            "a photo retouching program",
+            ""
+        ));
+        assert!(!claim_supported(&"photo ".repeat(31), "photo", ""));
     }
 
     #[test]
@@ -1112,6 +1416,10 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("[1]"));
+        assert_eq!(
+            body["format"]["properties"]["claims"]["items"]["required"],
+            json!(["source_id", "evidence", "text"])
+        );
         assert!(OLLAMA.starts_with("http://127.0.0.1:"));
         let long = source_text("A", "", &"x".repeat(5000));
         assert_eq!(long.chars().count(), 1500);
