@@ -6,7 +6,7 @@
   if (typeof V !== 'object') return;
   P.spark = P.spark || '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>';
 
-  const A = {q: '', model: '', busy: false, res: null, err: '', models: null, offline: false, rec: null, seq: 0, hw: null, hwBusy: false, test: null, pull: null, pullAsk: ''};
+  const A = {q: '', model: '', busy: false, res: null, err: '', models: null, offline: false, rec: null, seq: 0, hw: null, hwBusy: false, test: null, pull: null, pullAsk: '', turns: [], lastQ: ''};
   const DEMO_HW = {cpu_threads: 8, ram_total_mb: 16000, ram_available_mb: 9800, gpus: [{name: 'AMD', driver: 'amdgpu', vram_mb: 8176}],
     recommendation: {model: 'qwen3:1.7b', installed: true, gpu_verified: true, gpu_vram_mb: 8176, alternatives: []}};
   const bt = m => (typeof window.appmenuBackendText === 'function' ? window.appmenuBackendText(m) : String(m));
@@ -46,22 +46,40 @@
   }
   window.addEventListener('focus', () => { if (S.v === 'ai') loadModels(); });
 
-  window.aiAsk = async function (value) {
+  // `fresh`: a new question from elsewhere (store search) starts a new conversation.
+  window.aiAsk = async function (value, fresh) {
     const q = String(value ?? A.q).trim();
     A.q = q;
     if (q.length < 2) { toast(tr('ai.min')); return; }
+    if (fresh) { A.turns = []; A.res = null; A.lastQ = ''; }
     const seq = ++A.seq;
-    A.busy = true; A.err = ''; A.res = null;
+    // A checked answer on screen makes this a follow-up in the same conversation.
+    if (A.res && A.res.ai === 'ok' && A.lastQ) A.turns.push({q: A.lastQ, res: A.res});
+    A.busy = true; A.err = ''; A.res = null; A.lastQ = q; A.q = '';
     if (S.v !== 'ai') go('ai'); else draw();
+    const follow = A.turns.length ? {topic: A.turns[0].q, history: A.turns.slice(-3).map(t => ({question: t.q, answer: answerText(t.res)}))} : {};
     let res = null;
     try {
-      res = MOCK ? (await new Promise(r => setTimeout(r, 400)), demo()) : await api('ai_overview', {question: q, model: A.model || null});
+      res = MOCK ? (await new Promise(r => setTimeout(r, 400)), demo()) : await api('ai_overview', Object.assign({question: q, model: A.model || null}, follow));
     } catch (e) {
-      A.err = (e && e.message) || String(e);
+      A.err = bt((e && e.message) || String(e));
     }
     if (seq !== A.seq) return; // a newer question replaced this one
     A.busy = false; A.res = res;
     if (S.v === 'ai') draw();
+  };
+  // Only what the interface showed (checked statements and quotations) goes
+  // back to the model as context, never its raw text.
+  function answerText(r) {
+    const claims = arr(r && r.claims), backing = new Set(claims.map(c => c.evidence));
+    const parts = claims.map(c => c.text).concat(arr(r && r.quotes).filter(q => !backing.has(q.quote)).map(q => '"' + q.quote + '"'));
+    return parts.join(' / ').slice(0, 600);
+  }
+  // The conversation lives only in this page's memory.
+  window.aiNewChat = function () {
+    A.seq++; A.turns = []; A.res = null; A.err = ''; A.busy = false; A.lastQ = ''; A.q = '';
+    if (S.v === 'ai') draw();
+    setTimeout(() => { const el = document.getElementById('ai-q'); if (el) el.focus(); }, 0);
   };
   window.aiModel = v => { A.model = v; };
   // Cancel discards the running answer; the local request ends on its own.
@@ -176,6 +194,13 @@
     }
   };
 
+  // Earlier rounds of the conversation, then the current one.
+  function conversation() {
+    const past = A.turns.map(t => `<div class="ai-turn" style="margin-top:14px"><div class="eye">${esc(t.q)}</div>${answer(t.res)}</div>`).join('');
+    const now = A.lastQ && (A.turns.length || A.busy || A.res || A.err) ? `<div class="eye" style="margin-top:14px">${esc(A.lastQ)}</div>` : '';
+    return past + now + result();
+  }
+
   function result() {
     if (A.busy) return `<div class="mute" style="margin-top:18px"><span class="spin"></span>${tr('ai.running')}
       <button class="btn g" data-ai-cancel style="margin-left:12px" onclick="aiCancel()">${tr('action.cancel')}</button></div>`;
@@ -183,7 +208,21 @@
     const r = A.res;
     if (!r) return '';
     const [cls, text] = status(r);
-    let h = `<div class="${cls}">${text}</div>`;
+    let h = `<div class="${cls}">${text}</div>` + answer(r);
+    if (r.rejected > 0) h += `<div class="mute" style="margin:6px 0 0">${tr('ai.rejected', {count: Number(r.rejected) || 0})}</div>`;
+    if (r.unsupported > 0) h += `<div class="mute" style="margin:6px 0 0">${tr('ai.unsupported', {count: Number(r.unsupported) || 0})}</div>`;
+    const sources = arr(r.sources);
+    if (sources.length) {
+      h += `<h2>${tr('ai.sources')}</h2>` + sources.map(s => `<div class="row" style="cursor:pointer" onclick="aiOpenSource(${Number(s.source_id) || 0})">
+        <div class="ic"><b>${Number(s.source_id) || 0}</b></div>
+        <div class="t"><b>${esc(s.title || s.nm || s.id)}</b><div>${esc(s.summary || s.id)}</div></div>
+        <span class="badge">${esc(s.id)}</span></div>`).join('');
+    }
+    return h + `<div class="mute ai-experimental" style="margin-top:14px">${tr('ai.experimental')}</div><div class="mute" style="margin-top:6px">${tr('ai.footer')}</div>`;
+  }
+
+  function answer(r) {
+    let h = '';
     // Statements first, each with the passage that backs it; then the
     // quotations that are not already shown as such a passage.
     const claims = arr(r.claims);
@@ -198,16 +237,7 @@
         <div style="font-size:15px;line-height:1.55">“${esc(q.quote)}”</div>
         <div class="mute" style="margin-top:6px">— [${Number(q.source_id) || 0}] ${esc(q.title)}</div></div>`;
     }
-    if (r.rejected > 0) h += `<div class="mute" style="margin:6px 0 0">${tr('ai.rejected', {count: Number(r.rejected) || 0})}</div>`;
-    if (r.unsupported > 0) h += `<div class="mute" style="margin:6px 0 0">${tr('ai.unsupported', {count: Number(r.unsupported) || 0})}</div>`;
-    const sources = arr(r.sources);
-    if (sources.length) {
-      h += `<h2>${tr('ai.sources')}</h2>` + sources.map(s => `<div class="row" style="cursor:pointer" onclick="aiOpenSource(${Number(s.source_id) || 0})">
-        <div class="ic"><b>${Number(s.source_id) || 0}</b></div>
-        <div class="t"><b>${esc(s.title || s.nm || s.id)}</b><div>${esc(s.summary || s.id)}</div></div>
-        <span class="badge">${esc(s.id)}</span></div>`).join('');
-    }
-    return h + `<div class="mute ai-experimental" style="margin-top:14px">${tr('ai.experimental')}</div><div class="mute" style="margin-top:6px">${tr('ai.footer')}</div>`;
+    return h;
   }
 
   function modelCard() {
@@ -301,12 +331,22 @@
     else el.insertAdjacentHTML('afterbegin', btn);
   };
 
+  // Below the conversation: a follow-up once a checked answer is on screen.
+  function askBar() {
+    const chat = A.turns.length > 0 || (A.res && A.res.ai === 'ok');
+    const topic = chat ? (A.turns.length ? A.turns[0].q : A.lastQ) : '';
+    const hint = chat ? tr('ai.followUpPlaceholder', {topic}) : tr('ai.placeholder');
+    let h = `<div class="sbar" style="margin-top:${chat ? 16 : 0}px">${ic('spark', 22)}<input id="ai-q" value="${esc(A.q)}" placeholder="${esc(hint)}" oninput="aiDraft(this.value)" onkeydown="if(event.key=='Enter')aiAsk(this.value)"><button class="btn" onclick="aiAsk(document.getElementById('ai-q').value)">${esc(tr(chat ? 'ai.followUp' : 'ai.ask'))}</button></div>`;
+    if (chat) h += `<div class="bar" style="margin-top:8px"><button class="btn g2" data-ai-new onclick="aiNewChat()">${esc(tr('ai.newChat'))}</button><span class="mute">${esc(tr('ai.chatNote'))}</span></div>`;
+    return h;
+  }
+  window.aiDraft = v => { A.q = v; };
+
   V.ai = () => {
     loadModels();
     return `<div class="eye">${tr('ai.eyebrow')}</div><h1>${tr('ai.title')}</h1>
 <div class="mute" style="margin-bottom:14px">${tr('ai.mute')}</div>
 <div class="warn ai-experimental" role="note" style="margin-bottom:14px">${tr('ai.experimental')}</div>
-<div class="sbar">${ic('spark', 22)}<input id="ai-q" value="${esc(A.q)}" placeholder="${esc(tr('ai.placeholder'))}" onkeydown="if(event.key=='Enter')aiAsk(this.value)"><button class="btn" onclick="aiAsk(document.getElementById('ai-q').value)">${tr('ai.ask')}</button></div>
-${result()}${modelCard()}`;
+${conversation()}${askBar()}${modelCard()}`;
   };
 })();

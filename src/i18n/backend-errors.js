@@ -28,6 +28,7 @@
     "Es läuft bereits ein Download.": "err.pullBusy",
     "Ollama sendet nichts mehr; Download abgebrochen.": "err.pullStalled",
     "Ollama hat den Download vorzeitig beendet.": "err.pullEnded",
+    "Ungültiger Gesprächsverlauf.": "err.badHistory",
     "The model did not quote the sources literally.": "err.quote",
     "Die Datei wurde nicht gefunden.": "err.runNotFound",
     "Das ist keine reguläre Datei.": "err.runNotFile",
