@@ -210,6 +210,9 @@ pub enum AiAction {
     Hardware,
     /// Kurze Probeantwort eines installierten Modells: lädt es und antwortet es?
     Test { model: String },
+    /// Empfohlenes Modell über das lokale Ollama herunterladen (nur qwen3:0.6b, qwen3:1.7b, qwen3:4b, phi4-mini:3.8b).
+    /// Fortschritt auf stderr; Strg+C bricht ab, Ollama setzt beim nächsten Mal fort.
+    Pull { model: String },
 }
 pub fn terminal_text(s: &str) -> String {
     s.chars().filter(|c| (!c.is_control() || matches!(c,'\n'|'\t')) && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{200e}'|'\u{200f}')).collect()
@@ -675,6 +678,32 @@ fn ai_action(cmd: &AiAction, ctx: &Context) -> Result<Value> {
         }
         AiAction::Test { model } => ai::trial_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
         AiAction::Unload { model } => ai::unload_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
+        AiAction::Pull { model } => {
+            let size = ai::download_size_mb(model).ok_or_else(|| Failure::usage(format!(
+                "Appmenu lädt nur diese Modelle: {}.",
+                ai::DOWNLOADABLE.iter().map(|(m, _)| *m).collect::<Vec<_>>().join(", ")
+            )))?;
+            eprintln!("Lade {model} (ca. {size} MB) über das lokale Ollama …");
+            let mut shown = None;
+            let result = ai::pull_model(model, &ctx.cancel, |p| {
+                let step = p.to_value()["percent"].as_u64().map(|v| v / 10);
+                if step.is_some() && step != shown {
+                    shown = step;
+                    eprintln!("  {} % · {} / {} MB", p.to_value()["percent"], p.completed / 1_048_576, p.total / 1_048_576);
+                }
+            });
+            match result {
+                Ok(()) => { eprintln!("  fertig."); Ok(json!({"pulled": model, "download_mb": size})) }
+                Err(e) => Err(match e.as_str() {
+                    "cancelled" => Failure { code: 130, message: "Download abgebrochen; Ollama setzt beim nächsten Mal fort.".into() },
+                    "offline" => Failure::error("Lokales Ollama nicht erreichbar."),
+                    "stalled" => Failure::error("Ollama sendet nichts mehr; Download abgebrochen."),
+                    "ended" => Failure::error("Ollama hat den Download vorzeitig beendet."),
+                    "status" => Failure::error("Ollama hat einen Fehler gemeldet."),
+                    _ => Failure::error(e),
+                }),
+            }
+        }
         AiAction::Validate { response, sources } => {
             let raw = bounded_text(response)?;
             let v: Value = serde_json::from_str(&bounded_text(sources)?).map_err(|e| Failure::usage(e.to_string()))?;
