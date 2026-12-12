@@ -31,6 +31,10 @@ mod windows_store;
 pub mod launcher;
 /// Groups hits from several sources that name the same app (shared rules with the interface).
 pub mod merge;
+/// Model download through the local Ollama, for the native beta's live progress.
+pub mod model_download {
+    pub use crate::ai::{download_size_mb, pull_model, PullProgress};
+}
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -210,6 +214,9 @@ pub enum AiAction {
     Hardware,
     /// Kurze Probeantwort eines installierten Modells: lädt es und antwortet es?
     Test { model: String },
+    /// Empfohlenes Modell über das lokale Ollama herunterladen (nur qwen3:0.6b, qwen3:1.7b, qwen3:4b, phi4-mini:3.8b).
+    /// Fortschritt auf stderr; Strg+C bricht ab, Ollama setzt beim nächsten Mal fort.
+    Pull { model: String },
 }
 pub fn terminal_text(s: &str) -> String {
     s.chars().filter(|c| (!c.is_control() || matches!(c,'\n'|'\t')) && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{200e}'|'\u{200f}')).collect()
@@ -675,6 +682,32 @@ fn ai_action(cmd: &AiAction, ctx: &Context) -> Result<Value> {
         }
         AiAction::Test { model } => ai::trial_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
         AiAction::Unload { model } => ai::unload_model(model, &local_models()?).map_err(|e| Failure::error(if e == "model_missing" { "Modell ist nicht installiert.".to_string() } else if e == "offline" { "Lokales Ollama nicht erreichbar.".to_string() } else { e })),
+        AiAction::Pull { model } => {
+            let size = ai::download_size_mb(model).ok_or_else(|| Failure::usage(format!(
+                "Appmenu lädt nur diese Modelle: {}.",
+                ai::DOWNLOADABLE.iter().map(|(m, _)| *m).collect::<Vec<_>>().join(", ")
+            )))?;
+            eprintln!("Lade {model} (ca. {size} MB) über das lokale Ollama …");
+            let mut shown = None;
+            let result = ai::pull_model(model, &ctx.cancel, |p| {
+                let step = p.to_value()["percent"].as_u64().map(|v| v / 10);
+                if step.is_some() && step != shown {
+                    shown = step;
+                    eprintln!("  {} % · {} / {} MB", p.to_value()["percent"], p.completed / 1_048_576, p.total / 1_048_576);
+                }
+            });
+            match result {
+                Ok(()) => { eprintln!("  fertig."); Ok(json!({"pulled": model, "download_mb": size})) }
+                Err(e) => Err(match e.as_str() {
+                    "cancelled" => Failure { code: 130, message: "Download abgebrochen; Ollama setzt beim nächsten Mal fort.".into() },
+                    "offline" => Failure::error("Lokales Ollama nicht erreichbar."),
+                    "stalled" => Failure::error("Ollama sendet nichts mehr; Download abgebrochen."),
+                    "ended" => Failure::error("Ollama hat den Download vorzeitig beendet."),
+                    "status" => Failure::error("Ollama hat einen Fehler gemeldet."),
+                    _ => Failure::error(e),
+                }),
+            }
+        }
         AiAction::Validate { response, sources } => {
             let raw = bounded_text(response)?;
             let v: Value = serde_json::from_str(&bounded_text(sources)?).map_err(|e| Failure::usage(e.to_string()))?;
@@ -738,7 +771,7 @@ fn overview_text(v: &Value) -> String {
     let s = |x: &Value| x.as_str().unwrap_or("").to_string();
     let mut out = vec![format!("AI Overview · {} (experimentell)", s(&v["query"]))];
     let status = match v["ai"].as_str().unwrap_or("") {
-        "ok" => format!("Modell {} · nur wörtlich geprüfte Zitate, Aussagen nicht geprüft.", s(&v["model"])),
+        "ok" => format!("Modell {} · Aussagen nur mit belegender Stelle (Wortabgleich, keine inhaltliche Prüfung), Zitate wörtlich geprüft.", s(&v["model"])),
         "offline" => "Kein lokales Ollama erreichbar (http://127.0.0.1:11434). Unten die passenden Store-Treffer ohne KI.".into(),
         "no_model" => format!("Ollama läuft, aber es ist kein Modell installiert. Vorschlag: ollama pull {}", v["recommended"].as_str().unwrap_or("qwen3:1.7b")),
         "model_missing" => "Das gewählte Modell ist nicht installiert (appmenu-cli ai models).".into(),
@@ -747,11 +780,18 @@ fn overview_text(v: &Value) -> String {
     };
     out.push(status);
     let sources = v["sources"].as_array().cloned().unwrap_or_default();
-    for q in v["quotes"].as_array().into_iter().flatten() {
+    let claims = v["claims"].as_array().cloned().unwrap_or_default();
+    for c in &claims {
+        out.push(format!("\n  • {}\n    „{}“ — [{}] {}", s(&c["text"]), s(&c["evidence"]), c["source_id"], s(&c["title"])));
+    }
+    for q in v["quotes"].as_array().into_iter().flatten().filter(|q| !claims.iter().any(|c| c["evidence"] == q["quote"])) {
         out.push(format!("\n  „{}“\n  — [{}] {}", s(&q["quote"]), q["source_id"], s(&q["title"])));
     }
     if v["rejected"].as_u64().unwrap_or(0) > 0 {
         out.push(format!("\n  ({} Zitat(e) verworfen: nicht wörtlich in der Quelle.)", v["rejected"]));
+    }
+    if v["unsupported"].as_u64().unwrap_or(0) > 0 {
+        out.push(format!("  ({} Aussage(n) verworfen: die genannte Stelle belegt sie nicht.)", v["unsupported"]));
     }
     if !sources.is_empty() {
         out.push("\nQuellen:".into());

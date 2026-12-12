@@ -23,6 +23,8 @@ use iced::{keyboard, system, window, Size, Subscription, Task, Theme};
 use model::{AppItem, Source};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use theme::{Appearance, Pal, Surface};
 
 pub const LINUX: bool = cfg!(target_os = "linux");
@@ -270,6 +272,11 @@ pub enum Message {
     AiCancel,
     AiUnload(String),
     AiUnloaded(String, Result<Value, String>),
+    /// Shows (or hides, with `None`) the question before a model download.
+    AiPullAsk(Option<String>),
+    AiPull(String),
+    AiPullEvent(backend::PullEvent),
+    AiPullCancel,
     RunScan,
     RunScanned(Vec<(std::path::PathBuf, appmenu_cli::launcher::Kind)>),
     RunPick,
@@ -386,6 +393,10 @@ pub struct State {
     pub ai_busy: bool,
     pub ai_res: Option<Result<Value, String>>,
     ai_seq: u64,
+    /// Model whose download question is open.
+    pub ai_pull_ask: Option<String>,
+    /// The running download: model, latest progress, cancel flag.
+    pub ai_pull: Option<(String, Value, Arc<AtomicBool>)>,
     pub run_files: Option<Vec<(std::path::PathBuf, appmenu_cli::launcher::Kind)>>,
     pub run_busy: bool,
     pub run_info: Option<Result<appmenu_cli::launcher::Info, String>>,
@@ -447,6 +458,8 @@ impl State {
             ai_busy: false,
             ai_res: None,
             ai_seq: 0,
+            ai_pull_ask: None,
+            ai_pull: None,
             run_files: None,
             run_busy: false,
             run_info: None,
@@ -1074,6 +1087,44 @@ impl State {
             Message::RunUntrust(path) => {
                 self.cfg.run_trust.retain(|(p, _)| *p != path);
                 self.cfg.save();
+            }
+            Message::AiPullAsk(model) => self.ai_pull_ask = model,
+            Message::AiPull(model) => {
+                self.ai_pull_ask = None;
+                if self.ai_pull.is_some() {
+                    return Task::none();
+                }
+                let cancel = Arc::new(AtomicBool::new(false));
+                self.ai_pull = Some((model.clone(), Value::Null, cancel.clone()));
+                return Task::run(backend::pull(model, cancel), Message::AiPullEvent);
+            }
+            Message::AiPullEvent(backend::PullEvent::Progress(v)) => {
+                if let Some(pull) = self.ai_pull.as_mut() {
+                    pull.1 = v;
+                }
+            }
+            Message::AiPullEvent(backend::PullEvent::Done(r)) => {
+                let Some((model, _, cancel)) = self.ai_pull.take() else {
+                    return Task::none();
+                };
+                match r {
+                    Ok(()) => {
+                        self.toast(self.trf("ai.downloadDone", &[("model", &model)]));
+                        return self.load_ai();
+                    }
+                    Err(_) if cancel.load(Ordering::Acquire) => {
+                        self.toast(self.tr("ai.downloadCancelled"))
+                    }
+                    Err(e) => {
+                        let e = i18n::backend(self.cfg.lang, &e);
+                        self.toast(self.trf("ai.downloadFailed", &[("error", &e)]));
+                    }
+                }
+            }
+            Message::AiPullCancel => {
+                if let Some((_, _, cancel)) = &self.ai_pull {
+                    cancel.store(true, Ordering::Release);
+                }
             }
             Message::AiUnloaded(model, r) => {
                 let text = match r {
