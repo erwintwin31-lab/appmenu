@@ -31,6 +31,10 @@ mod windows_store;
 pub mod launcher;
 /// Groups hits from several sources that name the same app (shared rules with the interface).
 pub mod merge;
+/// Model download through the local Ollama, for the native beta's live progress.
+pub mod model_download {
+    pub use crate::ai::{download_size_mb, pull_model, PullProgress};
+}
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
