@@ -29,6 +29,7 @@ pub fn recommend_model(available_ram_mb: Option<u64>, installed: &[String]) -> V
         "model": model,
         "installed": installed,
         "requires_download": !installed,
+        "download_mb": download_size_mb(model),
         "reason": "Provisional recommendation based on available system memory. Speed and model quality have not been evaluated.",
         "gpu_verified": false,
         "automatically_selected": false
@@ -473,6 +474,7 @@ pub fn recommend_with_hardware(ram_mb: Option<u64>, installed: &[String], gpus: 
         json!([{
             "model": STRONG_MODEL,
             "installed": installed.iter().any(|m| m == STRONG_MODEL || m == "phi4-mini:latest" || m == "phi4-mini"),
+            "download_mb": download_size_mb(STRONG_MODEL),
             "reason": "Optional for strong devices. Not evaluated on this device."
         }])
     } else {
@@ -507,6 +509,150 @@ pub fn trial_model(model: &str, installed: &[String]) -> Result<Value, String> {
         "ms": started.elapsed().as_millis() as u64,
         "reply": excerpt
     }))
+}
+
+// ------------------------------------------------------------ download
+
+/// The only models Appmenu downloads itself: the ones it recommends, with
+/// their approximate download size in MB from the Ollama library. Anything
+/// else is refused, so the interface can never pull an arbitrary name.
+pub const DOWNLOADABLE: [(&str, u64); 4] = [
+    ("qwen3:0.6b", 523),
+    ("qwen3:1.7b", 1400),
+    ("qwen3:4b", 2500),
+    (STRONG_MODEL, 2500),
+];
+
+/// Approximate download size in MB, or `None` if Appmenu does not offer it.
+pub fn download_size_mb(model: &str) -> Option<u64> {
+    DOWNLOADABLE
+        .iter()
+        .find(|(name, _)| *name == model)
+        .map(|(_, mb)| *mb)
+}
+
+/// Request body for Ollama's `/api/pull`, streamed as one JSON object per line.
+pub fn pull_request(model: &str) -> Value {
+    json!({"model": model, "stream": true})
+}
+
+/// Progress of a download over all layers of the model.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PullProgress {
+    /// Ollama's own status text, e.g. "pulling manifest" or "verifying sha256 digest".
+    pub status: String,
+    pub completed: u64,
+    pub total: u64,
+}
+
+impl PullProgress {
+    pub fn to_value(&self) -> Value {
+        let percent = (self.total > 0).then(|| self.completed.min(self.total) * 100 / self.total);
+        json!({
+            "status": self.status,
+            "completed_mb": self.completed / 1_048_576,
+            "total_mb": self.total / 1_048_576,
+            "percent": percent,
+        })
+    }
+}
+
+/// Reads the lines of a pull one by one. Each layer (digest) reports its
+/// own `completed`/`total`; the sum over all layers is the overall progress.
+#[derive(Debug, Default)]
+pub struct PullTracker {
+    layers: Vec<(String, u64, u64)>,
+    status: String,
+}
+
+impl PullTracker {
+    /// `Ok(true)` once Ollama reports success, `Err` with Ollama's error text.
+    pub fn line(&mut self, line: &str) -> Result<bool, String> {
+        let line = line.trim();
+        if line.is_empty() {
+            return Ok(false);
+        }
+        let v: Value =
+            serde_json::from_str(line).map_err(|_| "Invalid Ollama JSON.".to_string())?;
+        if let Some(e) = v["error"].as_str() {
+            return Err(e.chars().take(300).collect());
+        }
+        let status = v["status"].as_str().unwrap_or("");
+        self.status = status.chars().take(80).collect();
+        if let (Some(digest), Some(total)) = (v["digest"].as_str(), v["total"].as_u64()) {
+            let completed = v["completed"].as_u64().unwrap_or(0).min(total);
+            let full = self.layers.len() >= 64;
+            match self.layers.iter_mut().find(|l| l.0 == digest) {
+                Some(l) => {
+                    l.1 = l.1.max(completed);
+                    l.2 = total;
+                }
+                None if !full => self.layers.push((digest.to_string(), completed, total)),
+                None => {}
+            }
+        }
+        Ok(status == "success")
+    }
+
+    pub fn progress(&self) -> PullProgress {
+        PullProgress {
+            status: self.status.clone(),
+            completed: self.layers.iter().map(|l| l.1).sum(),
+            total: self.layers.iter().map(|l| l.2).sum(),
+        }
+    }
+}
+
+/// Downloads one of the [`DOWNLOADABLE`] models through the local Ollama.
+/// `on_progress` gets every update; setting `cancel` stops after the next
+/// update (Ollama keeps finished parts and resumes from them next time).
+/// Errors: `not_offered`, `offline`, `cancelled`, `stalled`, `ended`, `status`
+/// or Ollama's own error text.
+pub fn pull_model(
+    model: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+    mut on_progress: impl FnMut(&PullProgress),
+) -> Result<(), String> {
+    use std::io::{BufRead, Read};
+    use std::sync::atomic::Ordering;
+    if download_size_mb(model).is_none() {
+        return Err("not_offered".into());
+    }
+    // The timeout applies to each read, so it only fires when Ollama sends
+    // nothing for two minutes; a long download as such is fine.
+    let response = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| e.to_string())?
+        .post(format!("{OLLAMA}/api/pull"))
+        .json(&pull_request(model))
+        .send()
+        .map_err(|_| "offline".to_string())?;
+    let ok = response.status().is_success();
+    let mut reader = std::io::BufReader::new(response);
+    let mut tracker = PullTracker::default();
+    let mut buf = Vec::new();
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err("cancelled".into());
+        }
+        buf.clear();
+        let n = (&mut reader)
+            .take(65_536)
+            .read_until(b'\n', &mut buf)
+            .map_err(|_| "stalled".to_string())?;
+        if n == 0 {
+            return Err(if ok { "ended" } else { "status" }.into());
+        }
+        let done = tracker.line(&String::from_utf8_lossy(&buf))?;
+        on_progress(&tracker.progress());
+        if done {
+            return Ok(());
+        }
+    }
 }
 
 // ------------------------------------------------------------ overview
@@ -1067,5 +1213,78 @@ mod tests {
         assert_eq!(out.len(), 65_536);
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
         assert!(tool_output(&mut std::process::Command::new("false"), 5).is_none());
+    }
+    #[test]
+    fn only_recommended_models_can_be_downloaded() {
+        for (model, mb) in DOWNLOADABLE {
+            assert_eq!(download_size_mb(model), Some(mb));
+        }
+        for ram in [3000, 8000, 20000] {
+            let model = recommend_model(Some(ram), &[])["model"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(
+                download_size_mb(&model).is_some(),
+                "{model} must be downloadable"
+            );
+        }
+        assert_eq!(download_size_mb("llama3:70b"), None);
+        assert_eq!(download_size_mb("qwen3:1.7b; rm -rf /"), None);
+        let never = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(
+            pull_model("evil/model", &never, |_| {}).unwrap_err(),
+            "not_offered"
+        );
+        assert_eq!(
+            pull_request("qwen3:4b"),
+            json!({"model": "qwen3:4b", "stream": true})
+        );
+    }
+
+    #[test]
+    fn pull_progress_sums_all_layers() {
+        let mut t = PullTracker::default();
+        assert_eq!(t.line(r#"{"status":"pulling manifest"}"#), Ok(false));
+        assert_eq!(t.progress().total, 0);
+        assert_eq!(t.progress().to_value()["percent"], Value::Null);
+        t.line(r#"{"status":"pulling aaa","digest":"sha256:aaa","total":300,"completed":100}"#)
+            .unwrap();
+        t.line(r#"{"status":"pulling bbb","digest":"sha256:bbb","total":100}"#)
+            .unwrap();
+        t.line(r#"{"status":"pulling aaa","digest":"sha256:aaa","total":300,"completed":300}"#)
+            .unwrap();
+        // An older, smaller value does not move the bar back.
+        t.line(r#"{"status":"pulling aaa","digest":"sha256:aaa","total":300,"completed":50}"#)
+            .unwrap();
+        let p = t.progress();
+        assert_eq!((p.completed, p.total), (300, 400));
+        assert_eq!(p.to_value()["percent"], 75);
+        assert_eq!(t.line("\n"), Ok(false));
+        assert_eq!(t.line(r#"{"status":"verifying sha256 digest"}"#), Ok(false));
+        assert_eq!(t.line(r#"{"status":"success"}"#), Ok(true));
+    }
+
+    #[test]
+    fn pull_errors_are_reported() {
+        let mut t = PullTracker::default();
+        assert_eq!(
+            t.line(r#"{"error":"pull model manifest: file does not exist"}"#),
+            Err("pull model manifest: file does not exist".into())
+        );
+        assert!(t.line("not json").is_err());
+    }
+
+    #[test]
+    fn recommendation_names_the_download_size() {
+        let v = recommend_model(Some(8000), &[]);
+        assert_eq!(v["download_mb"], 1400);
+        let gpu = Gpu {
+            name: "AMD".into(),
+            driver: None,
+            vram_mb: Some(8192),
+        };
+        let v = recommend_with_hardware(Some(16_000), &[], &[gpu]);
+        assert_eq!(v["alternatives"][0]["download_mb"], 2500);
     }
 }
