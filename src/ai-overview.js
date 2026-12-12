@@ -184,12 +184,22 @@
     if (!r) return '';
     const [cls, text] = status(r);
     let h = `<div class="${cls}">${text}</div>`;
-    for (const q of arr(r.quotes)) {
+    // Statements first, each with the passage that backs it; then the
+    // quotations that are not already shown as such a passage.
+    const claims = arr(r.claims);
+    for (const c of claims) {
+      h += `<div class="row ai-claim" style="cursor:pointer;display:block" onclick="aiOpenSource(${Number(c.source_id) || 0})">
+        <div style="font-size:15px;line-height:1.55;font-weight:600">${esc(c.text)}</div>
+        <div class="mute" style="margin-top:6px">“${esc(c.evidence)}” — [${Number(c.source_id) || 0}] ${esc(c.title)}</div></div>`;
+    }
+    const backing = new Set(claims.map(c => c.evidence));
+    for (const q of arr(r.quotes).filter(q => !backing.has(q.quote))) {
       h += `<div class="row ai-quote" style="cursor:pointer;display:block" onclick="aiOpenSource(${Number(q.source_id) || 0})">
         <div style="font-size:15px;line-height:1.55">“${esc(q.quote)}”</div>
         <div class="mute" style="margin-top:6px">— [${Number(q.source_id) || 0}] ${esc(q.title)}</div></div>`;
     }
     if (r.rejected > 0) h += `<div class="mute" style="margin:6px 0 0">${tr('ai.rejected', {count: Number(r.rejected) || 0})}</div>`;
+    if (r.unsupported > 0) h += `<div class="mute" style="margin:6px 0 0">${tr('ai.unsupported', {count: Number(r.unsupported) || 0})}</div>`;
     const sources = arr(r.sources);
     if (sources.length) {
       h += `<h2>${tr('ai.sources')}</h2>` + sources.map(s => `<div class="row" style="cursor:pointer" onclick="aiOpenSource(${Number(s.source_id) || 0})">
