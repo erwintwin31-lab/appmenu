@@ -14,11 +14,18 @@ test('hardware check and model test texts exist with their placeholders', () => 
   }
 });
 
-test('web view calls the new commands and never selects or downloads a model', () => {
+test('web view calls the new commands; hardware check and trial never download a model', () => {
   const src = read('src', 'ai-overview.js');
   assert.match(src, /api\('ai_hardware'\)/);
   assert.match(src, /api\('ai_test', \{model\}\)/);
-  assert.doesNotMatch(src, /ai_pull|\/api\/pull/);
+  // Downloading exists since #195, but only behind its own button and question
+  // (tests/ai-pull.test.cjs); these two actions must stay read-only.
+  for (const name of ['aiHardware', 'aiTest']) {
+    const start = src.indexOf(`window.${name} = async function`);
+    const body = src.slice(start, src.indexOf('\n  };', start));
+    assert.ok(start > 0 && body.length > 50, name);
+    assert.doesNotMatch(body, /ai_pull|\/api\/pull|aiPull/, name);
+  }
 });
 
 test('desktop registers both commands once per handler list and the CLI offers them', () => {

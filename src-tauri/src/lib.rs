@@ -44,6 +44,22 @@ struct AppState {
     jobs: Mutex<HashMap<String, Arc<Mutex<Job>>>>,
     known_packages: Mutex<HashSet<String>>,
     installing: Arc<AtomicBool>,
+    pull: Mutex<Option<Arc<PullJob>>>,
+}
+
+/// The one model download that may run at a time (AI Overview).
+#[derive(Default)]
+struct PullJob {
+    model: String,
+    cancel: AtomicBool,
+    state: Mutex<PullState>,
+}
+
+#[derive(Default)]
+struct PullState {
+    progress: ai::PullProgress,
+    done: bool,
+    error: Option<String>,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -500,18 +516,113 @@ async fn ai_unload(model: String) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Starts downloading one of the models Appmenu recommends through the local
+/// Ollama. Only one download runs at a time; `ai_pull_status` reports it.
+#[tauri::command]
+fn ai_pull(model: String, state: State<'_, AppState>) -> Result<Value, String> {
+    if ai::download_size_mb(&model).is_none() {
+        return Err("Dieses Modell bietet Appmenu nicht zum Herunterladen an.".into());
+    }
+    let mut slot = state
+        .pull
+        .lock()
+        .map_err(|_| "Interner Fehler.".to_string())?;
+    if let Some(running) = slot.as_ref() {
+        let done = running.state.lock().map(|s| s.done).unwrap_or(true);
+        if !done {
+            return Err("Es läuft bereits ein Download.".into());
+        }
+    }
+    let job = Arc::new(PullJob {
+        model: model.clone(),
+        ..Default::default()
+    });
+    *slot = Some(job.clone());
+    drop(slot);
+    let started = json!({ "model": model, "started": true });
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = ai::pull_model(&model, &job.cancel, |p| {
+            if let Ok(mut s) = job.state.lock() {
+                s.progress = p.clone();
+            }
+        });
+        if let Ok(mut s) = job.state.lock() {
+            s.done = true;
+            s.error = result.err().map(|e| match e.as_str() {
+                "cancelled" => "cancelled".to_string(),
+                "offline" => "Ollama ist nicht erreichbar.".to_string(),
+                "stalled" => "Ollama sendet nichts mehr; Download abgebrochen.".to_string(),
+                "ended" => "Ollama hat den Download vorzeitig beendet.".to_string(),
+                "status" => "Ollama hat einen Fehler gemeldet.".to_string(),
+                _ => e,
+            });
+        }
+    });
+    Ok(started)
+}
+
+/// State of the current or last model download; `null` if there was none.
+#[tauri::command]
+fn ai_pull_status(state: State<'_, AppState>) -> Result<Value, String> {
+    let slot = state
+        .pull
+        .lock()
+        .map_err(|_| "Interner Fehler.".to_string())?;
+    let Some(job) = slot.as_ref() else {
+        return Ok(Value::Null);
+    };
+    let s = job
+        .state
+        .lock()
+        .map_err(|_| "Interner Fehler.".to_string())?;
+    let mut v = s.progress.to_value();
+    v["model"] = json!(job.model);
+    v["done"] = json!(s.done);
+    v["ok"] = json!(s.done && s.error.is_none());
+    v["cancelled"] = json!(s.error.as_deref() == Some("cancelled"));
+    v["error"] = json!(s.error.as_deref().filter(|e| *e != "cancelled"));
+    Ok(v)
+}
+
+/// Stops the running download after Ollama's next update. Ollama keeps the
+/// parts already loaded and resumes from them next time.
+#[tauri::command]
+fn ai_pull_cancel(state: State<'_, AppState>) -> Result<Value, String> {
+    let slot = state
+        .pull
+        .lock()
+        .map_err(|_| "Interner Fehler.".to_string())?;
+    if let Some(job) = slot.as_ref() {
+        job.cancel.store(true, Ordering::Release);
+    }
+    Ok(json!({ "cancelled": slot.is_some() }))
+}
+
 /// AI Overview: store hits as trusted sources, the local model may only
 /// quote them; every quotation is checked literally before it is shown.
 #[tauri::command]
-async fn ai_overview(question: String, model: Option<String>) -> Result<Value, String> {
+async fn ai_overview(
+    question: String,
+    model: Option<String>,
+    topic: Option<String>,
+    history: Option<Value>,
+) -> Result<Value, String> {
+    let valid = |q: &str| {
+        q.chars().count() >= 2
+            && q.chars().count() <= 200
+            && !q.chars().any(char::is_control)
+            && !q.starts_with('-')
+    };
     let q = question.trim().to_string();
-    if q.chars().count() < 2
-        || q.chars().count() > 200
-        || q.chars().any(char::is_control)
-        || q.starts_with('-')
-    {
+    // A follow-up keeps the sources of the conversation's first question.
+    let topic = topic
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| q.clone());
+    if !valid(&q) || !valid(&topic) {
         return Err("Ungültige Frage.".into());
     }
+    let history = ai::parse_turns(&history.unwrap_or(Value::Null))?;
     let installed = ai_models().await.map(|v| {
         v["models"]
             .as_array()
@@ -522,9 +633,11 @@ async fn ai_overview(question: String, model: Option<String>) -> Result<Value, S
             .collect::<Vec<_>>()
     });
     tauri::async_runtime::spawn_blocking(move || {
-        let (trusted, apps) = overview_sources(&q)?;
-        let mut v = ai::overview(&q, &trusted, model.as_deref(), installed);
+        let (trusted, apps) = overview_sources(&topic)?;
+        let mut v = ai::overview(&q, &trusted, model.as_deref(), installed, &history);
         v["query"] = json!(q);
+        v["topic"] = json!(topic);
+        v["follow_up"] = json!(!history.is_empty());
         v["sources"] = json!(trusted
             .iter()
             .zip(&apps)
@@ -674,6 +787,9 @@ pub fn run() {
                 ai_unload,
                 ai_hardware,
                 ai_test,
+                ai_pull,
+                ai_pull_status,
+                ai_pull_cancel,
                 ai_validate,
                 run_files::run_scan,
                 run_files::run_pick,
@@ -724,6 +840,9 @@ pub fn run() {
         ai_unload,
         ai_hardware,
         ai_test,
+        ai_pull,
+        ai_pull_status,
+        ai_pull_cancel,
         win_store::win_store,
         ai_validate,
         run_files::run_scan,

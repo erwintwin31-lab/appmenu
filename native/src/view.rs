@@ -7,8 +7,8 @@ use crate::{
     DOCK, DOCK_ID, LIMIT, LINUX, MAIN_ID, SEARCH_ID, SECTIONS, TABS_ID,
 };
 use iced::widget::{
-    button, center, column, container, image, mouse_area, opaque, row, scrollable, slider, space,
-    stack, svg, text, text_input, toggler, tooltip, Column, Row,
+    button, center, column, container, image, mouse_area, opaque, progress_bar, row, scrollable,
+    slider, space, stack, svg, text, text_input, toggler, tooltip, Column, Row,
 };
 use iced::{font, Alignment, Color, Element, Fill, Font, Length, Padding};
 use serde_json::Value;
@@ -1629,12 +1629,42 @@ fn ai(s: &State, p: Pal) -> El<'_> {
                 p.text,
             ));
         }
-        if !model.is_empty() && v.get("installed").and_then(Value::as_bool) != Some(true) {
+        let missing =
+            !model.is_empty() && v.get("installed").and_then(Value::as_bool) != Some(true);
+        if missing {
             rec = rec.push(label(
                 s.trf("ai.download", &[("model", &model)]),
                 13.0,
                 p.text,
             ));
+        }
+        let ollama = matches!(res.first(), Some(Ok(_)));
+        let size = v.get("download_mb").and_then(Value::as_u64);
+        if let Some((name, progress, _)) = &s.ai_pull {
+            rec = rec.push(pull_progress(s, p, name, progress));
+        } else if let (true, true, Some(mb)) = (missing, ollama, size) {
+            let size = download_size(mb, s.cfg.lang);
+            let vars = [("model", model.as_str()), ("size", size.as_str())];
+            if s.ai_pull_ask.as_deref() == Some(model.as_str()) {
+                rec = rec.push(label(s.trf("ai.downloadConfirm", &vars), 13.0, p.text));
+                rec = rec.push(
+                    row![
+                        primary(
+                            p,
+                            s.tr("ai.downloadStart"),
+                            Some(Message::AiPull(model.clone()))
+                        ),
+                        secondary(p, s.tr("act.cancel"), Some(Message::AiPullAsk(None))),
+                    ]
+                    .spacing(10),
+                );
+            } else {
+                rec = rec.push(secondary(
+                    p,
+                    s.trf("ai.downloadBtn", &vars),
+                    Some(Message::AiPullAsk(Some(model.clone()))),
+                ));
+            }
         }
         rec = rec.push(label(g("reason"), 13.0, p.mute));
         col = col.push(
@@ -1645,6 +1675,45 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         );
     }
     col.into()
+}
+
+/// "1.4 GB" / "1,4 GB" from the approximate size in MB.
+fn download_size(mb: u64, lang: crate::i18n::Lang) -> String {
+    if mb < 1000 {
+        return format!("{mb} MB");
+    }
+    let text = format!("{:.1} GB", mb as f64 / 1000.0);
+    if lang.key() == "en" {
+        text
+    } else {
+        text.replace('.', ",")
+    }
+}
+
+/// Progress of the running model download, with a cancel button.
+fn pull_progress<'a>(s: &State, p: Pal, model: &str, v: &Value) -> El<'a> {
+    let percent = v.get("percent").and_then(Value::as_u64);
+    let mut head = s.trf("ai.downloading", &[("model", model)]);
+    if let Some(pc) = percent {
+        head.push_str(&format!(" {pc} %"));
+    }
+    if let (Some(done), Some(total)) = (
+        v.get("completed_mb").and_then(Value::as_u64),
+        v.get("total_mb").and_then(Value::as_u64).filter(|t| *t > 0),
+    ) {
+        let amount = s.trf(
+            "ai.downloadProgress",
+            &[("done", &done.to_string()), ("total", &total.to_string())],
+        );
+        head.push_str(&format!(" · {amount}"));
+    }
+    column![
+        label(head, 13.0, p.text),
+        progress_bar(0.0..=100.0, percent.unwrap_or(0) as f32).girth(6),
+        secondary(p, s.tr("act.cancel"), Some(Message::AiPullCancel)),
+    ]
+    .spacing(8)
+    .into()
 }
 
 // ---- run files ---------------------------------------------------------
@@ -1903,7 +1972,41 @@ fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
         _ => ("warn", s.tr("ai.failed")),
     };
     let mut col = column![note(p, kind, text)].spacing(10);
-    for q in v["quotes"].as_array().into_iter().flatten() {
+    // Statements first, each with the passage that backs it.
+    let claims = v["claims"].as_array().cloned().unwrap_or_default();
+    for c in &claims {
+        let n = c["source_id"].as_u64().unwrap_or(0);
+        col = col.push(
+            button(
+                column![
+                    label(str_of(&c["text"]), 15.0, p.text)
+                        .font(SEMI)
+                        .line_height(1.5),
+                    label(
+                        format!(
+                            "“{}” — [{n}] {}",
+                            str_of(&c["evidence"]),
+                            str_of(&c["title"])
+                        ),
+                        12.5,
+                        p.mute
+                    )
+                ]
+                .spacing(6),
+            )
+            .width(Fill)
+            .padding(14)
+            .style(th::card_button(p, false))
+            .on_press(Message::AiOpen(n)),
+        );
+    }
+    let backing = |q: &Value| claims.iter().any(|c| c["evidence"] == q["quote"]);
+    for q in v["quotes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|q| !backing(q))
+    {
         let n = q["source_id"].as_u64().unwrap_or(0);
         col = col.push(
             button(
@@ -1922,6 +2025,13 @@ fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
     if let Some(n) = v["rejected"].as_u64().filter(|n| *n > 0) {
         col = col.push(label(
             s.trf("ai.rejected", &[("n", &n.to_string())]),
+            12.5,
+            p.mute,
+        ));
+    }
+    if let Some(n) = v["unsupported"].as_u64().filter(|n| *n > 0) {
+        col = col.push(label(
+            s.trf("ai.unsupported", &[("n", &n.to_string())]),
             12.5,
             p.mute,
         ));
@@ -2700,6 +2810,15 @@ fn reflow(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn download_size_uses_the_local_decimal_mark() {
+        use crate::i18n::Lang;
+        assert_eq!(super::download_size(523, Lang::De), "523 MB");
+        assert_eq!(super::download_size(1400, Lang::En), "1.4 GB");
+        assert_eq!(super::download_size(2500, Lang::De), "2,5 GB");
+        assert_eq!(super::download_size(2500, Lang::Fr), "2,5 GB");
+    }
+
     use super::reflow;
 
     #[test]

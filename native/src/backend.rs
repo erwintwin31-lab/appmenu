@@ -41,6 +41,44 @@ pub async fn call(args: Vec<String>) -> Result<Value, String> {
         .map_err(|_| "Backend stopped unexpectedly.".to_string())?
 }
 
+/// One update of a model download.
+#[derive(Debug, Clone)]
+pub enum PullEvent {
+    Progress(Value),
+    Done(Result<(), String>),
+}
+
+/// Downloads a recommended model through the local Ollama, with live
+/// progress. Errors are the same German texts as in the desktop app, so
+/// `i18n::backend` shows them in the interface language.
+pub fn pull(
+    model: String,
+    cancel: Arc<AtomicBool>,
+) -> impl iced::futures::Stream<Item = PullEvent> {
+    use appmenu_cli::model_download::pull_model;
+    let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+    std::thread::spawn(move || {
+        let progress = tx.clone();
+        let result = pull_model(&model, &cancel, |p| {
+            let _ = progress.unbounded_send(PullEvent::Progress(p.to_value()));
+        })
+        .map_err(|e| pull_error(&e));
+        let _ = tx.unbounded_send(PullEvent::Done(result));
+    });
+    rx
+}
+
+pub fn pull_error(code: &str) -> String {
+    match code {
+        "not_offered" => "Dieses Modell bietet Appmenu nicht zum Herunterladen an.".into(),
+        "offline" => "Ollama ist nicht erreichbar.".into(),
+        "stalled" => "Ollama sendet nichts mehr; Download abgebrochen.".into(),
+        "ended" => "Ollama hat den Download vorzeitig beendet.".into(),
+        "status" => "Ollama hat einen Fehler gemeldet.".into(),
+        other => other.into(),
+    }
+}
+
 /// Runs several commands in parallel and returns their results in order.
 pub async fn call_all(cmds: Vec<Vec<String>>) -> Vec<Result<Value, String>> {
     let jobs: Vec<_> = cmds.into_iter().map(call).collect();
@@ -229,6 +267,28 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn download_errors_follow_the_interface_language() {
+        use crate::i18n::{backend, Lang};
+        for code in ["not_offered", "offline", "stalled", "ended", "status"] {
+            let de = pull_error(code);
+            assert_ne!(backend(Lang::En, &de), de, "{code} has no English text");
+        }
+        assert_eq!(
+            pull_error("pull model manifest: file does not exist"),
+            "pull model manifest: file does not exist"
+        );
+    }
+
+    #[test]
+    fn download_refuses_models_appmenu_does_not_offer() {
+        use iced::futures::{executor::block_on, StreamExt};
+        let events: Vec<PullEvent> = block_on(pull("llama3:70b".into(), Arc::default()).collect());
+        assert!(
+            matches!(events.as_slice(), [PullEvent::Done(Err(e))] if e == "Dieses Modell bietet Appmenu nicht zum Herunterladen an.")
+        );
+    }
+
     use super::*;
 
     #[test]
