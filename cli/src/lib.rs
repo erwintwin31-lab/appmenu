@@ -771,7 +771,7 @@ fn overview_text(v: &Value) -> String {
     let s = |x: &Value| x.as_str().unwrap_or("").to_string();
     let mut out = vec![format!("AI Overview · {} (experimentell)", s(&v["query"]))];
     let status = match v["ai"].as_str().unwrap_or("") {
-        "ok" => format!("Modell {} · nur wörtlich geprüfte Zitate, Aussagen nicht geprüft.", s(&v["model"])),
+        "ok" => format!("Modell {} · Aussagen nur mit belegender Stelle (Wortabgleich, keine inhaltliche Prüfung), Zitate wörtlich geprüft.", s(&v["model"])),
         "offline" => "Kein lokales Ollama erreichbar (http://127.0.0.1:11434). Unten die passenden Store-Treffer ohne KI.".into(),
         "no_model" => format!("Ollama läuft, aber es ist kein Modell installiert. Vorschlag: ollama pull {}", v["recommended"].as_str().unwrap_or("qwen3:1.7b")),
         "model_missing" => "Das gewählte Modell ist nicht installiert (appmenu-cli ai models).".into(),
@@ -780,11 +780,18 @@ fn overview_text(v: &Value) -> String {
     };
     out.push(status);
     let sources = v["sources"].as_array().cloned().unwrap_or_default();
-    for q in v["quotes"].as_array().into_iter().flatten() {
+    let claims = v["claims"].as_array().cloned().unwrap_or_default();
+    for c in &claims {
+        out.push(format!("\n  • {}\n    „{}“ — [{}] {}", s(&c["text"]), s(&c["evidence"]), c["source_id"], s(&c["title"])));
+    }
+    for q in v["quotes"].as_array().into_iter().flatten().filter(|q| !claims.iter().any(|c| c["evidence"] == q["quote"])) {
         out.push(format!("\n  „{}“\n  — [{}] {}", s(&q["quote"]), q["source_id"], s(&q["title"])));
     }
     if v["rejected"].as_u64().unwrap_or(0) > 0 {
         out.push(format!("\n  ({} Zitat(e) verworfen: nicht wörtlich in der Quelle.)", v["rejected"]));
+    }
+    if v["unsupported"].as_u64().unwrap_or(0) > 0 {
+        out.push(format!("  ({} Aussage(n) verworfen: die genannte Stelle belegt sie nicht.)", v["unsupported"]));
     }
     if !sources.is_empty() {
         out.push("\nQuellen:".into());
