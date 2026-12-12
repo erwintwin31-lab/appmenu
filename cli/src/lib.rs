@@ -205,7 +205,8 @@ pub enum AiAction {
     /// Konservativer Modellvorschlag; ohne Angabe wird der freie RAM selbst ermittelt.
     Recommend { #[arg(long, value_parser=clap::value_parser!(u64).range(1..=1048576))] available_ram_mb: Option<u64> },
     /// AI Overview: Store-Treffer als Quellen, das lokale Modell zitiert daraus; nur wörtlich geprüfte Zitate.
-    Overview { question: String, #[arg(long)] model: Option<String>, #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(1..=8))] sources: u8 },
+    /// Nachfrage: --topic ist die erste Frage (bestimmt die Quellen), --history eine JSON-Datei [{"question","answer"}] mit den geprüften Antworten davor.
+    Overview { question: String, #[arg(long)] model: Option<String>, #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(1..=8))] sources: u8, #[arg(long)] topic: Option<String>, #[arg(long)] history: Option<PathBuf> },
     /// Installiertes Modell sofort aus dem Arbeitsspeicher entladen (keep_alive 0).
     Unload { model: String },
     /// Zitate gegen bereitgestellte JSON-Quellen prüfen; keine Faktenprüfung.
@@ -666,10 +667,17 @@ fn ai_action(cmd: &AiAction, ctx: &Context) -> Result<Value> {
             let ram = available_ram_mb.or_else(ai::available_ram_mb);
             let mut v = ai::recommend_model(ram, &models); v["warning"] = json!(warning); v["available_ram_mb"] = json!(ram); v["ram_detected"] = json!(available_ram_mb.is_none() && ram.is_some()); Ok(v)
         }
-        AiAction::Overview { question, model, sources } => {
+        AiAction::Overview { question, model, sources, topic, history } => {
             let q = validate_query(question)?;
-            let (trusted, apps) = overview_sources(q, *sources as usize, ctx)?;
-            let mut v = ai::overview(q, &trusted, model.as_deref(), local_models().map_err(|e| e.message));
+            let topic = match topic { Some(t) => validate_query(t)?, None => q };
+            let history = match history {
+                Some(path) => ai::parse_turns(&serde_json::from_str(&bounded_text(path)?).map_err(|e| Failure::usage(e.to_string()))?).map_err(Failure::usage)?,
+                None => Vec::new(),
+            };
+            let (trusted, apps) = overview_sources(topic, *sources as usize, ctx)?;
+            let mut v = ai::overview(q, &trusted, model.as_deref(), local_models().map_err(|e| e.message), &history);
+            v["topic"] = json!(topic);
+            v["follow_up"] = json!(!history.is_empty());
             v["kind"] = json!("ai-overview");
             v["query"] = json!(q);
             v["sources"] = json!(trusted.iter().zip(&apps).map(|(t, a)| { let mut a = a.clone(); a["source_id"] = json!(t.id); a["title"] = json!(t.title); a["url"] = json!(t.url); a }).collect::<Vec<_>>());
@@ -884,7 +892,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
                 let command = match prompt("KI-Auswahl")?.as_deref() {
                     Some("1") => AiAction::Models,
                     Some("2") => AiAction::Recommend { available_ram_mb: None },
-                    Some("4") => match prompt("Frage, z. B. Bildbearbeitung für Fotos")? { Some(question) => AiAction::Overview { question, model: None, sources: 5 }, None => continue },
+                    Some("4") => match prompt("Frage, z. B. Bildbearbeitung für Fotos")? { Some(question) => AiAction::Overview { question, model: None, sources: 5, topic: None, history: None }, None => continue },
                     Some("5") => AiAction::Hardware,
                     Some("6") => match prompt("Installiertes Modell, z. B. qwen3:1.7b")? { Some(model) => AiAction::Test { model }, None => continue },
                     Some("3") => {

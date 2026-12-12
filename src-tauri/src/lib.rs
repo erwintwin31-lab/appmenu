@@ -601,15 +601,28 @@ fn ai_pull_cancel(state: State<'_, AppState>) -> Result<Value, String> {
 /// AI Overview: store hits as trusted sources, the local model may only
 /// quote them; every quotation is checked literally before it is shown.
 #[tauri::command]
-async fn ai_overview(question: String, model: Option<String>) -> Result<Value, String> {
+async fn ai_overview(
+    question: String,
+    model: Option<String>,
+    topic: Option<String>,
+    history: Option<Value>,
+) -> Result<Value, String> {
+    let valid = |q: &str| {
+        q.chars().count() >= 2
+            && q.chars().count() <= 200
+            && !q.chars().any(char::is_control)
+            && !q.starts_with('-')
+    };
     let q = question.trim().to_string();
-    if q.chars().count() < 2
-        || q.chars().count() > 200
-        || q.chars().any(char::is_control)
-        || q.starts_with('-')
-    {
+    // A follow-up keeps the sources of the conversation's first question.
+    let topic = topic
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| q.clone());
+    if !valid(&q) || !valid(&topic) {
         return Err("Ungültige Frage.".into());
     }
+    let history = ai::parse_turns(&history.unwrap_or(Value::Null))?;
     let installed = ai_models().await.map(|v| {
         v["models"]
             .as_array()
@@ -620,9 +633,11 @@ async fn ai_overview(question: String, model: Option<String>) -> Result<Value, S
             .collect::<Vec<_>>()
     });
     tauri::async_runtime::spawn_blocking(move || {
-        let (trusted, apps) = overview_sources(&q)?;
-        let mut v = ai::overview(&q, &trusted, model.as_deref(), installed);
+        let (trusted, apps) = overview_sources(&topic)?;
+        let mut v = ai::overview(&q, &trusted, model.as_deref(), installed, &history);
         v["query"] = json!(q);
+        v["topic"] = json!(topic);
+        v["follow_up"] = json!(!history.is_empty());
         v["sources"] = json!(trusted
             .iter()
             .zip(&apps)
