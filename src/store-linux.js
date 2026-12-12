@@ -516,7 +516,7 @@
     else if (e.key === 'Tab' && !e.shiftKey && value.trim()) {
       // Tab hands the text to the AI Overview; the store search itself never runs the AI.
       e.preventDefault();
-      if (typeof window.aiAsk === 'function') window.aiAsk(value.trim());
+      if (typeof window.aiAsk === 'function') window.aiAsk(value.trim(), true);
     }
   };
   window.lsToggle = function (id) {
