@@ -1972,7 +1972,41 @@ fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
         _ => ("warn", s.tr("ai.failed")),
     };
     let mut col = column![note(p, kind, text)].spacing(10);
-    for q in v["quotes"].as_array().into_iter().flatten() {
+    // Statements first, each with the passage that backs it.
+    let claims = v["claims"].as_array().cloned().unwrap_or_default();
+    for c in &claims {
+        let n = c["source_id"].as_u64().unwrap_or(0);
+        col = col.push(
+            button(
+                column![
+                    label(str_of(&c["text"]), 15.0, p.text)
+                        .font(SEMI)
+                        .line_height(1.5),
+                    label(
+                        format!(
+                            "“{}” — [{n}] {}",
+                            str_of(&c["evidence"]),
+                            str_of(&c["title"])
+                        ),
+                        12.5,
+                        p.mute
+                    )
+                ]
+                .spacing(6),
+            )
+            .width(Fill)
+            .padding(14)
+            .style(th::card_button(p, false))
+            .on_press(Message::AiOpen(n)),
+        );
+    }
+    let backing = |q: &Value| claims.iter().any(|c| c["evidence"] == q["quote"]);
+    for q in v["quotes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|q| !backing(q))
+    {
         let n = q["source_id"].as_u64().unwrap_or(0);
         col = col.push(
             button(
@@ -1991,6 +2025,13 @@ fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
     if let Some(n) = v["rejected"].as_u64().filter(|n| *n > 0) {
         col = col.push(label(
             s.trf("ai.rejected", &[("n", &n.to_string())]),
+            12.5,
+            p.mute,
+        ));
+    }
+    if let Some(n) = v["unsupported"].as_u64().filter(|n| *n > 0) {
+        col = col.push(label(
+            s.trf("ai.unsupported", &[("n", &n.to_string())]),
             12.5,
             p.mute,
         ));
