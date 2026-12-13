@@ -44,7 +44,7 @@ This is the fairer comparison without a GPU.
 
 - **Start:** a draw. Both open a window in about 0.1 s. The store content comes from Flathub in both apps, so network time dominates what the user sees.
 - **Memory:** the native beta needs about a third less (152 vs. 228 MiB), and much less than Tauri with software compositing (441 MiB). The WebView processes are the difference.
-- **Idle CPU:** the native beta sleeps completely (0 ms in 10 s). The Tauri app still wakes up about 3 % of one core even without compositing. A likely cause is timers in the web interface, such as the 110 ms placeholder timer in `glass-ui.js`.
+- **Idle CPU:** the native beta sleeps completely (0 ms in 10 s). The Tauri app still wakes up about 3 % of one core even without compositing. A likely cause is timers in the web interface.
 - **Size:** the Tauri binary is smaller, but it needs the WebKitGTK libraries of the system. The native binary brings everything with it.
 
 ## Recommendation

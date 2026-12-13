@@ -91,7 +91,7 @@ test('every literal key used by the frontend exists in English', () => {
   for (const m of storeSource.matchAll(/\bt\(\s*'([\w-]+)'\s*[,)]/g)) {
     if (!(m[1] in T.en)) missing.push(`store-linux.js: ${m[1]}`);
   }
-  for (const file of ['demo.js', 'glass-ui.js', 'frosted-chat.js', 'local-ai.js', 'ai-demo.js', 'ai-modes.js', 'native-preview.js', 'tour.js']) {
+  for (const file of ['demo.js', 'local-ai.js', 'ai-demo.js', 'ai-modes.js', 'native-preview.js', 'tour.js']) {
     const source = fs.readFileSync(path.join(root, 'demo', file), 'utf8');
     for (const m of source.matchAll(/\b(?:dx|attr|tx|message)\(\s*'([\w.-]+)'\s*[,)]/g)) {
       if (!(m[1] in sources.demo.en)) missing.push(`demo/${file}: ${m[1]}`);
