@@ -6,6 +6,11 @@ mod ai;
 mod packages;
 #[path = "../../src-tauri/src/safety.rs"]
 mod safety;
+/// Line reader shared with the desktop app; used by the Flatpak runner.
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/lines.rs"]
+mod lines;
 /// Same Flatpak core as the desktop app (no Tauri parts).
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]

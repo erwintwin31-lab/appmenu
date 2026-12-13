@@ -14,6 +14,7 @@ mod desktop_blur;
 #[cfg(target_os = "linux")]
 mod flatpak;
 mod launcher;
+mod lines;
 mod native_ui;
 mod packages;
 #[cfg(target_os = "linux")]
@@ -219,9 +220,9 @@ fn push(job: &Arc<Mutex<Job>>, s: String) {
 }
 
 /// Output lines of a WinGet run, read the same way as Flatpak output: lines
-/// capped at `runner::LINE_MAX`, progress bars skipped, repeats collapsed.
+/// capped at `lines::LINE_MAX`, progress bars skipped, repeats collapsed.
 fn pump<R: Read + Send + 'static>(r: R, job: Arc<Mutex<Job>>) -> std::thread::JoinHandle<()> {
-    let sink: flatpak::runner::Sink = Arc::new(move |line: String| {
+    let sink: lines::Sink = Arc::new(move |line: String| {
         if let Ok(mut j) = job.lock() {
             if j.lines.last().is_some_and(|l| *l == line) {
                 return;
@@ -232,7 +233,7 @@ fn pump<R: Read + Send + 'static>(r: R, job: Arc<Mutex<Job>>) -> std::thread::Jo
             }
         }
     });
-    flatpak::runner::pump(r, sink)
+    lines::pump(r, sink)
 }
 
 fn run_install(ids: Vec<String>, job: Arc<Mutex<Job>>) {
@@ -260,9 +261,9 @@ fn run_install(ids: Vec<String>, job: Arc<Mutex<Job>>) {
                 let h2 = c.stderr.take().map(|o| pump(o, job.clone()));
                 let code = c.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
                 // An installer that keeps the pipe open must not hold the job.
-                let deadline = std::time::Instant::now() + flatpak::runner::LINGER;
+                let deadline = std::time::Instant::now() + lines::LINGER;
                 for h in [h1, h2].into_iter().flatten() {
-                    if flatpak::runner::settle(&h, deadline) {
+                    if lines::settle(&h, deadline) {
                         let _ = h.join();
                     }
                 }
