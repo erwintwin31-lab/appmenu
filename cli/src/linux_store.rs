@@ -15,10 +15,7 @@ fn err(e: String) -> Failure {
 }
 
 fn refuse_root() -> Result<()> {
-    let root = std::fs::read_to_string("/proc/self/status")
-        .map(|s| parse::uid_is_root(&s))
-        .unwrap_or(false);
-    if root {
+    if crate::safety::running_as_root() {
         Err(Failure::error(
             "appmenu-cli läuft als root. Bitte als normaler Benutzer starten; Flatpak-Apps werden nur für dein Konto installiert.",
         ))

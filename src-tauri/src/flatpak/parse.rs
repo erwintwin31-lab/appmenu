@@ -114,15 +114,6 @@ pub fn parse_remotes(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// True when the effective user ID in `/proc/self/status` is 0.
-pub fn uid_is_root(status: &str) -> bool {
-    status
-        .lines()
-        .find(|l| l.starts_with("Uid:"))
-        .and_then(|l| l.split_whitespace().nth(2))
-        .is_some_and(|euid| euid == "0")
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Permission {
     pub key: &'static str,
@@ -262,13 +253,6 @@ mod tests {
         let u =
             parse_updates("org.kde.krita\t5.3.5\nApplication ID\tVersion\norg.kde.krita\t5.3.5\n");
         assert_eq!(u, [("org.kde.krita".to_string(), "5.3.5".to_string())]);
-    }
-
-    #[test]
-    fn effective_uid_zero_is_root() {
-        assert!(uid_is_root("Name:\tx\nUid:\t1000\t0\t0\t0\n"));
-        assert!(!uid_is_root("Uid:\t0\t1000\t1000\t1000\n"));
-        assert!(!uid_is_root("nothing"));
     }
 
     const META: &str = "[Application]\nname=org.kde.krita\n\n[Context]\nshared=network;ipc;\n\

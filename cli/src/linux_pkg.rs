@@ -16,10 +16,7 @@ fn err(e: String) -> Failure {
 }
 
 fn refuse_root() -> Result<()> {
-    let root = std::fs::read_to_string("/proc/self/status")
-        .map(|s| crate::flatpak::parse::uid_is_root(&s))
-        .unwrap_or(false);
-    if root {
+    if crate::safety::running_as_root() {
         Err(Failure::error("appmenu-cli läuft als root. Bitte als normaler Benutzer starten; Admin-Rechte fragt pacman/paru selbst ab."))
     } else {
         Ok(())
@@ -110,39 +107,9 @@ fn repo_info(t: &Tools, name: &str, ctx: &Context) -> Result<Value> {
     let installed = set(&pacman(t, &Query::All, ctx)?).contains(name);
     let mut v = parse::info_json(block, installed)
         .ok_or_else(|| Failure::error("Paketdaten unvollständig."))?;
-    add_categories(&mut v, name);
+    categories::add_to(&mut v, name);
     v["kind"] = json!("pkg-detail");
     Ok(v)
-}
-
-fn str_list(v: &Value, key: &str) -> Vec<String> {
-    v[key]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The Arch AppStream catalog, read once per process like in the desktop app.
-/// Reading it unpacks and scans tens of MB of XML; the native beta, which runs
-/// these functions for every detail page, used to do that on every click.
-fn appstream() -> &'static categories::Catalog {
-    static CATALOG: std::sync::OnceLock<categories::Catalog> = std::sync::OnceLock::new();
-    CATALOG.get_or_init(categories::load_appstream)
-}
-
-fn add_categories(v: &mut Value, name: &str) {
-    let cats = categories::for_package(
-        appstream(),
-        name,
-        &str_list(v, "groups"),
-        &str_list(v, "keywords"),
-    );
-    v["categories"] = json!(cats);
 }
 
 /// Repo packages in a shared main category (AppStream catalog, else pacman groups);
@@ -159,7 +126,7 @@ pub fn category(cat: &str, with_aur: bool, ctx: &Context) -> Result<Value> {
         .lines()
         .map(|l| l.trim().to_string())
         .collect();
-    let mut names = categories::catalog_names(appstream(), cat, &sync);
+    let mut names = categories::catalog_names(categories::appstream(), cat, &sync);
     let via = if names.is_empty() {
         let mut set = std::collections::BTreeSet::new();
         for g in categories::groups_for(cat) {
@@ -210,7 +177,7 @@ fn aur_info(t: &Tools, name: &str, ctx: &Context) -> Result<Value> {
         }
         Err(e) => v["pkgbuildError"] = json!(e),
     }
-    add_categories(&mut v, name);
+    categories::add_to(&mut v, name);
     v["kind"] = json!("pkg-detail");
     Ok(v)
 }

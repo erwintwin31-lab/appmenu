@@ -126,6 +126,25 @@ pub fn elevation() -> &'static str {
     }
 }
 
+/// True when the effective user ID in `/proc/self/status` is 0.
+#[cfg(target_os = "linux")]
+pub fn uid_is_root(status: &str) -> bool {
+    status
+        .lines()
+        .find(|l| l.starts_with("Uid:"))
+        .and_then(|l| l.split_whitespace().nth(2))
+        .is_some_and(|euid| euid == "0")
+}
+
+/// Whether this process runs as root. Unreadable status counts as not root:
+/// the package tools then refuse on their own.
+#[cfg(target_os = "linux")]
+pub fn running_as_root() -> bool {
+    std::fs::read_to_string("/proc/self/status")
+        .map(|s| uid_is_root(&s))
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +177,14 @@ mod tests {
         let flag = Arc::new(AtomicBool::new(false));
         assert!(fail(flag.clone()).is_err());
         assert!(InstallGuard::acquire(flag).is_ok());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn effective_uid_zero_is_root() {
+        assert!(uid_is_root("Name:\tx\nUid:\t1000\t0\t0\t0\n"));
+        assert!(!uid_is_root("Uid:\t0\t1000\t1000\t1000\n"));
+        assert!(!uid_is_root("nothing"));
     }
 
     #[cfg(windows)]

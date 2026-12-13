@@ -11,7 +11,6 @@ use crate::flatpak::Store;
 use exec::{Query, Tools};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet};
-use std::sync::OnceLock;
 use std::time::Duration;
 use tauri::State;
 
@@ -36,10 +35,7 @@ fn linux_only() -> Result<(), String> {
 }
 
 fn refuse_root() -> Result<(), String> {
-    let root = std::fs::read_to_string("/proc/self/status")
-        .map(|s| crate::flatpak::uid_is_root(&s))
-        .unwrap_or(false);
-    if root {
+    if crate::safety::running_as_root() {
         Err("Appmenu läuft als root. Bitte als normaler Benutzer starten.".into())
     } else {
         Ok(())
@@ -76,37 +72,6 @@ fn foreign_set(tools: &Tools) -> HashSet<String> {
     pacman(tools, &Query::Foreign)
         .map(|o| parse::parse_list(&o).into_iter().map(|(n, _)| n).collect())
         .unwrap_or_default()
-}
-
-use categories::Catalog;
-static APPSTREAM: OnceLock<Catalog> = OnceLock::new();
-
-/// The Arch AppStream catalog, read once per app start (empty without archlinux-appstream-data).
-fn appstream() -> &'static Catalog {
-    APPSTREAM.get_or_init(categories::load_appstream)
-}
-
-fn str_list(v: &Value, key: &str) -> Vec<String> {
-    v[key]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Adds the shared main categories (AppStream, groups, keywords) to package details.
-fn add_categories(v: &mut Value, name: &str) {
-    let cats = categories::for_package(
-        appstream(),
-        name,
-        &str_list(v, "groups"),
-        &str_list(v, "keywords"),
-    );
-    v["categories"] = json!(cats);
 }
 
 /// `pkg:<repo>/<name>` or `aur:<name>`.
@@ -208,7 +173,7 @@ pub async fn pkg_detail(id: String, state: State<'_, Store>) -> Result<Value, St
                 let installed = installed_set(&tools).contains(&name);
                 let mut v =
                     parse::info_json(block, installed).ok_or("Paketdaten unvollständig.")?;
-                add_categories(&mut v, &name);
+                categories::add_to(&mut v, &name);
                 Ok(v)
             }
             Ref::Aur(name) => {
@@ -223,7 +188,7 @@ pub async fn pkg_detail(id: String, state: State<'_, Store>) -> Result<Value, St
                     }
                     Err(e) => v["pkgbuildError"] = json!(e),
                 }
-                add_categories(&mut v, &name);
+                categories::add_to(&mut v, &name);
                 Ok(v)
             }
         }
@@ -255,7 +220,7 @@ pub async fn pkg_category(category: String) -> Result<Value, String> {
             .lines()
             .map(|l| l.trim().to_string())
             .collect();
-        let from_catalog = categories::catalog_names(appstream(), &category, &sync);
+        let from_catalog = categories::catalog_names(categories::appstream(), &category, &sync);
         let (names, via) = if from_catalog.is_empty() {
             let mut set = BTreeSet::new();
             for g in categories::groups_for(&category) {
