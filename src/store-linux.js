@@ -100,9 +100,9 @@
     },
     fr: {
       nav: 'Store', navInstalled: 'Installées', navUpdates: 'Mises à jour', navAi: 'AI Overview', group: 'Store',
-      eyebrow: 'Linux · Flathub', title: 'Trouver et installer des apps', mute: 'De vraies apps de Flathub. Installées pour votre compte uniquement, sans droits administrateur.',
+      eyebrow: 'Linux · Flathub', title: 'Trouver et installer des apps', mute: 'De vraies apps de Flathub. Installées pour votre compte uniquement, sans droits d’administrateur.',
       search: 'Rechercher sur Flathub …', hintEnter: 'Rechercher', hintTab: 'AI Overview',
-      popular: 'Populaires', trending: 'Tendances', 'recently-updated': 'Mises à jour', 'recently-added': 'Nouveautés',
+      popular: 'Populaires', trending: 'Tendances', 'recently-updated': 'Mises à jour récentes', 'recently-added': 'Nouveautés',
       AudioVideo: 'Audio et vidéo', Development: 'Développement', Education: 'Éducation', Game: 'Jeux', Graphics: 'Graphisme',
       Network: 'Internet', Office: 'Bureautique', Science: 'Science', System: 'Système', Utility: 'Utilitaires',
       results: 'Résultats pour « {q} »', apps: '{n} apps', app1: '1 app', loading: 'Chargement depuis Flathub …', none: 'Aucune app trouvée.',
@@ -116,8 +116,8 @@
       homepage: 'Site web', bugtracker: 'Signaler un bug', help: 'Aide', donation: 'Faire un don',
       licenseNote: 'Appmenu installe l’app directement depuis Flathub. La licence du développeur s’applique ; Appmenu ne redistribue aucun fichier.',
       eol: 'Cette app n’est plus maintenue (fin de vie).',
-      dlgTitle: 'Installer {n} app(s) ?', dlgScope: 'Portée de l’installation', dlgUser: 'Moi uniquement', dlgUserHint: 'flatpak install --user · sans droits administrateur',
-      dlgSystem: 'Tous les utilisateurs', dlgSystemHint: 'Non proposé : Appmenu ne demande jamais de droits administrateur.',
+      dlgTitle: 'Installer {n} app(s) ?', dlgScope: 'Portée de l’installation', dlgUser: 'Moi uniquement', dlgUserHint: 'flatpak install --user · sans droits d’administrateur',
+      dlgSystem: 'Tous les utilisateurs', dlgSystemHint: 'Non proposé : Appmenu ne demande jamais de droits d’administrateur.',
       dlgConfirm: 'J’ai vérifié les autorisations et les licences.', dlgCancel: 'Annuler', dlgInstall: 'Installer',
       jobTitle: 'Installation depuis Flathub', jobUpdate: 'Mise à jour', jobDone: 'Terminé', jobFail: 'Échec', jobOut: 'Sortie de Flatpak',
       jobHint: 'Flatpak télécharge l’app et l’environnement nécessaire. Cela peut prendre quelques minutes.',
@@ -128,7 +128,7 @@
       checking: 'Recherche de mises à jour …',
       removeTitle: 'Supprimer {name} ?', removeText: 'L’app est supprimée de votre compte. Les données personnelles dans ~/.var/app sont conservées.',
       noFlatpak: 'Flatpak n’est pas installé. Installez-le avec votre gestionnaire de paquets, puis redémarrez Appmenu.', flathubBusy: 'Configuration de Flathub pour votre compte …', flathubFailed: 'Flathub n’a pas pu être configuré automatiquement :', retry: 'Réessayer', installFlatpak: 'Installer Flatpak', flatpakMissing2: 'Flatpak n’est pas encore installé. Installez-le pour obtenir les apps Flathub ; les paquets des dépôts fonctionnent déjà.',
-      root: 'Appmenu fonctionne en root. L’installation est désactivée ; lancez-le en utilisateur normal.',
+      root: 'Appmenu s’exécute en root. L’installation est désactivée ; lancez-le en tant qu’utilisateur normal.',
       demo: 'Données de démo : rien n’est installé dans cet aperçu.', launched: 'Commande de lancement envoyée.', viaApi: 'Flathub', viaLocal: 'données Flatpak locales'
     }
   };
