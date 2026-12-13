@@ -90,10 +90,6 @@ fn env_or(k: &str) -> String {
     std::env::var(k).unwrap_or_default()
 }
 
-fn elevation() -> &'static str {
-    safety::elevation()
-}
-
 fn cap(state: &str, reason: &str) -> Value {
     json!({ "state": state, "reason": reason })
 }
@@ -129,7 +125,7 @@ fn caps(elev: &str, winget: bool) -> Value {
 #[tauri::command]
 async fn info() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let elev = elevation();
+        let elev = safety::elevation();
         let w = winget_version();
         json!({
             "user": env_or("USERNAME"),

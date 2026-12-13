@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 /// The freedesktop main categories, in the order of the store chips.
 pub const MAIN: [&str; 10] = [
@@ -273,6 +274,36 @@ pub fn load_appstream() -> Catalog {
         }
     }
     all
+}
+
+/// The catalog, read once per process: loading it unpacks and scans tens of MB
+/// of XML, and detail pages need it on every click.
+pub fn appstream() -> &'static Catalog {
+    static CATALOG: OnceLock<Catalog> = OnceLock::new();
+    CATALOG.get_or_init(load_appstream)
+}
+
+fn str_list(v: &serde_json::Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Adds the shared main categories (AppStream, groups, keywords) to package details.
+pub fn add_to(v: &mut serde_json::Value, name: &str) {
+    let cats = for_package(
+        appstream(),
+        name,
+        &str_list(v, "groups"),
+        &str_list(v, "keywords"),
+    );
+    v["categories"] = serde_json::json!(cats);
 }
 
 #[cfg(test)]

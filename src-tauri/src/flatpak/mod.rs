@@ -5,7 +5,7 @@ mod parse;
 mod policy;
 pub(crate) mod runner;
 
-use crate::safety::InstallGuard;
+use crate::safety::{running_as_root, InstallGuard};
 use policy::{Action, Session};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -62,12 +62,6 @@ fn linux_only() -> Result<(), String> {
     } else {
         Err("Der Flatpak-Store ist nur unter Linux verfügbar.".into())
     }
-}
-
-fn running_as_root() -> bool {
-    std::fs::read_to_string("/proc/self/status")
-        .map(|s| parse::uid_is_root(&s))
-        .unwrap_or(false)
 }
 
 fn refuse_root() -> Result<(), String> {
@@ -193,10 +187,6 @@ pub async fn store_tag(
     remember(&state, &ids)?;
     let items: Vec<Value> = items.iter().map(catalog::BrowseItem::to_json).collect();
     Ok(json!({ "items": items, "total": total, "pages": pages, "page": page.clamp(1, 50) }))
-}
-
-pub(crate) fn uid_is_root(status: &str) -> bool {
-    parse::uid_is_root(status)
 }
 
 /// Searches Flathub. Falls back to the local `flatpak search` when the API is unreachable.
