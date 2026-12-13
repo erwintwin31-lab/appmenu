@@ -142,6 +142,53 @@ pub fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
+/// How many earlier rounds go along as context (same limit as the backend).
+const FOLLOW_UP_TURNS: usize = 3;
+
+/// The checked statements of an answer as plain text, for the context of a
+/// follow-up: claims, then quotes that back none of them, at most 600
+/// characters, without control characters (the backend rejects those).
+pub fn answer_text(v: &Value) -> String {
+    let claims = v["claims"].as_array().cloned().unwrap_or_default();
+    let backing: Vec<&Value> = claims.iter().map(|c| &c["evidence"]).collect();
+    let mut parts: Vec<String> = claims
+        .iter()
+        .filter_map(|c| c["text"].as_str().map(str::to_string))
+        .collect();
+    for q in v["quotes"].as_array().into_iter().flatten() {
+        if !backing.contains(&&q["quote"]) {
+            if let Some(t) = q["quote"].as_str() {
+                parts.push(format!("\"{t}\""));
+            }
+        }
+    }
+    parts
+        .join(" / ")
+        .chars()
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .take(600)
+        .collect()
+}
+
+/// Arguments for `ai overview`. With earlier rounds it becomes a follow-up:
+/// the first question stays the topic (it picks the sources) and only the
+/// newest checked answers go along. The question comes after `--`, so text
+/// that starts with a dash is never read as an option.
+pub fn overview_args(question: &str, turns: &[(String, Value)]) -> Vec<String> {
+    let mut a = args(&["ai", "overview"]);
+    if let Some((topic, _)) = turns.first() {
+        let history: Vec<Value> = turns[turns.len().saturating_sub(FOLLOW_UP_TURNS)..]
+            .iter()
+            .map(|(q, v)| serde_json::json!({"question": q, "answer": answer_text(v)}))
+            .collect();
+        a.push(format!("--topic={topic}"));
+        a.push(format!("--history-json={}", Value::Array(history)));
+    }
+    a.push("--".into());
+    a.push(question.into());
+    a
+}
+
 const ICON_HOSTS: [&str; 2] = ["https://dl.flathub.org/", "https://flathub.org/"];
 const ICON_MAX: usize = 1 << 20;
 
@@ -267,6 +314,50 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn follow_up_sends_topic_and_only_checked_text() {
+        use serde_json::json;
+        let answer = json!({
+            "ai": "ok",
+            "claims": [{"text": "GIMP edits photos.", "evidence": "edit photos", "source_id": 1}],
+            "quotes": [
+                {"quote": "edit photos", "source_id": 1},
+                {"quote": "layers\tand masks", "source_id": 2}
+            ],
+            "model": "ignored", "raw": "never sent"
+        });
+        assert_eq!(
+            super::answer_text(&answer),
+            "GIMP edits photos. / \"layers and masks\""
+        );
+        assert_eq!(
+            super::answer_text(&json!({"claims": [{"text": "x".repeat(900)}]})).len(),
+            600
+        );
+
+        // A first question is a plain overview; the question always follows `--`.
+        assert_eq!(
+            super::overview_args("-photo", &[]),
+            ["ai", "overview", "--", "-photo"]
+        );
+        let turns: Vec<(String, serde_json::Value)> = (0..5)
+            .map(|i| (format!("question {i}"), answer.clone()))
+            .collect();
+        let a = super::overview_args("is it free?", &turns);
+        assert_eq!(
+            a[2], "--topic=question 0",
+            "the first question picks the sources"
+        );
+        let history: serde_json::Value =
+            serde_json::from_str(a[3].strip_prefix("--history-json=").unwrap()).unwrap();
+        let history = history.as_array().unwrap();
+        assert_eq!(history.len(), 3, "only the newest rounds");
+        assert_eq!(history[0]["question"], "question 2");
+        assert!(!a[3].contains("never sent"));
+        // The real command line accepts it.
+        assert!(super::clap_free::parse(&a).is_ok(), "{a:?}");
+    }
+
     #[test]
     fn download_errors_follow_the_interface_language() {
         use crate::i18n::{backend, Lang};

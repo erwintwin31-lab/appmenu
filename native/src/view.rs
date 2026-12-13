@@ -1543,7 +1543,20 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         note(p, "warn", s.tr("ai.experimental"))
     ]
     .spacing(10);
-    let input = text_input(&s.tr("ai.placeholder"), &s.ai_q)
+    // A checked answer on screen (or earlier rounds) turns the box into a follow-up.
+    let ok = |r: &Option<Result<Value, String>>| matches!(r, Some(Ok(v)) if v["ai"] == "ok");
+    let chat = !s.ai_turns.is_empty() || ok(&s.ai_res);
+    let topic = s
+        .ai_turns
+        .first()
+        .map_or(s.ai_last_q.as_str(), |(q, _)| q.as_str());
+    let hint = if chat {
+        s.trf("ai.followUpPlaceholder", &[("topic", topic)])
+    } else {
+        s.tr("ai.placeholder")
+    };
+    let ask = s.tr(if chat { "ai.followUp" } else { "ai.ask" });
+    let input = text_input(&hint, &s.ai_q)
         .on_input(Message::AiQuery)
         .on_submit(Message::AiAsk)
         .size(15)
@@ -1554,7 +1567,7 @@ fn ai(s: &State, p: Pal) -> El<'_> {
             row![
                 ico("spark", 22.0, p.mute),
                 input,
-                primary(p, s.tr("ai.ask"), (!s.ai_busy).then_some(Message::AiAsk))
+                primary(p, ask, (!s.ai_busy).then_some(Message::AiAsk))
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -1564,6 +1577,23 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         .align_y(Alignment::Center)
         .style(th::search_box(p, false)),
     );
+    if chat {
+        col = col.push(
+            row![
+                secondary(p, s.tr("ai.newChat"), Some(Message::AiNewChat)),
+                label(s.tr("ai.chatNote"), 12.5, p.mute).width(Fill)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        );
+    }
+    // Earlier rounds, then the current question with its answer.
+    for (q, v) in &s.ai_turns {
+        col = col.push(eye(p, q.clone())).push(ai_answer(s, p, v));
+    }
+    if !s.ai_turns.is_empty() && !s.ai_last_q.is_empty() {
+        col = col.push(eye(p, s.ai_last_q.clone()));
+    }
     col = col.push(ai_result(s, p));
     let Some(res) = &s.ai else {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
@@ -1941,21 +1971,9 @@ fn run_page(s: &State, p: Pal) -> El<'_> {
 }
 
 /// Result of an AI Overview question: status, verified quotes, sources.
-fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
-    if s.ai_busy {
-        return row![
-            spinner_text(p, s.tr("ai.running")),
-            secondary(p, s.tr("act.cancel"), Some(Message::AiCancel))
-        ]
-        .spacing(14)
-        .align_y(Alignment::Center)
-        .into();
-    }
-    let v = match &s.ai_res {
-        None => return space().height(0).into(),
-        Some(Err(e)) => return note(p, "bad", e.clone()),
-        Some(Ok(v)) => v,
-    };
+/// One answer: its status line, the checked statements with their passages,
+/// and quotes that back none of them. Used for the current and earlier rounds.
+fn ai_answer<'a>(s: &'a State, p: Pal, v: &Value) -> Column<'a, Message> {
     let str_of = |x: &Value| x.as_str().unwrap_or_default().to_string();
     let (kind, text) = match v["ai"].as_str().unwrap_or("") {
         "ok" => ("ok", s.trf("ai.ok", &[("model", &str_of(&v["model"]))])),
@@ -2036,6 +2054,26 @@ fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
             p.mute,
         ));
     }
+    col
+}
+
+fn ai_result<'a>(s: &'a State, p: Pal) -> El<'a> {
+    if s.ai_busy {
+        return row![
+            spinner_text(p, s.tr("ai.running")),
+            secondary(p, s.tr("act.cancel"), Some(Message::AiCancel))
+        ]
+        .spacing(14)
+        .align_y(Alignment::Center)
+        .into();
+    }
+    let v = match &s.ai_res {
+        None => return space().height(0).into(),
+        Some(Err(e)) => return note(p, "bad", e.clone()),
+        Some(Ok(v)) => v,
+    };
+    let mut col = ai_answer(s, p, v);
+    let str_of = |x: &Value| x.as_str().unwrap_or_default().to_string();
     let sources = v["sources"].as_array().cloned().unwrap_or_default();
     if !sources.is_empty() {
         col = col.push(h2(p, s.tr("ai.sources")));

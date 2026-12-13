@@ -13,7 +13,7 @@ mod run;
 mod theme;
 mod view;
 
-use backend::{args, call, call_all, call_chain};
+use backend::{args, call, call_all, call_chain, overview_args};
 use config::Config;
 use i18n::{t, tf, Lang};
 use iced::animation::{Animation, Easing};
@@ -267,6 +267,7 @@ pub enum Message {
     Ai(Vec<Result<Value, String>>),
     AiQuery(String),
     AiAsk,
+    AiNewChat,
     AiDone(u64, Result<Value, String>),
     AiOpen(u64),
     AiCancel,
@@ -392,6 +393,10 @@ pub struct State {
     pub ai_q: String,
     pub ai_busy: bool,
     pub ai_res: Option<Result<Value, String>>,
+    /// Earlier rounds of the conversation (question, checked answer); only in memory.
+    pub ai_turns: Vec<(String, Value)>,
+    /// Question of the answer on screen (or the one running).
+    pub ai_last_q: String,
     ai_seq: u64,
     /// Model whose download question is open.
     pub ai_pull_ask: Option<String>,
@@ -457,6 +462,8 @@ impl State {
             ai_q: String::new(),
             ai_busy: false,
             ai_res: None,
+            ai_turns: Vec::new(),
+            ai_last_q: String::new(),
             ai_seq: 0,
             ai_pull_ask: None,
             ai_pull: None,
@@ -988,13 +995,30 @@ impl State {
                     self.toast(self.tr("store.min"));
                     return Task::none();
                 }
+                // A checked answer on screen makes this a follow-up in the same conversation.
+                if let Some(Ok(v)) = &self.ai_res {
+                    if v["ai"] == "ok" && !self.ai_last_q.is_empty() {
+                        self.ai_turns
+                            .push((std::mem::take(&mut self.ai_last_q), v.clone()));
+                    }
+                }
                 self.ai_seq += 1;
                 self.ai_busy = true;
                 self.ai_res = None;
+                self.ai_last_q = q.clone();
+                self.ai_q.clear();
                 let seq = self.ai_seq;
-                return Task::perform(call(args(&["ai", "overview", &q])), move |r| {
+                return Task::perform(call(overview_args(&q, &self.ai_turns)), move |r| {
                     Message::AiDone(seq, r)
                 });
+            }
+            Message::AiNewChat => {
+                self.ai_seq += 1;
+                self.ai_busy = false;
+                self.ai_res = None;
+                self.ai_turns.clear();
+                self.ai_last_q.clear();
+                self.ai_q.clear();
             }
             Message::AiCancel => {
                 // The answer is discarded; the local request ends on its own.
@@ -1140,13 +1164,15 @@ impl State {
                 }
             }
             Message::AiOpen(n) => {
+                // Every round of a conversation uses the sources of its first question.
                 let src = self
                     .ai_res
                     .as_ref()
                     .and_then(|r| r.as_ref().ok())
-                    .and_then(|v| v.get("sources"))
-                    .and_then(Value::as_array)
-                    .and_then(|l| l.iter().find(|s| s["source_id"].as_u64() == Some(n)))
+                    .into_iter()
+                    .chain(self.ai_turns.iter().rev().map(|(_, v)| v))
+                    .filter_map(|v| v.get("sources").and_then(Value::as_array))
+                    .find_map(|l| l.iter().find(|s| s["source_id"].as_u64() == Some(n)))
                     .and_then(|s| AppItem::from_value(s, default_source()));
                 if let Some(a) = src {
                     return self.update(Message::Open(Box::new(a)));
