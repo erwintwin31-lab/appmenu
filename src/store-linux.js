@@ -153,7 +153,7 @@
     pkgDlgText: 'pacman installs the package for the whole system; polkit asks for your password. Only your configured repositories are used (pacman -S --needed, never -Sy).',
     aurDlgTitle: 'Build {name} from the AUR?', aurDlgConfirm: 'I have read the PKGBUILD and trust its source.', openTerminal: 'Open terminal',
     aurDlgText: '{helper} opens in a terminal, shows the PKGBUILD again and asks for your sudo password. Close the terminal to cancel.',
-    partialTitle: 'Update the system first', sysUpdate: 'Update system', termOpened: 'Terminal opened.',
+    partialTitle: 'Update the system first', pkgUpdMore: '… and {n} more. The system update installs all of them.', sysUpdate: 'Update system', termOpened: 'Terminal opened.',
     partialText: 'Your system has pending updates. Installing single packages now would be a partial upgrade, which Arch does not support. Update the whole system first.',
     sysTitle: 'Update the whole system?', sysText: 'Appmenu opens a terminal with {cmd}. You review the list and confirm there.',
     pkgJob: 'Installing with pacman', pkgRemoveJob: 'Removing with pacman', pkgOut: 'pacman output', pkgJobHint: 'pacman installs the package and its dependencies.',
@@ -184,7 +184,7 @@
     pkgDlgText: 'pacman installiert das Paket systemweit; polkit fragt nach deinem Passwort. Es werden nur deine eingerichteten Repos genutzt (pacman -S --needed, nie -Sy).',
     aurDlgTitle: '{name} aus dem AUR bauen?', aurDlgConfirm: 'Ich habe das PKGBUILD gelesen und vertraue der Quelle.', openTerminal: 'Terminal öffnen',
     aurDlgText: '{helper} öffnet sich in einem Terminal, zeigt das PKGBUILD noch einmal und fragt nach deinem sudo-Passwort. Zum Abbrechen das Terminal schließen.',
-    partialTitle: 'Erst das System aktualisieren', sysUpdate: 'System aktualisieren', termOpened: 'Terminal geöffnet.',
+    partialTitle: 'Erst das System aktualisieren', pkgUpdMore: '… und {n} weitere. Das Systemupdate installiert alle.', sysUpdate: 'System aktualisieren', termOpened: 'Terminal geöffnet.',
     partialText: 'Dein System hat ausstehende Updates. Einzelne Pakete jetzt zu installieren wäre ein Teil-Update, das Arch nicht unterstützt. Aktualisiere zuerst das ganze System.',
     sysTitle: 'Das ganze System aktualisieren?', sysText: 'Appmenu öffnet ein Terminal mit {cmd}. Dort prüfst und bestätigst du die Liste.',
     pkgJob: 'Installation mit pacman', pkgRemoveJob: 'Entfernen mit pacman', pkgOut: 'Ausgabe von pacman', pkgJobHint: 'pacman installiert das Paket und seine Abhängigkeiten.',
@@ -215,7 +215,7 @@
     pkgDlgText: 'pacman installe le paquet pour tout le système ; polkit demande votre mot de passe. Seuls vos dépôts configurés sont utilisés (pacman -S --needed, jamais -Sy).',
     aurDlgTitle: 'Construire {name} depuis l’AUR ?', aurDlgConfirm: 'J’ai lu le PKGBUILD et je fais confiance à sa source.', openTerminal: 'Ouvrir le terminal',
     aurDlgText: '{helper} s’ouvre dans un terminal, affiche à nouveau le PKGBUILD et demande votre mot de passe sudo. Fermez le terminal pour annuler.',
-    partialTitle: 'Mettez d’abord le système à jour', sysUpdate: 'Mettre à jour le système', termOpened: 'Terminal ouvert.',
+    partialTitle: 'Mettez d’abord le système à jour', pkgUpdMore: '… et {n} de plus. La mise à jour du système les installe toutes.', sysUpdate: 'Mettre à jour le système', termOpened: 'Terminal ouvert.',
     partialText: 'Des mises à jour sont en attente. Installer des paquets isolés maintenant serait une mise à jour partielle, non prise en charge par Arch. Mettez d’abord tout le système à jour.',
     sysTitle: 'Mettre à jour tout le système ?', sysText: 'Appmenu ouvre un terminal avec {cmd}. Vous y vérifiez et confirmez la liste.',
     pkgJob: 'Installation avec pacman', pkgRemoveJob: 'Suppression avec pacman', pkgOut: 'Sortie de pacman', pkgJobHint: 'pacman installe le paquet et ses dépendances.',
@@ -875,7 +875,7 @@
     h += `<div class="bar" style="margin:0 0 12px"><div style="flex:1"></div><button class="btn" ${u.items.length && canSys() ? '' : 'disabled'} onclick="lsSystemUpdate()">${ic('up', 16)} ${t('sysUpdate')}</button></div>`;
     if (!u.exact) h += `<div class="ls-note" style="margin:0 0 10px">${t('pkgUpdNoExact')}</div>`;
     if (!u.items.length) return h + `<div class="ls-empty">${t('pkgUpdNone')}</div>`;
-    return h + '<div class="ls-list">' + u.items.slice(0, 300).map(x => `<div class="row"><div class="ls-icon ls-pkgicon">${ic(x.source === 'aur' ? 'term' : 'pkg', 22)}</div><div class="t"><b>${esc(x.name || pkgName(x.id))}</b><div>${esc(x.old || '')} → ${esc(x.ver || '')}</div></div><span class="ls-tag ${x.source === 'aur' ? 'warn' : ''}">${x.source === 'aur' ? 'AUR' : t('repoTag')}</span></div>`).join('') + '</div>';
+    return h + '<div class="ls-list">' + u.items.slice(0, 300).map(x => `<div class="row"><div class="ls-icon ls-pkgicon">${ic(x.source === 'aur' ? 'term' : 'pkg', 22)}</div><div class="t"><b>${esc(x.name || pkgName(x.id))}</b><div>${esc(x.old || '')} → ${esc(x.ver || '')}</div></div><span class="ls-tag ${x.source === 'aur' ? 'warn' : ''}">${x.source === 'aur' ? 'AUR' : t('repoTag')}</span></div>`).join('') + '</div>' + (u.items.length > 300 ? `<div class="mute" style="margin-top:8px">${t('pkgUpdMore', {n: u.items.length - 300})}</div>` : '');
   }
 
 

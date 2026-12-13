@@ -14,6 +14,7 @@ mod desktop_blur;
 #[cfg(target_os = "linux")]
 mod flatpak;
 mod launcher;
+mod lines;
 mod native_ui;
 mod packages;
 #[cfg(target_os = "linux")]
@@ -218,49 +219,21 @@ fn push(job: &Arc<Mutex<Job>>, s: String) {
     }
 }
 
-fn flush(acc: &mut Vec<u8>, job: &Arc<Mutex<Job>>) {
-    if acc.is_empty() {
-        return;
-    }
-    let s = String::from_utf8_lossy(acc).to_string();
-    acc.clear();
-    let t = s.trim();
-    if t.chars().count() <= 1 || t.contains(['█', '▒', '▓', '░']) {
-        return;
-    }
-    if let Ok(mut j) = job.lock() {
-        if j.lines.last().is_some_and(|l| l == t) {
-            return;
-        }
-        j.lines.push(t.to_string());
-        if j.lines.len() > 2000 {
-            j.lines.remove(0);
-        }
-    }
-}
-
-fn pump<R: Read + Send + 'static>(mut r: R, job: Arc<Mutex<Job>>) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 4096];
-        let mut acc: Vec<u8> = Vec::new();
-        loop {
-            let n = match r.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            for &b in &buf[..n] {
-                if b == b'\r' || b == b'\n' {
-                    flush(&mut acc, &job);
-                } else {
-                    acc.push(b);
-                    if acc.len() >= 16 * 1024 {
-                        flush(&mut acc, &job);
-                    }
-                }
+/// Output lines of a WinGet run, read the same way as Flatpak output: lines
+/// capped at `lines::LINE_MAX`, progress bars skipped, repeats collapsed.
+fn pump<R: Read + Send + 'static>(r: R, job: Arc<Mutex<Job>>) -> std::thread::JoinHandle<()> {
+    let sink: lines::Sink = Arc::new(move |line: String| {
+        if let Ok(mut j) = job.lock() {
+            if j.lines.last().is_some_and(|l| *l == line) {
+                return;
+            }
+            j.lines.push(line);
+            if j.lines.len() > 2000 {
+                j.lines.remove(0);
             }
         }
-        flush(&mut acc, &job);
-    })
+    });
+    lines::pump(r, sink)
 }
 
 fn run_install(ids: Vec<String>, job: Arc<Mutex<Job>>) {
@@ -287,11 +260,12 @@ fn run_install(ids: Vec<String>, job: Arc<Mutex<Job>>) {
                 let h1 = c.stdout.take().map(|o| pump(o, job.clone()));
                 let h2 = c.stderr.take().map(|o| pump(o, job.clone()));
                 let code = c.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
-                if let Some(h) = h1 {
-                    let _ = h.join();
-                }
-                if let Some(h) = h2 {
-                    let _ = h.join();
+                // An installer that keeps the pipe open must not hold the job.
+                let deadline = std::time::Instant::now() + lines::LINGER;
+                for h in [h1, h2].into_iter().flatten() {
+                    if lines::settle(&h, deadline) {
+                        let _ = h.join();
+                    }
                 }
                 code
             }

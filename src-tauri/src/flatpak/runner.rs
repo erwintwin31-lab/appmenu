@@ -40,7 +40,8 @@ const DESKTOP_ENV: [&str; 14] = [
 
 const XDG_OPEN: [&str; 2] = ["/usr/bin/xdg-open", "/bin/xdg-open"];
 
-pub type Sink = Arc<dyn Fn(String) + Send + Sync>;
+pub use crate::lines::Sink;
+use crate::lines::{pump, settle, LINGER};
 
 pub struct Output {
     pub status: Option<i32>,
@@ -78,11 +79,6 @@ fn command_for(program: &Path, args: &[String]) -> Command {
     c
 }
 
-/// How long readers may keep going after the process itself has ended. A
-/// grandchild (a helper or a daemon the program started) can inherit the pipe and
-/// keep it open for minutes; the result must not wait for it.
-const LINGER: Duration = Duration::from_secs(2);
-
 /// Output of one stream, read in its own thread.
 struct Capped {
     handle: JoinHandle<()>,
@@ -100,17 +96,6 @@ impl Capped {
             .map(|mut d| std::mem::take(&mut *d))
             .unwrap_or_default()
     }
-}
-
-/// Waits until the thread has finished or `deadline` has passed; true if finished.
-fn settle<T>(handle: &JoinHandle<T>, deadline: Instant) -> bool {
-    while !handle.is_finished() {
-        if Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    true
 }
 
 fn read_capped<R: Read + Send + 'static>(mut r: R, max: usize) -> Capped {
@@ -192,35 +177,6 @@ fn capture(mut cmd: Command, name: &str, timeout: Duration, max: usize) -> Resul
         status: status?,
         stdout,
         stderr,
-    })
-}
-
-fn emit(line: &mut Vec<u8>, sink: &Sink) {
-    let text = String::from_utf8_lossy(line).trim().to_string();
-    line.clear();
-    if text.chars().count() > 1 && !text.contains(['█', '▒', '▓', '░']) {
-        (**sink)(text);
-    }
-}
-
-fn pump<R: Read + Send + 'static>(mut r: R, sink: Sink) -> JoinHandle<()> {
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 4096];
-        let mut line: Vec<u8> = Vec::new();
-        loop {
-            let n = match r.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            for &b in &buf[..n] {
-                if b == b'\n' || b == b'\r' {
-                    emit(&mut line, &sink);
-                } else if line.len() < 400 {
-                    line.push(b);
-                }
-            }
-        }
-        emit(&mut line, &sink);
     })
 }
 
@@ -362,24 +318,5 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
-    }
-
-    #[test]
-    fn lines_split_on_carriage_return_and_skip_progress_bars() {
-        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
-        let store = seen.clone();
-        let sink: Sink = Arc::new(move |l: String| store.lock().unwrap().push(l));
-        let data = "Installing 1/2\rbar █████\nOK\n".as_bytes().to_vec();
-        pump(Cursor::new(data), sink).join().unwrap();
-        assert_eq!(*seen.lock().unwrap(), ["Installing 1/2", "OK"]);
-    }
-
-    #[test]
-    fn overlong_lines_are_truncated() {
-        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
-        let store = seen.clone();
-        let sink: Sink = Arc::new(move |l: String| store.lock().unwrap().push(l));
-        pump(Cursor::new(vec![b'a'; 5_000]), sink).join().unwrap();
-        assert_eq!(seen.lock().unwrap()[0].len(), 400);
     }
 }
