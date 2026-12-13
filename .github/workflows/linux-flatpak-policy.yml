@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           core="$GITHUB_WORKSPACE/src-tauri/src/flatpak"
-          printf '#[path = "%s/id.rs"] mod id;\n#[path = "%s/policy.rs"] mod policy;\n#[path = "%s/runner.rs"] mod runner;\n' "$core" "$core" "$core" > "$RUNNER_TEMP/flatpak-policy-tests.rs"
+          printf '#[path = "%s/id.rs"] mod id;\n#[path = "%s/policy.rs"] mod policy;\n#[path = "%s/runner.rs"] mod runner;\n#[path = "%s/../lines.rs"] mod lines;\n' "$core" "$core" "$core" "$core" > "$RUNNER_TEMP/flatpak-policy-tests.rs"
           rustc --edition=2021 --crate-name flatpak_policy_tests --test "$RUNNER_TEMP/flatpak-policy-tests.rs" -o "$RUNNER_TEMP/flatpak-policy-tests"
       - name: Run policy, app ID and process-output regression tests
         shell: bash
