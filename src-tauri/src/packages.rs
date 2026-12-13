@@ -241,7 +241,10 @@ pub(crate) fn parse_table(lines: &[String]) -> Vec<Value> {
         Some(i) => i,
         None => return vec![],
     };
-    let ver_i = find_word(&header, "version");
+    // The headers are translated ("Version", "版本", ...); the version is the
+    // column right after the Id, which WinGet always prints in that order.
+    let ver_i = find_word(&header, "version")
+        .or_else(|| (id_i + 1..header.len()).find(|&i| header[i] != ' ' && header[i - 1] == ' '));
     let mut res = vec![];
     for l in lines.iter().skip(di + 1) {
         if res.len() >= 15 {
