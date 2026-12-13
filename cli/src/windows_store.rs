@@ -572,6 +572,7 @@ mod tests {
         let gui = crate::packages::parse_table(&lines(&table));
         assert_eq!(gui[0]["nm"], "微信");
         assert_eq!(gui[1]["id"], "Tencent.QQMusic");
+        assert_eq!(gui[1]["ver"], "20.43", "the version column is found without its English name");
     }
 
     #[test]
