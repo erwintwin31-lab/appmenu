@@ -27,6 +27,9 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 
 - [ ] Enable AUR in the store → open an AUR package → Install: **your** terminal opens with `paru -S …` (or `yay`), and the PKGBUILD was shown before
 - [ ] Updates → system update: the terminal opens with `paru -Syu` (or `sudo pacman -Syu`)
+- [ ] Native Beta: installing Flathub apps shows risk, license ("Proprietary · …" in orange) and up to 4 riskier permissions per app; "Install" stays disabled until the data has loaded and "I have checked the permissions and licenses." is ticked
+- [ ] Native Beta: after installing a single Flathub app, the finished dialog offers "Open {name}"; it closes the dialog and starts the app
+- [ ] Native Beta: "Install in terminal" on an AUR package first opens "Build … from the AUR?" with the PKGBUILD notes; "Open terminal" stays disabled until "I have read the PKGBUILD …" is ticked; "Show PKGBUILD" closes the dialog and expands the PKGBUILD on the detail page
 - [ ] Native Beta: open an AUR package (e.g. one with `sha256sums=('SKIP')`) → below the dependencies a "PKGBUILD" card shows the notes in the interface language (EN/DE/FR) and "Show PKGBUILD" expands the full text; with the network off the card shows "The PKGBUILD could not be loaded: …"
 - [ ] Native Beta: a Flathub app with screenshots (e.g. GIMP) shows them in a sideways strip above the description; going back and opening another app shows only its own screenshots
 - [ ] Native Beta detail pages: Flathub apps show "Original links" (Flathub page, homepage, …); a click opens your browser and shows "Opened the link in your browser." AUR packages show maintainer (or "Orphaned"), votes, popularity, build dependencies and the AUR page link; repo packages show installed size, packager and build date

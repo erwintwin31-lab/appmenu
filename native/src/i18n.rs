@@ -506,6 +506,13 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("detail.riskNote", "The rating is based on the Flatpak sandbox permissions. It is not a malware scan.", "Die Einstufung beruht auf den Sandbox-Berechtigungen von Flatpak. Sie ist keine Virenprüfung.", "L’évaluation repose sur les autorisations du bac à sable Flatpak. Ce n’est pas une analyse antivirus."),
     ("detail.licenseNote", "Appmenu installs the app directly from Flathub. The developer’s license applies; Appmenu does not redistribute files.", "Appmenu installiert die App direkt von Flathub. Es gilt die Lizenz des Entwicklers; Appmenu verteilt keine Dateien selbst.", "Appmenu installe l’app directement depuis Flathub. La licence du développeur s’applique ; Appmenu ne redistribue aucun fichier."),
     ("toast.linkOpened", "Opened the link in your browser.", "Der Link wurde im Browser geöffnet.", "Le lien a été ouvert dans le navigateur."),
+    ("modal.aurTitle", "Build {name} from the AUR?", "{name} aus dem AUR bauen?", "Construire {name} depuis l’AUR ?"),
+    ("modal.aurText", "{helper} opens in a terminal, shows the PKGBUILD again and asks for your sudo password. Close the terminal to cancel.", "{helper} öffnet sich in einem Terminal, zeigt das PKGBUILD noch einmal und fragt nach deinem sudo-Passwort. Zum Abbrechen das Terminal schließen.", "{helper} s’ouvre dans un terminal, affiche à nouveau le PKGBUILD et demande votre mot de passe sudo. Fermez le terminal pour annuler."),
+    ("modal.aurConfirm", "I have read the PKGBUILD and trust its source.", "Ich habe das PKGBUILD gelesen und vertraue der Quelle.", "J’ai lu le PKGBUILD et je fais confiance à sa source."),
+    ("act.openTerminal", "Open terminal", "Terminal öffnen", "Ouvrir le terminal"),
+    ("modal.confirmPerms", "I have checked the permissions and licenses.", "Ich habe Berechtigungen und Lizenzen geprüft.", "J’ai vérifié les autorisations et les licences."),
+    ("modal.permsUnknown", "Permissions: ?", "Berechtigungen: ?", "Autorisations : ?"),
+    ("job.openNow", "Open {name}", "{name} öffnen", "Ouvrir {name}"),
     ("err.noSession", "No graphical session found. Start the CLI separately.", "Keine grafische Sitzung erkannt. Die CLI separat starten.", "Aucune session graphique détectée. Lancez la CLI séparément."),
     ("err.noTerminal", "No supported terminal found.", "Kein unterstützter Terminalstarter gefunden.", "Aucun terminal pris en charge trouvé."),
 ];
