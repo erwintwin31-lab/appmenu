@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "src-tauri/**"
+      - "core/**"
       - "package.json"
       - "package-lock.json"
       - "scripts/**"

@@ -8,18 +8,23 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use tauri::{Manager, State};
 
+#[path = "../../core/ai.rs"]
 mod ai;
 #[cfg(target_os = "linux")]
 mod desktop_blur;
 #[cfg(target_os = "linux")]
 mod flatpak;
+#[path = "../../core/launcher.rs"]
 mod launcher;
+#[path = "../../core/lines.rs"]
 mod lines;
 mod native_ui;
+#[path = "../../core/packages.rs"]
 mod packages;
 #[cfg(target_os = "linux")]
 mod pacman;
 mod run_files;
+#[path = "../../core/safety.rs"]
 mod safety;
 mod terminal;
 #[cfg_attr(target_os = "linux", allow(dead_code))]

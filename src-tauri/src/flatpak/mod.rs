@@ -1,8 +1,13 @@
 //! Linux Flatpak store backend (Flathub). User installation only, never a shell.
+#[path = "../../../core/flatpak/catalog.rs"]
 pub(crate) mod catalog;
+#[path = "../../../core/flatpak/id.rs"]
 mod id;
+#[path = "../../../core/flatpak/parse.rs"]
 mod parse;
+#[path = "../../../core/flatpak/policy.rs"]
 mod policy;
+#[path = "../../../core/flatpak/runner.rs"]
 pub(crate) mod runner;
 
 use crate::safety::{running_as_root, InstallGuard};

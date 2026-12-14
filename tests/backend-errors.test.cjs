@@ -18,7 +18,7 @@ function rustSources(dir) {
 }
 
 test('every mapped message still exists in the backend and has catalog texts', () => {
-  const backend = rustSources(path.join(root, 'src-tauri/src')) + rustSources(path.join(root, 'cli/src'));
+  const backend = rustSources(path.join(root, 'core')) + rustSources(path.join(root, 'src-tauri/src')) + rustSources(path.join(root, 'cli/src'));
   for (const [text, key] of Object.entries(BACKEND_ERRORS)) {
     assert.ok(backend.includes(JSON.stringify(text)), `backend no longer says ${text}`);
     for (const code of Object.keys(catalogs)) assert.ok(key in catalogs[code].messages, `${code}:${key}`);

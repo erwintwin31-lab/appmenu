@@ -1,9 +1,13 @@
 //! Repo packages (CachyOS/Arch via pacman) and the AUR for the Linux store.
 //! Reading runs as the user. Repo installs/removals go through polkit (`pkexec`),
 //! AUR builds and full system updates run visibly in a terminal.
+#[path = "../../../core/pacman/aur.rs"]
 pub mod aur;
+#[path = "../../../core/pacman/categories.rs"]
 pub mod categories;
+#[path = "../../../core/pacman/exec.rs"]
 pub mod exec;
+#[path = "../../../core/pacman/parse.rs"]
 pub mod parse;
 
 use crate::flatpak::runner;
