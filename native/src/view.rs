@@ -932,6 +932,9 @@ fn store(s: &State, p: Pal) -> El<'_> {
         .align_y(Alignment::Center),
     ]
     .spacing(10);
+    if let Some(b) = system_banner(s, p) {
+        col = col.push(b);
+    }
     let mut chips = Row::new().spacing(8);
     for &sec in sections() {
         let on = s.store.results.is_none() && s.store.section == sec;
@@ -1516,6 +1519,76 @@ fn install_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String
         );
     }
     container(col).padding([0, 42]).into()
+}
+
+/// Store banner about the system, as in the desktop app: root, missing
+/// Flatpak (with a button for the repo package), Flathub setup.
+fn system_banner<'a>(s: &'a State, p: Pal) -> Option<El<'a>> {
+    if s.is_root() {
+        return Some(note(p, "bad", s.tr("store.root")));
+    }
+    if s.flatpak_missing() {
+        let pacman = s
+            .pkg_tools
+            .as_ref()
+            .and_then(|v| v.get("pacman"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if !pacman {
+            return Some(note(p, "warn", s.tr("store.noFlatpak")));
+        }
+        return Some(
+            container(
+                row![
+                    label(s.tr("store.flatpakMissing"), 13.5, p.text).width(Fill),
+                    primary(
+                        p,
+                        s.tr("store.installFlatpak"),
+                        Some(Message::InstallFlatpak)
+                    )
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
+            .padding([10, 14])
+            .width(Fill)
+            .style(th::note(p, "warn"))
+            .into(),
+        );
+    }
+    match &s.flathub_setup {
+        crate::FlathubSetup::Busy => Some(
+            container(spinner_text(p, s.tr("store.flathubBusy")))
+                .padding([12, 14])
+                .width(Fill)
+                .style(th::note(p, "info"))
+                .into(),
+        ),
+        crate::FlathubSetup::Failed(e) => Some(
+            container(
+                row![
+                    label(
+                        format!(
+                            "{} {}",
+                            s.tr("store.flathubFailed"),
+                            crate::i18n::backend(s.cfg.lang, e)
+                        ),
+                        13.5,
+                        p.text
+                    )
+                    .width(Fill),
+                    secondary(p, s.tr("act.retry"), Some(Message::FlathubSetup))
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
+            .padding([10, 14])
+            .width(Fill)
+            .style(th::note(p, "bad"))
+            .into(),
+        ),
+        crate::FlathubSetup::Idle => None,
+    }
 }
 
 /// Flathub screenshots in a sideways strip; a card with a spinner while one loads.
@@ -3149,6 +3222,9 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
             }
             if has(Source::Choco) {
                 c = c.push(note(p, "warn", s.tr("modal.installChoco")));
+            }
+            if s.elevated() {
+                c = c.push(note(p, "warn", s.tr("modal.elevated")));
             }
             let shown = if update { 12 } else { LIMIT };
             for a in list.iter().take(shown) {

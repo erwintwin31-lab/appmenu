@@ -27,6 +27,7 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 
 - [ ] Enable AUR in the store → open an AUR package → Install: **your** terminal opens with `paru -S …` (or `yay`), and the PKGBUILD was shown before
 - [ ] Updates → system update: the terminal opens with `paru -Syu` (or `sudo pacman -Syu`)
+- [ ] Native Beta, system status: without Flathub for your user (`flatpak remote-delete --user flathub`), opening the store shows "Setting up Flathub for your account …" and then loads apps. Without Flatpak, a banner offers "Install Flatpak" (terminal with `pacman -S flatpak`). Started with `sudo`, the store shows the root warning and refuses installs
 - [ ] Native Beta: installing Flathub apps shows risk, license ("Proprietary · …" in orange) and up to 4 riskier permissions per app; "Install" stays disabled until the data has loaded and "I have checked the permissions and licenses." is ticked
 - [ ] Native Beta: after installing a single Flathub app, the finished dialog offers "Open {name}"; it closes the dialog and starts the app
 - [ ] Native Beta: "Install in terminal" on an AUR package first opens "Build … from the AUR?" with the PKGBUILD notes; "Open terminal" stays disabled until "I have read the PKGBUILD …" is ticked; "Show PKGBUILD" closes the dialog and expands the PKGBUILD on the detail page

@@ -406,7 +406,7 @@ fn information(ctx: &Context) -> Result<Value> {
     ctx.check()?;
     let store = linux_store::status(ctx);
     let ready = store["flatpak"] == true && store["flathub"] == true;
-    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
+    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"root":safety::running_as_root(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
 }
 fn validate_query(q: &str) -> Result<&str> {
     let q = q.trim();
