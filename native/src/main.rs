@@ -263,6 +263,8 @@ pub enum Message {
     FlathubSetup,
     FlathubSetupDone(Result<Value, String>),
     InstallFlatpak,
+    /// Open the bundled appmenu-cli in a terminal (Linux).
+    OpenCli,
     /// Close the finished install job and start the app.
     JobLaunch,
     InstallInfo(String, Result<Value, String>),
@@ -1133,6 +1135,22 @@ impl State {
                 }
                 Err(e) => self.flathub_setup = FlathubSetup::Failed(e),
             },
+            Message::OpenCli => {
+                #[cfg(target_os = "linux")]
+                {
+                    if self.is_root() {
+                        self.toast(self.tr("store.root"));
+                    } else {
+                        match backend::cli_binary() {
+                            Some(cli) => {
+                                let cli = cli.to_string_lossy().into_owned();
+                                self.terminal(&[cli]);
+                            }
+                            None => self.toast(self.tr("err.cliMissing")),
+                        }
+                    }
+                }
+            }
             Message::InstallFlatpak => {
                 if let Some(a) = AppItem::from_value(
                     &serde_json::json!({"id": "pkg:extra/flatpak", "nm": "flatpak"}),

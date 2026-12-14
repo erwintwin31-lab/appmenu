@@ -329,12 +329,25 @@ fn header(s: &State, p: Pal) -> El<'_> {
     } else {
         space().width(0).into()
     };
+    // Linux: open the bundled CLI in a terminal, as in the desktop app.
+    let cli: El<'_> = if LINUX {
+        button(center(label("CLI", 12.5, p.mute).font(BOLD)))
+            .width(42)
+            .height(36)
+            .padding(0)
+            .style(th::icon_button(p))
+            .on_press(Message::OpenCli)
+            .into()
+    } else {
+        space().width(0).into()
+    };
     let bar = row![
         logo,
         sub,
         space::horizontal(),
         loc,
         ib(if s.light() { "circ" } else { "sun" }, Message::ToggleLight),
+        cli,
         ib("sl", Message::Nav(Page::Settings)),
     ]
     .spacing(14)

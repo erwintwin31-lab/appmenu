@@ -58,6 +58,24 @@ pub async fn open_link(url: String) -> Result<(), String> {
         .map_err(|_| "Backend stopped unexpectedly.".to_string())?
 }
 
+/// The appmenu-cli program shipped next to this app (packages and portable
+/// builds), else one found on PATH.
+#[cfg(target_os = "linux")]
+pub fn cli_binary() -> Option<std::path::PathBuf> {
+    let name = format!("appmenu-cli{}", std::env::consts::EXE_SUFFIX);
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(&name)))
+        .filter(|p| p.is_file());
+    sibling.or_else(|| {
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|d| d.join(&name))
+                .find(|p| p.is_file())
+        })
+    })
+}
+
 /// One update of a model download.
 #[derive(Debug, Clone)]
 pub enum PullEvent {
