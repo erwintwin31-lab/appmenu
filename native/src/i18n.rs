@@ -512,6 +512,7 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("act.openTerminal", "Open terminal", "Terminal öffnen", "Ouvrir le terminal"),
     ("modal.confirmPerms", "I have checked the permissions and licenses.", "Ich habe Berechtigungen und Lizenzen geprüft.", "J’ai vérifié les autorisations et les licences."),
     ("modal.permsUnknown", "Permissions: ?", "Berechtigungen: ?", "Autorisations : ?"),
+    ("job.openNow", "Open {name}", "{name} öffnen", "Ouvrir {name}"),
     ("err.noSession", "No graphical session found. Start the CLI separately.", "Keine grafische Sitzung erkannt. Die CLI separat starten.", "Aucune session graphique détectée. Lancez la CLI séparément."),
     ("err.noTerminal", "No supported terminal found.", "Kein unterstützter Terminalstarter gefunden.", "Aucun terminal pris en charge trouvé."),
 ];

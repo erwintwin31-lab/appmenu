@@ -3237,10 +3237,19 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                             format!("{} {}", s.tr("job.done"), sum)
                         },
                     ));
-                    c = c.push(row![
-                        space::horizontal(),
-                        primary(p, s.tr("act.done"), Some(close))
-                    ]);
+                    let mut r = row![space::horizontal()].spacing(10);
+                    if let Some(a) = &s.job_launch {
+                        r = r
+                            .push(secondary(p, s.tr("act.done"), Some(close)))
+                            .push(primary(
+                                p,
+                                s.trf("job.openNow", &[("name", &a.title)]),
+                                Some(Message::JobLaunch),
+                            ));
+                    } else {
+                        r = r.push(primary(p, s.tr("act.done"), Some(close)));
+                    }
+                    c = c.push(r);
                 }
                 Some(Err(e)) => {
                     c = c.push(note(p, "bad", s.tr("job.failed")));
