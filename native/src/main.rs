@@ -331,6 +331,10 @@ pub enum Message {
     /// Same for the tab bar (Nav::Bar / Nav::Bottom).
     TabWheel(f32),
     Key(keyboard::Key, keyboard::Modifiers),
+    /// Tab after checking the search field: (Shift held, search field focused).
+    TabKey(bool, bool),
+    /// Tab in the store search: the text goes to the AI Overview as a new conversation.
+    AskAiFromSearch,
     ShowKeys,
 }
 
@@ -1366,18 +1370,14 @@ impl State {
             }
             Message::Key(key, mods) => {
                 use keyboard::key::Named;
+                if key == keyboard::Key::Named(Named::Tab) && self.modal.is_none() {
+                    // Tab in the store search asks the AI; elsewhere it moves through the dock.
+                    let shift = mods.shift();
+                    return operation::is_focused(SEARCH_ID)
+                        .map(move |f| Message::TabKey(shift, f));
+                }
                 if self.cfg.nav == config::Nav::Dock && self.modal.is_none() {
                     match key.as_ref() {
-                        keyboard::Key::Named(Named::Tab) => {
-                            let i = dock_step(self.dock_focus, mods.shift());
-                            self.dock_focus = Some(i);
-                            // Keep the selected entry visible in a scrolled dock.
-                            let x = i as f32 / (DOCK.len() - 1) as f32;
-                            return operation::snap_to(
-                                DOCK_ID,
-                                operation::RelativeOffset { x, y: 0.0 },
-                            );
-                        }
                         keyboard::Key::Named(Named::Enter | Named::Space)
                             if self.dock_focus.is_some() =>
                         {
@@ -1399,6 +1399,28 @@ impl State {
                     keyboard::Key::Character("?") => self.open_modal(Modal::Keys),
                     _ => {}
                 }
+            }
+            Message::TabKey(shift, search_focused) => {
+                if search_focused && !shift && !self.store.query.trim().is_empty() {
+                    return self.update(Message::AskAiFromSearch);
+                }
+                if self.cfg.nav == config::Nav::Dock && self.modal.is_none() {
+                    let i = dock_step(self.dock_focus, shift);
+                    self.dock_focus = Some(i);
+                    // Keep the selected entry visible in a scrolled dock.
+                    let x = i as f32 / (DOCK.len() - 1) as f32;
+                    return operation::snap_to(DOCK_ID, operation::RelativeOffset { x, y: 0.0 });
+                }
+            }
+            Message::AskAiFromSearch => {
+                // Like the desktop app: a question from the store search starts a new conversation.
+                self.ai_q = self.store.query.trim().to_string();
+                self.ai_turns.clear();
+                self.ai_res = None;
+                self.ai_last_q.clear();
+                let open = self.go(Page::Ai, true);
+                let ask = self.update(Message::AiAsk);
+                return Task::batch([open, ask]);
             }
             Message::ShowKeys => self.open_modal(Modal::Keys),
             Message::OpenSearch => {
@@ -1770,6 +1792,33 @@ mod tests {
         // Once done, another model can be tried.
         let _ = s.update(Message::AiTest("qwen3:4b".into()));
         assert!(matches!(&s.ai_test, Some((m, None)) if m == "qwen3:4b"));
+    }
+
+    #[test]
+    fn tab_in_the_store_search_asks_the_ai() {
+        let (mut s, _) = State::boot();
+        s.cfg.nav = config::Nav::Dock;
+        // An earlier conversation is replaced, as in the desktop app.
+        s.ai_turns
+            .push(("old".into(), serde_json::json!({"ai": "ok"})));
+        s.store.query = "  photo editor ".into();
+        let _ = s.update(Message::TabKey(false, true));
+        assert!(matches!(s.page, Page::Ai));
+        assert!(s.ai_busy);
+        assert_eq!(s.ai_last_q, "photo editor");
+        assert!(s.ai_turns.is_empty());
+        assert!(s.dock_focus.is_none());
+
+        // Shift+Tab, an empty search or another focused field: the dock as before.
+        let _ = s.update(Message::TabKey(true, true));
+        assert_eq!(s.dock_focus, Some(DOCK.len() - 1));
+        s.dock_focus = None;
+        let _ = s.update(Message::TabKey(false, false));
+        assert_eq!(s.dock_focus, Some(0));
+        s.dock_focus = None;
+        s.store.query.clear();
+        let _ = s.update(Message::TabKey(false, true));
+        assert_eq!(s.dock_focus, Some(0));
     }
 
     #[test]

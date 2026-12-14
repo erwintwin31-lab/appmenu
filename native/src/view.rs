@@ -924,6 +924,8 @@ fn store(s: &State, p: Pal) -> El<'_> {
         row![
             kbd(p, "Enter"),
             label(s.tr("keys.search"), 12.5, p.mute),
+            kbd(p, "Tab"),
+            label(s.tr("keys.tab"), 12.5, p.mute),
             kbd(p, "Ctrl K")
         ]
         .spacing(6)
@@ -1591,7 +1593,10 @@ fn ai(s: &State, p: Pal) -> El<'_> {
     for (q, v) in &s.ai_turns {
         col = col.push(eye(p, q.clone())).push(ai_answer(s, p, v));
     }
-    if !s.ai_turns.is_empty() && !s.ai_last_q.is_empty() {
+    // The question above its answer (also when it came from the store search
+    // with Tab and so never stood in the field), as in the desktop app.
+    let current = !s.ai_turns.is_empty() || s.ai_busy || s.ai_res.is_some();
+    if current && !s.ai_last_q.is_empty() {
         col = col.push(eye(p, s.ai_last_q.clone()));
     }
     col = col.push(ai_result(s, p));
@@ -2977,6 +2982,7 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                 line("Enter", s.tr("keys.search")),
                 line("Esc", s.tr("keys.back")),
                 line("?", s.tr("keys.help")),
+                line("Tab", s.tr("keys.tabAi")),
                 line("Tab", s.tr("keys.dock")),
                 row![
                     space::horizontal(),

@@ -356,6 +356,12 @@ const T: &[(&str, &str, &str, &str)] = &[
         "Dock : choisir une entrée, l’ouvrir avec Entrée",
     ),
     ("keys.tab", "AI Overview", "AI Overview", "AI Overview"),
+    (
+        "keys.tabAi",
+        "In the search field: ask the AI Overview",
+        "Im Suchfeld: die AI Overview fragen",
+        "Dans le champ de recherche : demander à l’AI Overview",
+    ),
     ("foot.left", "Appmenu · Native Beta", "Appmenu · Native Beta", "Appmenu · Bêta native"),
     ("foot.mid", "Search  Ctrl K  ·  Help  ?", "Suchen  Strg K  ·  Hilfe  ?", "Rechercher  Ctrl K  ·  Aide  ?"),
     ("status.local", "Local · {user}", "Lokal · {user}", "Local · {user}"),
