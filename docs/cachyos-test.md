@@ -27,6 +27,7 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 
 - [ ] Enable AUR in the store → open an AUR package → Install: **your** terminal opens with `paru -S …` (or `yay`), and the PKGBUILD was shown before
 - [ ] Updates → system update: the terminal opens with `paru -Syu` (or `sudo pacman -Syu`)
+- [ ] Native Beta: open an AUR package (e.g. one with `sha256sums=('SKIP')`) → below the dependencies a "PKGBUILD" card shows the notes in the interface language (EN/DE/FR) and "Show PKGBUILD" expands the full text; with the network off the card shows "The PKGBUILD could not be loaded: …"
 - [ ] Optional: with a terminal that is not in the list, the app shows an understandable error
 
 ## 3. Same app from several sources (new, A3)

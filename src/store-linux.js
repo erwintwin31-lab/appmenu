@@ -689,10 +689,10 @@
     ? `<div class="ls-deps">${arr.slice(0, max).map(x => `<code>${esc(x)}</code>`).join('')}${arr.length > max ? `<span class="mute">+${arr.length - max}</span>` : ''}</div>`
     : '<div class="mute">–</div>';
   function pkgbuildPanel(info) {
-    if (info.pkgbuildError) return `<h3 class="ls-h3">${t('pkgbuild')}</h3><div class="warn">${t('pkgbuildError', {e: esc(info.pkgbuildError)})}</div>`;
+    if (info.pkgbuildError) return `<h3 class="ls-h3">${t('pkgbuild')}</h3><div class="warn">${t('pkgbuildError', {e: esc(bt(info.pkgbuildError))})}</div>`;
     const notes = info.notes || [];
     return `<h3 class="ls-h3">${t('pkgbuild')}</h3><div class="ls-panel"><b style="font-size:13px">${t('pkgbuildNotes')}</b>
-      ${notes.length ? notes.map(n => `<div class="ls-perm"><span class="ls-dot r1"></span><span>${esc(n)}</span></div>`).join('') : `<div class="mute" style="font-size:13px;margin-top:6px">${t('pkgbuildNone')}</div>`}
+      ${notes.length ? notes.map(n => `<div class="ls-perm"><span class="ls-dot r1"></span><span>${esc(bt(n))}</span></div>`).join('') : `<div class="mute" style="font-size:13px;margin-top:6px">${t('pkgbuildNone')}</div>`}
       <details class="ls-pkgbuild"${L.openPkgbuild === info.id ? ' open' : ''}><summary>${t('pkgbuildShow')}</summary><pre>${esc(info.pkgbuild || '')}</pre></details></div>`;
   }
   function pkgView() {

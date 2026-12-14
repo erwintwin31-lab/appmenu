@@ -44,6 +44,7 @@ test('known messages follow the UI language; unknown text and raw output stay as
   assert.equal(translateBackend(null, 'Interner Fehler.'), 'Interner Fehler.');
   i18n.setLocale('en');
   assert.equal(translateBackend(i18n, 'Zeitlimit überschritten.'), 'Time limit exceeded.');
+  assert.equal(translateBackend(i18n, 'prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)'), 'skips the checksum for at least one source (SKIP)');
   assert.equal(translateBackend(i18n, 'Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.'), 'Time limit reached. Installers that already started may keep running; nothing is rolled back.');
 });
 
