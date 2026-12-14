@@ -3169,6 +3169,72 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
             }
             c
         }
+        Modal::Aur { item, ok } => {
+            let helper = if crate::which("paru") { "paru" } else { "yay" };
+            let mut c = column![
+                label(
+                    s.trf("modal.aurTitle", &[("name", &item.name)]),
+                    17.0,
+                    p.text
+                )
+                .font(BOLD),
+                label(s.trf("modal.aurText", &[("helper", helper)]), 13.5, p.mute),
+            ]
+            .spacing(12);
+            // Notes on the PKGBUILD from the open detail page, in the interface language.
+            let notes: Vec<String> = s
+                .detail
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|v| v.get("notes"))
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(Value::as_str)
+                        .take(5)
+                        .map(|n| crate::i18n::backend(s.cfg.lang, n))
+                        .collect()
+                })
+                .unwrap_or_default();
+            for n in notes {
+                c = c.push(
+                    row![
+                        container(space())
+                            .width(10)
+                            .height(10)
+                            .style(th::dot(th::hex("#e05264"))),
+                        label(n, 13.0, p.text)
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                );
+            }
+            c.push(note(p, "warn", s.tr("detail.aurWarn")))
+                .push(
+                    row![
+                        checkbox(p, *ok, Message::AurConfirmToggle),
+                        button(label(s.tr("modal.aurConfirm"), 13.5, p.text))
+                            .padding(0)
+                            .style(th::link(p))
+                            .on_press(Message::AurConfirmToggle)
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                )
+                .push(
+                    row![
+                        secondary(p, s.tr("act.cancel"), Some(close.clone())),
+                        space::horizontal(),
+                        secondary(
+                            p,
+                            s.tr("detail.pkgbuildShow"),
+                            Some(Message::AurShowPkgbuild)
+                        ),
+                        primary(p, s.tr("act.openTerminal"), ok.then_some(Message::Confirm))
+                    ]
+                    .spacing(10),
+                )
+        }
         Modal::Partial => column![
             label(s.tr("partial.title"), 17.0, p.text).font(BOLD),
             label(s.tr("partial.text"), 13.5, p.mute),

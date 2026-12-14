@@ -733,7 +733,7 @@
   function drawPkgDialog() {
     if (!pdlg) return;
     const id = pdlg.id, aur = isAur(id), d = L.det[id], name = pkgName(id), ready = d && !d.loading && !d.error;
-    const notes = ready && aur ? (d.notes || []).slice(0, 5).map(n => `<div class="ls-perm" style="padding:3px 0;border:0"><span class="ls-dot r1"></span><span>${esc(n)}</span></div>`).join('') : '';
+    const notes = ready && aur ? (d.notes || []).slice(0, 5).map(n => `<div class="ls-perm" style="padding:3px 0;border:0"><span class="ls-dot r1"></span><span>${esc(bt(n))}</span></div>`).join('') : '';
     const size = ready && !aur && d.downloadSize ? `<div class="ls-dev">${esc(t('pkgDownload'))}: ${esc(d.downloadSize)} · ${esc(t('pkgInstalledSize'))}: ${esc(d.installedSize || '?')}</div>` : '';
     const row = !d || d.loading ? '<span class="spin"></span>' : d.error ? `<div class="bad">${esc(d.error)}</div>`
       : `<div class="ls-card"><div class="ls-icon ls-pkgicon">${ic(aur ? 'term' : 'pkg', 22)}</div><div class="ls-meta"><b>${esc(name)}</b><div class="ls-dev">${esc(d.version || '')}</div>${size}${tags(Object.assign({id}, d), true)}${notes}</div></div>`;

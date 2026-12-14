@@ -227,6 +227,11 @@ pub enum Modal {
     Keys,
     /// Pending system updates: a single repo install would be a partial upgrade.
     Partial,
+    /// Building an AUR package: confirm having read the PKGBUILD first.
+    Aur {
+        item: AppItem,
+        ok: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -243,6 +248,9 @@ pub enum Message {
     Open(Box<AppItem>),
     Detail(String, Result<Value, String>),
     TogglePkgbuild,
+    AurConfirmToggle,
+    /// Close the AUR dialog and show the PKGBUILD on the detail page.
+    AurShowPkgbuild,
     /// An https link from the detail data, opened in the browser.
     OpenLink(String),
     LinkOpened(Result<(), String>),
@@ -874,6 +882,15 @@ impl State {
                 }
             }
             Message::TogglePkgbuild => self.pkgbuild_open = !self.pkgbuild_open,
+            Message::AurConfirmToggle => {
+                if let Some(Modal::Aur { ok, .. }) = &mut self.modal {
+                    *ok = !*ok;
+                }
+            }
+            Message::AurShowPkgbuild => {
+                self.modal = None;
+                self.pkgbuild_open = true;
+            }
             Message::OpenLink(url) => {
                 return Task::perform(backend::open_link(url), Message::LinkOpened);
             }
@@ -992,6 +1009,11 @@ impl State {
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call_chain(update_cmds(&list)), Message::JobDone);
                 }
+                Some(Modal::Aur { item, ok: true }) => {
+                    self.modal = None;
+                    return self.terminal_pkg(item);
+                }
+                Some(Modal::Aur { ok: false, .. }) => {}
                 Some(Modal::Remove(a)) => {
                     let title = self.trf("modal.removeTitle", &[("name", &a.title)]);
                     self.open_modal(Modal::Job { title, done: None });
@@ -1043,7 +1065,13 @@ impl State {
                 Ok(_) => self.toast(self.trf("toast.launched", &[("name", &name)])),
                 Err(e) => self.toast(e),
             },
-            Message::Terminal(a) => return self.terminal_pkg(a),
+            Message::Terminal(a) => {
+                if a.source == Source::Aur && !a.installed {
+                    self.open_modal(Modal::Aur { item: a, ok: false });
+                } else {
+                    return self.terminal_pkg(a);
+                }
+            }
             Message::PkgChecked(a, pending) => {
                 if pending {
                     self.open_modal(Modal::Partial);
@@ -1590,7 +1618,7 @@ impl State {
     }
 }
 
-fn which(bin: &str) -> bool {
+pub fn which(bin: &str) -> bool {
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
         .unwrap_or(false)
@@ -1871,6 +1899,36 @@ mod tests {
             !s.icons.contains_key("https://dl.flathub.org/media/a.png"),
             "a late answer for a left page is dropped"
         );
+    }
+
+    #[test]
+    fn aur_install_asks_to_confirm_the_pkgbuild_first() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "aur:spotify", "nm": "spotify"}),
+            Source::Aur,
+        )
+        .unwrap();
+        let _ = s.update(Message::Open(Box::new(a.clone())));
+        let detail =
+            serde_json::json!({"name": "spotify", "notes": ["ruft sudo auf"], "pkgbuild": "x"});
+        let _ = s.update(Message::Detail(a.id.clone(), Ok(detail)));
+        let _ = s.update(Message::Terminal(a.clone()));
+        assert!(matches!(s.modal, Some(Modal::Aur { ok: false, .. })));
+        for lang in i18n::Lang::ALL {
+            s.cfg.lang = lang;
+            let _ = crate::view::view(&s);
+        }
+        let _ = s.update(Message::Confirm);
+        assert!(
+            matches!(s.modal, Some(Modal::Aur { ok: false, .. })),
+            "nothing runs before the box is ticked"
+        );
+        let _ = s.update(Message::AurConfirmToggle);
+        assert!(matches!(s.modal, Some(Modal::Aur { ok: true, .. })));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::AurShowPkgbuild);
+        assert!(s.modal.is_none() && s.pkgbuild_open);
     }
 
     #[test]
