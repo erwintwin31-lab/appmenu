@@ -243,6 +243,9 @@ pub enum Message {
     Open(Box<AppItem>),
     Detail(String, Result<Value, String>),
     TogglePkgbuild,
+    /// An https link from the detail data, opened in the browser.
+    OpenLink(String),
+    LinkOpened(Result<(), String>),
     OpenTag(TagKind, String),
     /// Request number, append, result. Answers to an older request are dropped.
     TagLoaded(u64, bool, Result<Value, String>),
@@ -824,6 +827,13 @@ impl State {
                 }
             }
             Message::TogglePkgbuild => self.pkgbuild_open = !self.pkgbuild_open,
+            Message::OpenLink(url) => {
+                return Task::perform(backend::open_link(url), Message::LinkOpened);
+            }
+            Message::LinkOpened(r) => match r {
+                Ok(()) => self.toast(self.tr("toast.linkOpened")),
+                Err(e) => self.toast(i18n::backend(self.cfg.lang, &e)),
+            },
             Message::OpenTag(kind, name) => {
                 self.tag = TagState {
                     loading: true,
@@ -1711,7 +1721,10 @@ mod tests {
         let detail = serde_json::json!({
             "name": "spotify",
             "notes": ["ruft sudo auf", "prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)"],
-            "pkgbuild": "pkgname=spotify\nsha256sums=('SKIP')"
+            "pkgbuild": "pkgname=spotify\nsha256sums=('SKIP')",
+            "orphan": true, "votes": 4000, "popularity": 9.5,
+            "makedepends": ["git"], "optional": ["ffmpeg"],
+            "homepage": "https://www.spotify.com", "aurPage": "https://aur.archlinux.org/packages/spotify"
         });
         let _ = s.update(Message::Detail(a.id.clone(), Ok(detail)));
         assert!(!s.pkgbuild_open);
@@ -1728,6 +1741,32 @@ mod tests {
             crate::i18n::backend(i18n::Lang::En, "ruft sudo auf"),
             "calls sudo"
         );
+    }
+
+    #[test]
+    fn flathub_detail_shows_links_facts_and_end_of_life() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "org.gimp.GIMP", "nm": "GIMP"}),
+            Source::Flathub,
+        )
+        .unwrap();
+        let _ = s.update(Message::Open(Box::new(a.clone())));
+        let detail = serde_json::json!({
+            "name": "GIMP", "eol": true, "risk": 1, "permissions": [],
+            "flathubPage": "https://flathub.org/apps/org.gimp.GIMP",
+            "homepage": "https://www.gimp.org", "bugtracker": "http://not-https.example",
+            "donation": ""
+        });
+        let _ = s.update(Message::Detail(a.id, Ok(detail)));
+        for lang in i18n::Lang::ALL {
+            s.cfg.lang = lang;
+            let _ = crate::view::view(&s);
+        }
+        let _ = s.update(Message::LinkOpened(Err("Ungültiger Link.".into())));
+        assert_eq!(s.toast.as_deref(), Some("Ungültiger Link."));
+        let _ = s.update(Message::LinkOpened(Ok(())));
+        assert_eq!(s.toast.as_deref(), Some(s.tr("toast.linkOpened").as_str()));
     }
 
     #[test]
