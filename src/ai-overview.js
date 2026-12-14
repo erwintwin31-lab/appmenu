@@ -259,7 +259,7 @@
       h += `<div class="mute" style="margin:6px 0 0">${esc(tr('ai.alternative', {model: alt.model}))}</div>` + pullOffer(alt);
     }
     h += pullState();
-    const testable = used && A.models.includes(used) ? used : rec && rec.installed && A.models.includes(rec.model) ? rec.model : '';
+    const testable = used && A.models.includes(used) ? used : rec && rec.installed && A.models.includes(rec.model) ? rec.model : A.models[0] || '';
     h += `<div class="bar" style="margin-top:10px"><button class="btn g2" data-ai-hw onclick="aiHardware()" ${A.hwBusy ? 'disabled' : ''}>${A.hwBusy ? '<span class="spin"></span>' : ''}${esc(tr('ai.checkHw'))}</button>`;
     if (testable) h += `<button class="btn g2" data-ai-test onclick="aiTest(${esc(JSON.stringify(testable))})" ${A.test && A.test.busy ? 'disabled' : ''}>${esc(tr('ai.test', {model: testable}))}</button>`;
     h += '</div>' + testResult() + hardware();

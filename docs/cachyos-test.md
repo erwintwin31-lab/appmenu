@@ -66,6 +66,8 @@ scripts/measure-ui.sh src-tauri/target/release/appmenu native/target/release/app
 
 Needs Ollama (`sudo pacman -S ollama`, or `ollama-rocm` / `ollama-cuda` for the GPU, then `systemctl start ollama`). Start without any model installed (`ollama list` is empty).
 
+To click through every state first without a real model, stop Ollama and run `python3 scripts/fake-ollama.py --models qwen3:0.6b`. It answers like Ollama on the same port. Downloads take 12 s (`--pull-seconds`) and can fail on purpose (`--fail-pull qwen3:4b`). Each answer has one backed statement per source, one statement that gets dropped and one passage that gets rejected. It shows the interface, not answer quality.
+
 - [ ] AI Overview, "Suggestion for this PC": the button "Download qwen3:1.7b (about 1.4 GB)" appears; clicking it first asks with the size, nothing loads before you confirm
 - [ ] Confirm: the progress bar shows percent and MB; afterwards "qwen3:1.7b is installed", the model list reloads and `ollama list` shows the model
 - [ ] Start another download and press Cancel: the message says it stopped; starting again continues from where it stopped instead of starting over
@@ -74,6 +76,8 @@ Needs Ollama (`sudo pacman -S ollama`, or `ollama-rocm` / `ollama-cuda` for the 
 - [ ] Check two or three statements against the app's store description: each one says only what the quoted passage says
 - [ ] Ask a follow-up ("which one is free?"): the first round stays visible, the field says "Follow-up about …", the answer again only cites the first question's apps. "New conversation" clears everything
 - [ ] Native beta: the same download (with Cancel), follow-up and "New conversation"
+- [ ] Native beta: "Check my hardware" lists CPU threads, RAM and each graphics adapter with its VRAM; on a strong device the optional larger model appears with its own download button
+- [ ] Native beta: "Test …" shows "… answered in n s" for an installed model; without the recommended model it tests the first installed one
 - [ ] CLI: `appmenu-cli ai pull qwen3:0.6b` shows progress, Ctrl+C stops it; `appmenu-cli ai pull llama3:70b` is refused
 
 ## 8. General

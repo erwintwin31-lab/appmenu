@@ -1669,34 +1669,82 @@ fn ai(s: &State, p: Pal) -> El<'_> {
             ));
         }
         let ollama = matches!(res.first(), Some(Ok(_)));
-        let size = v.get("download_mb").and_then(Value::as_u64);
         if let Some((name, progress, _)) = &s.ai_pull {
             rec = rec.push(pull_progress(s, p, name, progress));
-        } else if let (true, true, Some(mb)) = (missing, ollama, size) {
-            let size = download_size(mb, s.cfg.lang);
-            let vars = [("model", model.as_str()), ("size", size.as_str())];
-            if s.ai_pull_ask.as_deref() == Some(model.as_str()) {
-                rec = rec.push(label(s.trf("ai.downloadConfirm", &vars), 13.0, p.text));
-                rec = rec.push(
-                    row![
-                        primary(
-                            p,
-                            s.tr("ai.downloadStart"),
-                            Some(Message::AiPull(model.clone()))
-                        ),
-                        secondary(p, s.tr("act.cancel"), Some(Message::AiPullAsk(None))),
-                    ]
-                    .spacing(10),
-                );
-            } else {
-                rec = rec.push(secondary(
-                    p,
-                    s.trf("ai.downloadBtn", &vars),
-                    Some(Message::AiPullAsk(Some(model.clone()))),
-                ));
+        } else if let Some(offer) = pull_offer(s, p, v, ollama) {
+            rec = rec.push(offer);
+        }
+        // The backend's reason is a fixed English sentence; show it in the UI language.
+        if !g("reason").is_empty() {
+            rec = rec.push(label(s.tr("ai.recReason"), 13.0, p.mute));
+        }
+        // The optional larger model, offered on strong devices after the hardware check.
+        let alternatives = v
+            .get("alternatives")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for alt in &alternatives {
+            let name = alt.get("model").and_then(Value::as_str).unwrap_or_default();
+            if name.is_empty() {
+                continue;
+            }
+            rec = rec.push(label(
+                s.trf("ai.alternative", &[("model", name)]),
+                13.0,
+                p.mute,
+            ));
+            if s.ai_pull.is_none() {
+                if let Some(offer) = pull_offer(s, p, alt, ollama) {
+                    rec = rec.push(offer);
+                }
             }
         }
-        rec = rec.push(label(g("reason"), 13.0, p.mute));
+        if let Some(hw) = &s.ai_hw {
+            rec = rec.push(hardware_info(s, p, hw));
+        }
+        // Trial answer for the model of the last answer, else the recommendation
+        // if installed, else the first installed model.
+        let installed: Vec<String> = match res.first() {
+            Some(Ok(m)) => m
+                .get("models")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|m| m.get("name").and_then(Value::as_str).or_else(|| m.as_str()))
+                .map(str::to_string)
+                .collect(),
+            _ => Vec::new(),
+        };
+        let used = match &s.ai_res {
+            Some(Ok(r)) => r.get("model").and_then(Value::as_str).map(str::to_string),
+            _ => None,
+        };
+        let testable = used
+            .filter(|m| installed.contains(m))
+            .or_else(|| (!model.is_empty() && installed.contains(&model)).then(|| model.clone()))
+            .or_else(|| installed.first().cloned());
+        let testing = matches!(s.ai_test, Some((_, None)));
+        let mut bar = row![secondary(
+            p,
+            s.tr("ai.checkHw"),
+            (!s.ai_hw_busy).then_some(Message::AiHardware)
+        )]
+        .spacing(10);
+        if let Some(t) = &testable {
+            bar = bar.push(secondary(
+                p,
+                s.trf("ai.test", &[("model", t)]),
+                (!testing).then(|| Message::AiTest(t.clone())),
+            ));
+        }
+        rec = rec.push(bar);
+        if s.ai_hw_busy {
+            rec = rec.push(spinner_text(p, s.tr("ai.checkHw")));
+        }
+        if let Some(t) = test_result(s, p) {
+            rec = rec.push(t);
+        }
         col = col.push(
             container(rec)
                 .padding(16)
@@ -1705,6 +1753,126 @@ fn ai(s: &State, p: Pal) -> El<'_> {
         );
     }
     col.into()
+}
+
+/// "Download …" for a recommended model that is not installed, then the
+/// question with its size. Needs a running Ollama and a size the backend
+/// offers (`download_mb`), so only models Appmenu allows can be pulled.
+fn pull_offer<'a>(s: &State, p: Pal, m: &Value, ollama: bool) -> Option<El<'a>> {
+    let model = m.get("model").and_then(Value::as_str).unwrap_or_default();
+    let installed = m.get("installed").and_then(Value::as_bool) == Some(true);
+    let mb = m.get("download_mb").and_then(Value::as_u64)?;
+    if model.is_empty() || installed || !ollama {
+        return None;
+    }
+    let size = download_size(mb, s.cfg.lang);
+    let vars = [("model", model), ("size", size.as_str())];
+    if s.ai_pull_ask.as_deref() == Some(model) {
+        return Some(
+            column![
+                label(s.trf("ai.downloadConfirm", &vars), 13.0, p.text),
+                row![
+                    primary(
+                        p,
+                        s.tr("ai.downloadStart"),
+                        Some(Message::AiPull(model.to_string()))
+                    ),
+                    secondary(p, s.tr("act.cancel"), Some(Message::AiPullAsk(None))),
+                ]
+                .spacing(10)
+            ]
+            .spacing(8)
+            .into(),
+        );
+    }
+    Some(secondary(
+        p,
+        s.trf("ai.downloadBtn", &vars),
+        Some(Message::AiPullAsk(Some(model.to_string()))),
+    ))
+}
+
+/// What "Check my hardware" found: CPU threads, RAM, each graphics adapter.
+fn hardware_info<'a>(s: &State, p: Pal, hw: &Result<Value, String>) -> El<'a> {
+    let Ok(hw) = hw else {
+        return column![].into();
+    };
+    let n = |k: &str| hw.get(k).and_then(Value::as_u64);
+    let mut c = column![label(s.tr("ai.hwTitle"), 13.5, p.text).font(BOLD)].spacing(4);
+    if let Some(t) = n("cpu_threads") {
+        c = c.push(label(
+            s.trf("ai.hwCpu", &[("n", &t.to_string())]),
+            13.0,
+            p.text,
+        ));
+    }
+    if let (Some(free), Some(total)) = (n("ram_available_mb"), n("ram_total_mb")) {
+        c = c.push(label(
+            s.trf(
+                "ai.hwRam",
+                &[("free", &free.to_string()), ("total", &total.to_string())],
+            ),
+            13.0,
+            p.text,
+        ));
+    }
+    let gpus = hw
+        .get("gpus")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if gpus.is_empty() {
+        c = c.push(label(s.tr("ai.hwNoGpu"), 13.0, p.text));
+    }
+    for g in &gpus {
+        let name = g.get("name").and_then(Value::as_str).unwrap_or("?");
+        let mut line = name.to_string();
+        if let Some(d) = g
+            .get("driver")
+            .and_then(Value::as_str)
+            .filter(|d| !d.is_empty())
+        {
+            line.push_str(&format!(" · {d}"));
+        }
+        let vram = match g.get("vram_mb").and_then(Value::as_u64) {
+            Some(mb) => s.trf("ai.hwVram", &[("mb", &mb.to_string())]),
+            None => s.tr("ai.hwVramUnknown"),
+        };
+        c = c.push(label(format!("{line} · {vram}"), 13.0, p.text));
+    }
+    c.push(label(s.tr("ai.hwNote"), 12.5, p.mute)).into()
+}
+
+/// The trial answer: running, answered in n seconds, empty, or failed.
+fn test_result<'a>(s: &State, p: Pal) -> Option<El<'a>> {
+    let (model, result) = s.ai_test.as_ref()?;
+    Some(match result {
+        None => spinner_text(p, s.trf("ai.testing", &[("model", model)])),
+        Some(Ok(v)) => {
+            let ms = v.get("ms").and_then(Value::as_u64).unwrap_or(0);
+            let secs = format!("{:.1}", ms as f64 / 1000.0);
+            let secs = if s.cfg.lang.key() == "en" {
+                secs
+            } else {
+                secs.replace('.', ",")
+            };
+            let ok = v.get("ok").and_then(Value::as_bool) == Some(true);
+            let (kind, key) = if ok {
+                ("ok", "ai.testOk")
+            } else {
+                ("warn", "ai.testEmpty")
+            };
+            note(p, kind, s.trf(key, &[("model", model), ("s", &secs)]))
+        }
+        Some(Err(e)) => note(
+            p,
+            "bad",
+            s.trf(
+                "ai.testFailed",
+                &[("error", &crate::i18n::backend(s.cfg.lang, e))],
+            ),
+        ),
+    })
 }
 
 /// "1.4 GB" / "1,4 GB" from the approximate size in MB.
