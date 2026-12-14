@@ -432,6 +432,8 @@ pub struct State {
     pub run_last: Option<(String, Result<String, String>)>,
     pub settings_tab: SettingsTab,
     pub icons: HashMap<String, Option<image::Handle>>,
+    /// Screenshot URLs of the open detail page (their images live in `icons`).
+    pub shots: Vec<String>,
     pub width: f32,
     pub user: String,
     /// Dock entry selected with the keyboard (iced buttons take no focus).
@@ -500,6 +502,7 @@ impl State {
             run_last: None,
             settings_tab: SettingsTab::default(),
             icons: HashMap::new(),
+            shots: Vec::new(),
             width: 1190.0,
             user: format!("{user} @ {}", hostname()),
             dock_focus: None,
@@ -621,6 +624,37 @@ impl State {
             _ => Task::none(),
         };
         Task::batch([scroll, load])
+    }
+
+    /// Loads the Flathub screenshots of a detail answer (at most 8, https from dl.flathub.org).
+    fn shot_tasks(&mut self, r: &Result<Value, String>) -> Task<Message> {
+        let urls: Vec<String> = r
+            .as_ref()
+            .ok()
+            .and_then(|v| v.get("screenshots"))
+            .and_then(Value::as_array)
+            .map(|l| {
+                l.iter()
+                    .filter_map(Value::as_str)
+                    .filter(|u| u.starts_with("https://dl.flathub.org/"))
+                    .take(8)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut tasks = Vec::new();
+        for url in urls {
+            if self.shots.contains(&url) {
+                continue;
+            }
+            self.shots.push(url.clone());
+            self.icons.insert(url.clone(), None);
+            let key = url.clone();
+            tasks.push(Task::perform(backend::screenshot(url), move |r| {
+                Message::Icon(key.clone(), r.ok())
+            }));
+        }
+        Task::batch(tasks)
     }
 
     fn icon_tasks<'a>(&mut self, items: impl IntoIterator<Item = &'a AppItem>) -> Task<Message> {
@@ -797,11 +831,22 @@ impl State {
                 return Task::batch([t, self.go(Page::Store, false)]);
             }
             Message::Icon(url, bytes) => {
-                self.icons.insert(url, bytes.map(image::Handle::from_bytes));
+                // Only answers that are still wanted: screenshots of a page
+                // that was left in the meantime are dropped.
+                if bytes.is_none() && self.shots.contains(&url) {
+                    // A screenshot that failed leaves no empty card behind.
+                    self.shots.retain(|u| *u != url);
+                    self.icons.remove(&url);
+                } else if let Some(slot) = self.icons.get_mut(&url) {
+                    *slot = bytes.map(image::Handle::from_bytes);
+                }
             }
             Message::Open(a) => {
                 self.detail = None;
                 self.pkgbuild_open = false;
+                for url in self.shots.drain(..) {
+                    self.icons.remove(&url);
+                }
                 let id = a.id.clone();
                 let cmd = Self::detail_args(&a);
                 let t = self.go(Page::App(a), true);
@@ -812,6 +857,7 @@ impl State {
             }
             Message::Detail(id, r) => {
                 if matches!(&self.page, Page::App(a) if a.id == id) {
+                    let shots = self.shot_tasks(&r);
                     if let Ok(v) = &r {
                         if let Some(u) = v.get("icon").and_then(Value::as_str) {
                             let a = AppItem::from_value(
@@ -820,10 +866,11 @@ impl State {
                             );
                             let t = self.icon_tasks(a.iter());
                             self.detail = Some(r);
-                            return t;
+                            return Task::batch([t, shots]);
                         }
                     }
                     self.detail = Some(r);
+                    return shots;
                 }
             }
             Message::TogglePkgbuild => self.pkgbuild_open = !self.pkgbuild_open,
@@ -1767,6 +1814,63 @@ mod tests {
         assert_eq!(s.toast.as_deref(), Some("Ungültiger Link."));
         let _ = s.update(Message::LinkOpened(Ok(())));
         assert_eq!(s.toast.as_deref(), Some(s.tr("toast.linkOpened").as_str()));
+    }
+
+    #[test]
+    fn screenshots_load_once_and_are_dropped_with_the_page() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "org.gimp.GIMP", "nm": "GIMP"}),
+            Source::Flathub,
+        )
+        .unwrap();
+        let _ = s.update(Message::Open(Box::new(a.clone())));
+        let detail = serde_json::json!({"name": "GIMP", "screenshots": [
+            "https://dl.flathub.org/media/a.png",
+            "https://dl.flathub.org/media/b.png",
+            "https://evil.example/c.png"
+        ]});
+        let _ = s.update(Message::Detail(a.id.clone(), Ok(detail)));
+        assert_eq!(s.shots.len(), 2, "only Flathub media hosts");
+        let _ = crate::view::view(&s);
+        let png = {
+            // 1x1 PNG
+            vec![
+                0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44,
+                0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0a,
+                0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0d, 0x0a, 0x2d,
+                0xb4, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+            ]
+        };
+        let _ = s.update(Message::Icon(
+            "https://dl.flathub.org/media/a.png".into(),
+            Some(png),
+        ));
+        let _ = s.update(Message::Icon(
+            "https://dl.flathub.org/media/b.png".into(),
+            None,
+        ));
+        assert_eq!(
+            s.shots,
+            vec!["https://dl.flathub.org/media/a.png".to_string()]
+        );
+        let _ = crate::view::view(&s);
+        let other = AppItem::from_value(
+            &serde_json::json!({"id": "org.kde.krita", "nm": "Krita"}),
+            Source::Flathub,
+        )
+        .unwrap();
+        let _ = s.update(Message::Open(Box::new(other)));
+        assert!(s.shots.is_empty());
+        assert!(!s.icons.contains_key("https://dl.flathub.org/media/a.png"));
+        let _ = s.update(Message::Icon(
+            "https://dl.flathub.org/media/a.png".into(),
+            Some(vec![1]),
+        ));
+        assert!(
+            !s.icons.contains_key("https://dl.flathub.org/media/a.png"),
+            "a late answer for a left page is dropped"
+        );
     }
 
     #[test]

@@ -1185,6 +1185,9 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     if v.and_then(|v| v.get("eol")).and_then(Value::as_bool) == Some(true) {
         col = col.push(note(p, "warn", s.tr("detail.eol")));
     }
+    if !s.shots.is_empty() {
+        col = col.push(screenshots(s, p));
+    }
     // Left column: description, tags, dependencies.
     let mut left = column![].spacing(12).width(Fill);
     let desc = [str_of("description"), str_of("summary")]
@@ -1446,6 +1449,34 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         column![left, right.width(Fill)].spacing(24).into()
     };
     col.push(cols).into()
+}
+
+/// Flathub screenshots in a sideways strip; a card with a spinner while one loads.
+fn screenshots<'a>(s: &'a State, p: Pal) -> El<'a> {
+    const H: f32 = 240.0;
+    let mut r = Row::new().spacing(12).align_y(Alignment::Center);
+    for url in &s.shots {
+        let cell: El<'a> = match s.icons.get(url) {
+            Some(Some(h)) => image(h.clone()).height(H).into(),
+            _ => container(spinner_text(p, String::new()))
+                .width(H * 16.0 / 10.0)
+                .height(H)
+                .center_x(H * 16.0 / 10.0)
+                .center_y(H)
+                .style(th::card(p, false))
+                .into(),
+        };
+        r = r.push(cell);
+    }
+    scrollable(container(r).padding(Padding {
+        bottom: 10.0,
+        ..Padding::ZERO
+    }))
+    .direction(scrollable::Direction::Horizontal(
+        scrollable::Scrollbar::new().width(4).scroller_width(4),
+    ))
+    .width(Fill)
+    .into()
 }
 
 /// AUR: notes on the PKGBUILD, plus the text itself behind a toggle.

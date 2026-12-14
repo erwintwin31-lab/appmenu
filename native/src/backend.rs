@@ -208,6 +208,7 @@ pub fn overview_args(question: &str, turns: &[(String, Value)]) -> Vec<String> {
 
 const ICON_HOSTS: [&str; 2] = ["https://dl.flathub.org/", "https://flathub.org/"];
 const ICON_MAX: usize = 1 << 20;
+const SHOT_MAX: usize = 6 << 20;
 
 /// True when the local sync database has updates the system has not installed yet.
 /// Installing a single repo package then would be a partial upgrade, which Arch
@@ -230,6 +231,15 @@ pub async fn pending_updates() -> bool {
 
 /// Downloads an app icon from Flathub (HTTPS only, size limited).
 pub async fn icon(url: String) -> Result<Vec<u8>, String> {
+    media(url, ICON_MAX).await
+}
+
+/// Flathub screenshots: same hosts as icons, larger size limit.
+pub async fn screenshot(url: String) -> Result<Vec<u8>, String> {
+    media(url, SHOT_MAX).await
+}
+
+async fn media(url: String, max: usize) -> Result<Vec<u8>, String> {
     if !ICON_HOSTS.iter().any(|h| url.starts_with(h)) {
         return Err("icon host not allowed".into());
     }
@@ -257,10 +267,10 @@ pub async fn icon(url: String) -> Result<Vec<u8>, String> {
                 return Err(format!("HTTP {}", resp.status()));
             }
             let mut buf = Vec::new();
-            resp.take(ICON_MAX as u64 + 1)
+            resp.take(max as u64 + 1)
                 .read_to_end(&mut buf)
                 .map_err(|e| e.to_string())?;
-            if buf.len() > ICON_MAX {
+            if buf.len() > max {
                 return Err("icon too large".into());
             }
             Ok(buf)
