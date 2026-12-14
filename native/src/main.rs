@@ -250,6 +250,8 @@ pub enum Message {
     TogglePkgbuild,
     AurConfirmToggle,
     InstallConfirmToggle,
+    /// Close the finished install job and start the app.
+    JobLaunch,
     InstallInfo(String, Result<Value, String>),
     /// Close the AUR dialog and show the PKGBUILD on the detail page.
     AurShowPkgbuild,
@@ -414,6 +416,8 @@ pub struct State {
     pub install_info: HashMap<String, Option<Result<Value, String>>>,
     /// Install dialog: "I have checked the permissions and licenses."
     pub install_ok: bool,
+    /// The one Flathub app the running install job is for: offered to open when it is done.
+    pub job_launch: Option<AppItem>,
     pub tag: TagState,
     /// Counts tag requests so a late answer for another tag or page is ignored.
     pub tag_req: u64,
@@ -494,6 +498,7 @@ impl State {
             pkgbuild_open: false,
             install_info: HashMap::new(),
             install_ok: false,
+            job_launch: None,
             tag: TagState::default(),
             tag_req: 0,
             installed: Lists::default(),
@@ -1029,6 +1034,13 @@ impl State {
                 }
             }
             Message::InstallConfirmToggle => self.install_ok = !self.install_ok,
+            Message::JobLaunch => {
+                if let Some(mut a) = self.job_launch.take() {
+                    self.modal = None;
+                    a.installed = true;
+                    return self.update(Message::Launch(a));
+                }
+            }
             Message::AskRemove(a) => self.open_modal(Modal::Remove(a)),
             Message::AskUpdate(list) => {
                 if !list.is_empty() {
@@ -1043,11 +1055,16 @@ impl State {
                     } else {
                         self.trf("modal.installTitle", &[("n", &list.len().to_string())])
                     };
+                    self.job_launch = match list.as_slice() {
+                        [one] if one.source == Source::Flathub && LINUX => Some(one.clone()),
+                        _ => None,
+                    };
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call_chain(install_cmds(&list)), Message::JobDone);
                 }
                 Some(Modal::Update(list)) => {
                     let title = self.trf("modal.updateTitle", &[("n", &list.len().to_string())]);
+                    self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call_chain(update_cmds(&list)), Message::JobDone);
                 }
@@ -1058,6 +1075,7 @@ impl State {
                 Some(Modal::Aur { ok: false, .. }) => {}
                 Some(Modal::Remove(a)) => {
                     let title = self.trf("modal.removeTitle", &[("name", &a.title)]);
+                    self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call(remove_args(&a)), Message::JobDone);
                 }
@@ -2014,8 +2032,23 @@ mod tests {
         assert!(s.install_ready());
         let _ = s.update(Message::InstallConfirmToggle);
         assert!(!s.install_ready());
-        let _ = s.update(Message::AskInstall(vec![gimp]));
+        let _ = s.update(Message::AskInstall(vec![gimp.clone()]));
         assert!(!s.install_ok, "a new dialog starts unticked");
+        let _ = s.update(Message::InstallInfo(
+            gimp.id.clone(),
+            Ok(serde_json::json!({"risk": 0})),
+        ));
+        let _ = s.update(Message::InstallConfirmToggle);
+        let _ = s.update(Message::Confirm);
+        assert!(matches!(s.modal, Some(Modal::Job { done: None, .. })));
+        assert_eq!(
+            s.job_launch.as_ref().map(|a| a.id.as_str()),
+            Some("org.gimp.GIMP")
+        );
+        let _ = s.update(Message::JobDone(Ok(serde_json::json!({}))));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::JobLaunch);
+        assert!(s.modal.is_none() && s.job_launch.is_none());
     }
 
     #[test]
