@@ -1927,6 +1927,12 @@ fn main() -> iced::Result {
         .window(window::Settings {
             min_size: Some(Size::new(760.0, 520.0)),
             size: Size::new(1190.0, 840.0),
+            // Wayland app id / X11 class: matches appmenu.desktop and KWin window lists.
+            #[cfg(target_os = "linux")]
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "appmenu".into(),
+                ..Default::default()
+            },
             ..Default::default()
         })
         .antialiasing(true)
