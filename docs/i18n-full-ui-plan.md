@@ -2,6 +2,8 @@
 
 Issue: #64
 
+> Done: #64 was closed on 4 November 2026. The catalogs are checked by `tests/i18n-catalogs.test.cjs` and `tests/i18n-coverage.test.cjs`, and several pages listed below were removed in #122. The checklist below is the original plan and was not updated item by item. Still open: the visual check in the real window, in `docs/cachyos-test.md` (point 7).
+
 ## Goal
 
 Wire the existing language system into the complete Appmenu interface. Today, only the Language settings area is translated; most interface strings in `src/app.js` and `src/themes.js` remain German.
