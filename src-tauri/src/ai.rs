@@ -904,8 +904,9 @@ fn same_word(a: &str, b: &str) -> bool {
 
 /// Whether a short statement says no more than its evidence (plus the name
 /// of the app). A word check, not an understanding of the text: every number
-/// must occur in the evidence, negations must match, and at least two thirds
-/// of the content words must occur there. Too long a statement fails.
+/// must occur in the evidence, negations must match, and every content word
+/// must occur there (one invented word such as "videos" next to "edits
+/// photos" would otherwise pass). Too long a statement fails.
 pub fn claim_supported(claim: &str, evidence: &str, title: &str) -> bool {
     let claim_words = words(claim);
     if claim_words.len() > 30 || claim.chars().count() > 240 {
@@ -932,7 +933,7 @@ pub fn claim_supported(claim: &str, evidence: &str, title: &str) -> bool {
         return false;
     }
     let found = content.iter().filter(|w| has(w)).count();
-    found * 3 >= content.len() * 2
+    found == content.len()
 }
 
 /// The checked parts of a model reply.
@@ -1298,6 +1299,30 @@ mod tests {
             choose_model(Some("phi4"), &only, None).unwrap(),
             "phi4:latest"
         );
+    }
+
+    #[test]
+    fn one_invented_word_is_not_backed() {
+        assert!(!claim_supported(
+            "GIMP edits videos",
+            "GIMP edits photos",
+            "GIMP"
+        ));
+        assert!(!claim_supported(
+            "Krita runs on Windows",
+            "Krita runs on Linux",
+            "Krita"
+        ));
+        assert!(!claim_supported(
+            "Supports layers and HDR",
+            "Supports layers and masks",
+            "X"
+        ));
+        assert!(claim_supported(
+            "GIMP edits photos",
+            "edit your photos",
+            "GIMP"
+        ));
     }
 
     #[test]
