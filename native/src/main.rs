@@ -13,7 +13,7 @@ mod run;
 mod theme;
 mod view;
 
-use backend::{args, call, call_all, call_chain, overview_args};
+use backend::{args, call, call_all, overview_args};
 use config::Config;
 use i18n::{t, tf, Lang};
 use iced::animation::{Animation, Easing};
@@ -263,6 +263,7 @@ pub enum Message {
     FlathubSetup,
     FlathubSetupDone(Result<Value, String>),
     InstallFlatpak,
+    JobEvent(backend::JobEvent),
     /// Open the bundled appmenu-cli in a terminal (Linux).
     OpenCli,
     /// Close the finished install job and start the app.
@@ -433,6 +434,8 @@ pub struct State {
     pub install_ok: bool,
     /// The one Flathub app the running install job is for: offered to open when it is done.
     pub job_launch: Option<AppItem>,
+    /// Live output of the running job (last lines only).
+    pub job_log: Vec<String>,
     /// `appmenu-cli info`: Flatpak/Flathub, root (Linux), elevation (Windows).
     pub sys: Option<Value>,
     /// `appmenu-cli pkg status`: pacman, pkexec, AUR helper (Linux).
@@ -520,6 +523,7 @@ impl State {
             install_info: HashMap::new(),
             install_ok: false,
             job_launch: None,
+            job_log: Vec::new(),
             sys: None,
             pkg_tools: None,
             flathub_setup: FlathubSetup::Idle,
@@ -1154,6 +1158,10 @@ impl State {
                     }
                 }
             }
+            Message::JobEvent(backend::JobEvent::Out(chunk)) => push_log(&mut self.job_log, &chunk),
+            Message::JobEvent(backend::JobEvent::Done(r)) => {
+                return self.update(Message::JobDone(r))
+            }
             Message::InstallFlatpak => {
                 if let Some(a) = AppItem::from_value(
                     &serde_json::json!({"id": "pkg:extra/flatpak", "nm": "flatpak"}),
@@ -1188,13 +1196,15 @@ impl State {
                         _ => None,
                     };
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call_chain(install_cmds(&list)), Message::JobDone);
+                    self.job_log.clear();
+                    return Task::run(backend::chain_live(install_cmds(&list)), Message::JobEvent);
                 }
                 Some(Modal::Update(list)) => {
                     let title = self.trf("modal.updateTitle", &[("n", &list.len().to_string())]);
                     self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call_chain(update_cmds(&list)), Message::JobDone);
+                    self.job_log.clear();
+                    return Task::run(backend::chain_live(update_cmds(&list)), Message::JobEvent);
                 }
                 Some(Modal::Aur { item, ok: true }) => {
                     self.modal = None;
@@ -1205,7 +1215,11 @@ impl State {
                     let title = self.trf("modal.removeTitle", &[("name", &a.title)]);
                     self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call(remove_args(&a)), Message::JobDone);
+                    self.job_log.clear();
+                    return Task::run(
+                        backend::chain_live(vec![remove_args(&a)]),
+                        Message::JobEvent,
+                    );
                 }
                 _ => self.modal = None,
             },
@@ -1942,6 +1956,19 @@ fn main() -> iced::Result {
         .run()
 }
 
+/// Adds tool output to the job log: carriage returns (progress bars) start a
+/// new line, empty lines are dropped, only the last 200 lines are kept.
+fn push_log(log: &mut Vec<String>, chunk: &str) {
+    for line in chunk.split(['\n', '\r']) {
+        let line = line.trim_end();
+        if !line.trim().is_empty() {
+            log.push(line.chars().take(300).collect());
+        }
+    }
+    let extra = log.len().saturating_sub(200);
+    log.drain(..extra);
+}
+
 /// The hardware check refines the recommendation (VRAM, the optional larger
 /// model). It replaces the plain RAM recommendation shown so far, keeping the
 /// free memory, as the desktop app does.
@@ -2262,6 +2289,48 @@ mod tests {
         let _ = crate::view::view(&s);
         let _ = s.update(Message::InstallConfirmToggle);
         assert!(s.install_ready());
+    }
+
+    #[test]
+    fn job_output_keeps_the_last_lines() {
+        let mut log = Vec::new();
+        push_log(&mut log, "Installing 1/2…\r 10%\r 55%\n\nDone.\n");
+        assert_eq!(log, ["Installing 1/2…", " 10%", " 55%", "Done."]);
+        for i in 0..300 {
+            push_log(&mut log, &format!("line {i}\n"));
+        }
+        assert_eq!(log.len(), 200);
+        assert_eq!(log.last().map(String::as_str), Some("line 299"));
+
+        let (mut s, _) = State::boot();
+        s.modal = Some(Modal::Job {
+            title: "x".into(),
+            done: None,
+        });
+        let _ = s.update(Message::JobEvent(backend::JobEvent::Out(
+            "Downloading runtime …\n".into(),
+        )));
+        assert_eq!(s.job_log, ["Downloading runtime …"]);
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::JobEvent(backend::JobEvent::Done(Ok(
+            serde_json::json!({}),
+        ))));
+        assert!(matches!(
+            s.modal,
+            Some(Modal::Job {
+                done: Some(Ok(_)),
+                ..
+            })
+        ));
+        let _ = crate::view::view(&s);
+    }
+
+    #[test]
+    fn a_live_chain_reports_cli_output_and_the_result() {
+        use iced::futures::{executor::block_on, StreamExt};
+        // `sections` needs no network; the stream must end with Done.
+        let events: Vec<_> = block_on(backend::chain_live(vec![args(&["sections"])]).collect());
+        assert!(matches!(events.last(), Some(backend::JobEvent::Done(_))));
     }
 
     #[test]

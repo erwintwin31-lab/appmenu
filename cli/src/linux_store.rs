@@ -51,7 +51,7 @@ fn run(session: &Session, action: &Fp, confirmed: bool, ctx: &Context) -> Result
 /// Runs a side-effecting flatpak command and shows its progress on stderr.
 fn run_live(args: &[String], ctx: &Context) -> Result<()> {
     ctx.check()?;
-    let sink: runner::Sink = Arc::new(|line: String| eprintln!("{}", crate::terminal_text(&line)));
+    let sink: runner::Sink = Arc::new(|line: String| crate::emit_live(&format!("{line}\n")));
     let code = runner::run_streamed(args, ctx.timeout.max(Duration::from_secs(1800)), sink)
         .map_err(err)?;
     ctx.check()?;

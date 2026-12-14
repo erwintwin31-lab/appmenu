@@ -3370,6 +3370,19 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
         .spacing(12),
         Modal::Job { title, done } => {
             let mut c = column![label(title.clone(), 17.0, p.text).font(BOLD)].spacing(12);
+            if done.is_none() && LINUX {
+                c = c.push(label(s.tr("job.hint"), 13.0, p.mute));
+            }
+            // The last lines of the tool output, as in the desktop app.
+            if !s.job_log.is_empty() {
+                let tail = s.job_log[s.job_log.len().saturating_sub(12)..].join("\n");
+                c = c.push(label(s.tr("job.output"), 12.5, p.mute)).push(
+                    container(label(tail, 11.5, p.text).font(Font::MONOSPACE))
+                        .padding(10)
+                        .width(Fill)
+                        .style(th::card(p, true)),
+                );
+            }
             match done {
                 None => c = c.push(spinner_text(p, s.tr("job.running"))),
                 Some(Ok(sum)) => {

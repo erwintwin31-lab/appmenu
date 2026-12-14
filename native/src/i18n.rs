@@ -526,6 +526,8 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("plan.confirm", "I want to install this program for my account.", "Ich möchte dieses Programm für mein Konto installieren.", "Je souhaite installer ce programme pour mon compte."),
     ("plan.detailsError", "Details could not be loaded: {error}", "Details konnten nicht geladen werden: {error}", "Impossible de charger les détails : {error}"),
     ("plan.scope", "Installation with winget install --scope user. If a package has no per-user installation, winget reports it and Appmenu does not fall back to a system-wide installation.", "Installation mit winget install --scope user. Gibt es für ein Paket keine Benutzerinstallation, meldet winget das und Appmenu weicht nicht auf eine Systeminstallation aus.", "Installation avec winget install --scope user. Si un paquet n’a pas d’installation par utilisateur, winget l’indique et Appmenu ne bascule pas vers une installation système."),
+    ("job.output", "Output", "Ausgabe", "Sortie"),
+    ("job.hint", "Flatpak downloads the app and any runtime it needs. This can take a few minutes.", "Flatpak lädt die App und die benötigte Laufzeitumgebung. Das kann einige Minuten dauern.", "Flatpak télécharge l’app et l’environnement nécessaire. Cela peut prendre quelques minutes."),
     ("err.noSession", "No graphical session found. Start the CLI separately.", "Keine grafische Sitzung erkannt. Die CLI separat starten.", "Aucune session graphique détectée. Lancez la CLI séparément."),
     ("err.noTerminal", "No supported terminal found.", "Kein unterstützter Terminalstarter gefunden.", "Aucun terminal pris en charge trouvé."),
 ];
