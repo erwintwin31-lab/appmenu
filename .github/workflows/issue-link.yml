@@ -6,12 +6,12 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Dependabot ausgenommen
-        if: github.event.pull_request.user.login == 'dependabot[bot]'
+      - name: Dependabot und README-Bot ausgenommen
+        if: github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.ref == 'bot/recent-updates'
         run: |
-          echo "Dependabot-PR: kein Issue erforderlich."
+          echo "Bot-PR: kein Issue erforderlich."
       - name: Issue pruefen
-        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        if: github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.head.ref != 'bot/recent-updates'
         uses: actions/github-script@v9
         with:
           script: |
