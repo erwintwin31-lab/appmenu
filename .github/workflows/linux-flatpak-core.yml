@@ -2,6 +2,7 @@ name: Linux Flatpak
 on:
   pull_request:
     paths:
+      - "core/flatpak/**"
       - "src-tauri/src/flatpak/**"
       - ".github/workflows/linux-flatpak-core.yml"
   workflow_dispatch:

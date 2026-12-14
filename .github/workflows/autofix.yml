@@ -27,7 +27,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A src-tauri/src
+          git add -A src-tauri/src core
           [ -f package-lock.json ] && git add -f package-lock.json || true
           [ -f src-tauri/Cargo.lock ] && git add -f src-tauri/Cargo.lock || true
           if git diff --cached --quiet; then echo "Nichts zu korrigieren"; else git commit -m "chore: autofix (rustfmt, lockfiles)" && git push; fi

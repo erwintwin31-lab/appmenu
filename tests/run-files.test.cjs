@@ -6,7 +6,7 @@ const catalogs = require('../src/i18n/catalogs.js');
 const root = path.resolve(__dirname, '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 
-const launcher = read('src-tauri/src/launcher.rs');
+const launcher = read('core/launcher.rs');
 const warnings = [...launcher.slice(launcher.indexOf('pub const WARNINGS'), launcher.indexOf('];', launcher.indexOf('pub const WARNINGS'))).matchAll(/"([a-zA-Z]+)"/g)].map(m => m[1]);
 const kinds = [...launcher.matchAll(/Kind::\w+ => "([a-z]+)"/g)].map(m => m[1]);
 

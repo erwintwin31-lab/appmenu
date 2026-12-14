@@ -124,5 +124,5 @@ test('desktop and CLI expose the download; the backend keeps an allow list', () 
   for (const cmd of ['ai_pull,', 'ai_pull_status,', 'ai_pull_cancel,']) assert.equal(lib.split(cmd).length - 1, 2, cmd);
   assert.match(lib, /ai::download_size_mb\(&model\)\.is_none\(\)/);
   assert.match(read('cli', 'src', 'lib.rs'), /AiAction::Pull \{ model \} =>/);
-  assert.match(read('src-tauri', 'src', 'ai.rs'), /if download_size_mb\(model\)\.is_none\(\) \{\s*return Err\("not_offered"/);
+  assert.match(read('core', 'ai.rs'), /if download_size_mb\(model\)\.is_none\(\) \{\s*return Err\("not_offered"/);
 });

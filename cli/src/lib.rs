@@ -1,15 +1,15 @@
 //! Headless interface to the real Appmenu backend, not an arbitrary shell wrapper.
-#[path = "../../src-tauri/src/ai.rs"]
+#[path = "../../core/ai.rs"]
 mod ai;
-#[path = "../../src-tauri/src/packages.rs"]
+#[path = "../../core/packages.rs"]
 #[allow(dead_code)] // Shared with the GUI; the CLI uses its own WinGet table reader.
 mod packages;
-#[path = "../../src-tauri/src/safety.rs"]
+#[path = "../../core/safety.rs"]
 mod safety;
 /// Line reader shared with the desktop app; used by the Flatpak runner.
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
-#[path = "../../src-tauri/src/lines.rs"]
+#[path = "../../core/lines.rs"]
 mod lines;
 /// Same Flatpak core as the desktop app (no Tauri parts).
 #[cfg(target_os = "linux")]
@@ -32,7 +32,7 @@ pub use pacman::categories;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod windows_store;
 /// Running picked files (AppImages, scripts, programs); shared with the desktop app.
-#[path = "../../src-tauri/src/launcher.rs"]
+#[path = "../../core/launcher.rs"]
 pub mod launcher;
 /// Groups hits from several sources that name the same app (shared rules with the interface).
 pub mod merge;
