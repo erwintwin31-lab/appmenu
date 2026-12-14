@@ -278,6 +278,12 @@ pub enum Message {
     AiPull(String),
     AiPullEvent(backend::PullEvent),
     AiPullCancel,
+    /// "Check my hardware": CPU, RAM, graphics, and the recommendation they give.
+    AiHardware,
+    AiHardwareDone(Result<Value, String>),
+    /// Short trial answer of an installed model.
+    AiTest(String),
+    AiTestDone(String, Result<Value, String>),
     RunScan,
     RunScanned(Vec<(std::path::PathBuf, appmenu_cli::launcher::Kind)>),
     RunPick,
@@ -402,6 +408,11 @@ pub struct State {
     pub ai_pull_ask: Option<String>,
     /// The running download: model, latest progress, cancel flag.
     pub ai_pull: Option<(String, Value, Arc<AtomicBool>)>,
+    /// Result of "Check my hardware"; `ai_hw_busy` while it runs.
+    pub ai_hw: Option<Result<Value, String>>,
+    pub ai_hw_busy: bool,
+    /// Trial answer: model and, once done, its result (`None` while running).
+    pub ai_test: Option<(String, Option<Result<Value, String>>)>,
     pub run_files: Option<Vec<(std::path::PathBuf, appmenu_cli::launcher::Kind)>>,
     pub run_busy: bool,
     pub run_info: Option<Result<appmenu_cli::launcher::Info, String>>,
@@ -467,6 +478,9 @@ impl State {
             ai_seq: 0,
             ai_pull_ask: None,
             ai_pull: None,
+            ai_hw: None,
+            ai_hw_busy: false,
+            ai_test: None,
             run_files: None,
             run_busy: false,
             run_info: None,
@@ -1145,6 +1159,33 @@ impl State {
                     }
                 }
             }
+            Message::AiHardware => {
+                if self.ai_hw_busy {
+                    return Task::none();
+                }
+                self.ai_hw_busy = true;
+                return Task::perform(call(args(&["ai", "hardware"])), Message::AiHardwareDone);
+            }
+            Message::AiHardwareDone(r) => {
+                self.ai_hw_busy = false;
+                if let Ok(v) = &r {
+                    apply_hardware(&mut self.ai, v);
+                }
+                if let Err(e) = &r {
+                    self.toast(i18n::backend(self.cfg.lang, e));
+                }
+                self.ai_hw = Some(r);
+            }
+            Message::AiTest(model) => {
+                if matches!(self.ai_test, Some((_, None))) {
+                    return Task::none();
+                }
+                self.ai_test = Some((model.clone(), None));
+                return Task::perform(call(args(&["ai", "test", &model])), move |r| {
+                    Message::AiTestDone(model.clone(), r)
+                });
+            }
+            Message::AiTestDone(model, r) => self.ai_test = Some((model, Some(r))),
             Message::AiPullCancel => {
                 if let Some((_, _, cancel)) = &self.ai_pull {
                     cancel.store(true, Ordering::Release);
@@ -1590,6 +1631,24 @@ fn main() -> iced::Result {
         .run()
 }
 
+/// The hardware check refines the recommendation (VRAM, the optional larger
+/// model). It replaces the plain RAM recommendation shown so far, keeping the
+/// free memory, as the desktop app does.
+fn apply_hardware(ai: &mut Option<Vec<Result<Value, String>>>, hw: &Value) {
+    let Some(rec) = hw.get("recommendation").filter(|r| r.is_object()) else {
+        return;
+    };
+    let mut rec = rec.clone();
+    rec["available_ram_mb"] = hw["ram_available_mb"].clone();
+    // The button only shows once the AI page has loaded.
+    if let Some(list) = ai {
+        if list.len() >= 2 {
+            list[1] = Ok(rec);
+        } else {
+            list.push(Ok(rec));
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
 
@@ -1649,6 +1708,68 @@ mod tests {
         assert!(matches!(s.modal, Some(Modal::Partial)));
         let _ = s.update(Message::CloseModal);
         assert!(s.modal.is_none());
+    }
+
+    #[test]
+    fn hardware_check_refines_the_recommendation() {
+        use serde_json::json;
+        let (mut s, _) = State::boot();
+        let rec = json!({"model": "qwen3:1.7b", "installed": true, "available_ram_mb": 900});
+        s.ai = Some(vec![
+            Ok(json!({"models": [{"name": "qwen3:1.7b"}]})),
+            Ok(rec.clone()),
+        ]);
+        let _ = s.update(Message::AiHardware);
+        assert!(s.ai_hw_busy);
+        let hw = json!({
+            "cpu_threads": 16, "ram_total_mb": 32000, "ram_available_mb": 20000,
+            "gpus": [{"name": "AMD", "driver": "amdgpu", "vram_mb": 8176}],
+            "recommendation": {"model": "qwen3:1.7b", "installed": true, "gpu_verified": true,
+                "alternatives": [{"model": "phi4-mini:3.8b", "installed": false, "download_mb": 2500}]}
+        });
+        let _ = s.update(Message::AiHardwareDone(Ok(hw)));
+        assert!(!s.ai_hw_busy);
+        let shown = s.ai.as_ref().unwrap()[1].as_ref().unwrap();
+        assert_eq!(shown["available_ram_mb"], 20000, "free RAM from the check");
+        assert_eq!(shown["alternatives"][0]["model"], "phi4-mini:3.8b");
+
+        // A failed check keeps the recommendation and only reports the error.
+        let before = s.ai.clone();
+        let _ = s.update(Message::AiHardwareDone(Err("Interner Fehler.".into())));
+        assert_eq!(format!("{:?}", s.ai), format!("{before:?}"));
+
+        // Every state of the page can be built: hardware, alternative offer,
+        // a running and a finished trial.
+        s.page = Page::Ai;
+        let _ = s.update(Message::AiHardwareDone(Ok(json!({"gpus": []}))));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::AiPullAsk(Some("phi4-mini:3.8b".into())));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::AiTest("qwen3:1.7b".into()));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::AiTestDone(
+            "qwen3:1.7b".into(),
+            Ok(json!({"ok": true, "ms": 1840})),
+        ));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::AiTestDone("qwen3:1.7b".into(), Err("x".into())));
+        let _ = crate::view::view(&s);
+    }
+
+    #[test]
+    fn only_one_trial_runs_at_a_time() {
+        let (mut s, _) = State::boot();
+        let _ = s.update(Message::AiTest("qwen3:1.7b".into()));
+        let _ = s.update(Message::AiTest("qwen3:4b".into()));
+        assert!(matches!(&s.ai_test, Some((m, None)) if m == "qwen3:1.7b"));
+        let _ = s.update(Message::AiTestDone(
+            "qwen3:1.7b".into(),
+            Ok(serde_json::json!({"ok": false, "ms": 5})),
+        ));
+        assert!(matches!(&s.ai_test, Some((_, Some(Ok(_))))));
+        // Once done, another model can be tried.
+        let _ = s.update(Message::AiTest("qwen3:4b".into()));
+        assert!(matches!(&s.ai_test, Some((m, None)) if m == "qwen3:4b"));
     }
 
     #[test]
