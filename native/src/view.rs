@@ -1467,8 +1467,51 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     col.push(cols).into()
 }
 
+/// Install dialog: publisher, version and license of one WinGet program
+/// from its manifest (the desktop app's install plan).
+fn winget_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String>>) -> El<'a> {
+    let body: El<'a> = match info {
+        None => spinner_text(p, s.tr("store.loading")),
+        Some(Err(e)) => label(
+            s.trf(
+                "plan.detailsError",
+                &[("error", &crate::i18n::backend(s.cfg.lang, e))],
+            ),
+            12.5,
+            th::hex("#e0a43a"),
+        )
+        .into(),
+        Some(Ok(v)) => {
+            let f = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
+            let parts: Vec<&str> = [f("developer"), f("version"), f("license")]
+                .into_iter()
+                .filter(|x| !x.is_empty())
+                .collect();
+            let mut c = column![label(parts.join(" · "), 12.5, p.mute)].spacing(3);
+            if v.get("userScope").and_then(Value::as_bool) == Some(false) {
+                c = c.push(label(s.tr("plan.scope"), 12.0, th::hex("#e0a43a")));
+            }
+            c.into()
+        }
+    };
+    container(body)
+        .padding(Padding {
+            left: 42.0,
+            ..Padding::ZERO
+        })
+        .into()
+}
+
 /// Install dialog: risk, license and the riskier permissions of one Flathub app.
-fn install_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String>>) -> El<'a> {
+fn install_check<'a>(
+    s: &'a State,
+    p: Pal,
+    a: &AppItem,
+    info: Option<&'a Result<Value, String>>,
+) -> El<'a> {
+    if a.source == Source::Winget {
+        return winget_check(s, p, info);
+    }
     let dot = |r: u64| {
         container(space()).width(9).height(9).style(th::dot(th::hex(
             ["#2fa36b", "#e0a43a", "#e05264"][r.min(2) as usize],
@@ -3258,25 +3301,38 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                 );
                 if !update {
                     if let Some(info) = s.install_info.get(&a.id) {
-                        c = c.push(install_check(s, p, info.as_ref()));
+                        c = c.push(install_check(s, p, a, info.as_ref()));
                     }
                 }
             }
             let check = !update && s.install_needs_check();
             if check {
-                c = c
-                    .push(
-                        row![
-                            checkbox(p, s.install_ok, Message::InstallConfirmToggle),
-                            button(label(s.tr("modal.confirmPerms"), 13.5, p.text))
-                                .padding(0)
-                                .style(th::link(p))
-                                .on_press(Message::InstallConfirmToggle)
-                        ]
-                        .spacing(10)
-                        .align_y(Alignment::Center),
-                    )
-                    .push(label(s.tr("detail.licenseNote"), 12.0, p.mute));
+                if !LINUX {
+                    c = c.push(label(s.tr("plan.source"), 12.0, p.mute)).push(label(
+                        s.tr("plan.accept"),
+                        12.0,
+                        p.mute,
+                    ));
+                }
+                let confirm = if LINUX {
+                    "modal.confirmPerms"
+                } else {
+                    "plan.confirm"
+                };
+                c = c.push(
+                    row![
+                        checkbox(p, s.install_ok, Message::InstallConfirmToggle),
+                        button(label(s.tr(confirm), 13.5, p.text))
+                            .padding(0)
+                            .style(th::link(p))
+                            .on_press(Message::InstallConfirmToggle)
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                );
+                if LINUX {
+                    c = c.push(label(s.tr("detail.licenseNote"), 12.0, p.mute));
+                }
             }
             let go = (update || s.install_ready()).then_some(Message::Confirm);
             c.push(

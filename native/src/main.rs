@@ -1084,11 +1084,14 @@ impl State {
                     self.toast(self.tr("store.root"));
                     return Task::none();
                 }
-                // Flathub apps: load permissions and license for the dialog, as in the desktop app.
+                // Flathub apps (permissions, license) and WinGet programs (publisher,
+                // license, manifest): load the details for the dialog, as in the desktop app.
                 self.install_ok = false;
                 self.install_info.clear();
                 let mut tasks = Vec::new();
-                for a in list.iter().filter(|a| a.source == Source::Flathub && LINUX) {
+                for a in list.iter().filter(|a| {
+                    (a.source == Source::Flathub && LINUX) || a.source == Source::Winget
+                }) {
                     if self.install_info.contains_key(&a.id) {
                         continue;
                     }
@@ -2227,6 +2230,38 @@ mod tests {
             let _ = s.update(Message::SysInfo(Ok(json!({"elevation": "elevated"}))));
             assert!(s.elevated());
         }
+    }
+
+    #[test]
+    fn winget_install_shows_the_manifest_and_needs_a_confirmation() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "Mozilla.Firefox", "nm": "Firefox"}),
+            Source::Winget,
+        )
+        .unwrap();
+        let _ = s.update(Message::AskInstall(vec![a.clone()]));
+        if s.is_root() {
+            return;
+        }
+        assert!(!s.install_ready());
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::InstallInfo(
+            a.id.clone(),
+            Ok(serde_json::json!({"developer": "Mozilla", "version": "133.0", "license": "MPL-2.0", "userScope": false})),
+        ));
+        for lang in i18n::Lang::ALL {
+            s.cfg.lang = lang;
+            let _ = crate::view::view(&s);
+        }
+        let _ = s.update(Message::InstallConfirmToggle);
+        assert!(s.install_ready());
+        // A failed lookup still lets the user continue after ticking, as in the desktop app.
+        let _ = s.update(Message::AskInstall(vec![a.clone()]));
+        let _ = s.update(Message::InstallInfo(a.id, Err("winget: timeout".into())));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::InstallConfirmToggle);
+        assert!(s.install_ready());
     }
 
     #[test]
