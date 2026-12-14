@@ -1451,6 +1451,73 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     col.push(cols).into()
 }
 
+/// Install dialog: risk, license and the riskier permissions of one Flathub app.
+fn install_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String>>) -> El<'a> {
+    let dot = |r: u64| {
+        container(space()).width(9).height(9).style(th::dot(th::hex(
+            ["#2fa36b", "#e0a43a", "#e05264"][r.min(2) as usize],
+        )))
+    };
+    let v = match info {
+        None => {
+            return container(spinner_text(p, s.tr("store.loading")))
+                .padding([0, 42])
+                .into()
+        }
+        Some(Err(_)) => {
+            return container(chip_tag(p, "warn", None, s.tr("modal.permsUnknown")))
+                .padding([0, 42])
+                .into()
+        }
+        Some(Ok(v)) => v,
+    };
+    let risk = v.get("risk").and_then(Value::as_u64).unwrap_or(0).min(2);
+    let license = v.get("license").and_then(Value::as_str).unwrap_or("?");
+    let free = v.get("free").and_then(Value::as_bool).unwrap_or(false);
+    let mut col = column![row![
+        dot(risk),
+        label(s.tr(&format!("risk.{risk}")), 12.5, p.text),
+        if free {
+            chip_tag(p, "", None, license.to_string())
+        } else {
+            chip_tag(
+                p,
+                "warn",
+                None,
+                format!("{} · {license}", s.tr("tag.proprietary")),
+            )
+        }
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)]
+    .spacing(4);
+    let perms = v
+        .get("permissions")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for it in perms
+        .iter()
+        .filter(|it| it.get("risk").and_then(Value::as_u64).unwrap_or(0) > 0)
+        .take(4)
+    {
+        let key = it.get("key").and_then(Value::as_str).unwrap_or("?");
+        let r = it.get("risk").and_then(Value::as_u64).unwrap_or(0);
+        let name = s.tr(&format!("perm.{key}"));
+        let name = if name.starts_with("perm.") {
+            key.to_string()
+        } else {
+            name
+        };
+        col = col.push(
+            row![dot(r), label(name, 12.5, p.mute)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+        );
+    }
+    container(col).padding([0, 42]).into()
+}
+
 /// Flathub screenshots in a sideways strip; a card with a spinner while one loads.
 fn screenshots<'a>(s: &'a State, p: Pal) -> El<'a> {
     const H: f32 = 240.0;
@@ -3100,7 +3167,29 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                     .spacing(10)
                     .align_y(Alignment::Center),
                 );
+                if !update {
+                    if let Some(info) = s.install_info.get(&a.id) {
+                        c = c.push(install_check(s, p, info.as_ref()));
+                    }
+                }
             }
+            let check = !update && s.install_needs_check();
+            if check {
+                c = c
+                    .push(
+                        row![
+                            checkbox(p, s.install_ok, Message::InstallConfirmToggle),
+                            button(label(s.tr("modal.confirmPerms"), 13.5, p.text))
+                                .padding(0)
+                                .style(th::link(p))
+                                .on_press(Message::InstallConfirmToggle)
+                        ]
+                        .spacing(10)
+                        .align_y(Alignment::Center),
+                    )
+                    .push(label(s.tr("detail.licenseNote"), 12.0, p.mute));
+            }
+            let go = (update || s.install_ready()).then_some(Message::Confirm);
             c.push(
                 row![
                     space::horizontal(),
@@ -3108,7 +3197,7 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                     primary(
                         p,
                         s.tr(if update { "act.update" } else { "act.install" }),
-                        Some(Message::Confirm)
+                        go
                     )
                 ]
                 .spacing(10),
