@@ -510,6 +510,9 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("modal.aurText", "{helper} opens in a terminal, shows the PKGBUILD again and asks for your sudo password. Close the terminal to cancel.", "{helper} öffnet sich in einem Terminal, zeigt das PKGBUILD noch einmal und fragt nach deinem sudo-Passwort. Zum Abbrechen das Terminal schließen.", "{helper} s’ouvre dans un terminal, affiche à nouveau le PKGBUILD et demande votre mot de passe sudo. Fermez le terminal pour annuler."),
     ("modal.aurConfirm", "I have read the PKGBUILD and trust its source.", "Ich habe das PKGBUILD gelesen und vertraue der Quelle.", "J’ai lu le PKGBUILD et je fais confiance à sa source."),
     ("act.openTerminal", "Open terminal", "Terminal öffnen", "Ouvrir le terminal"),
+    ("modal.confirmPerms", "I have checked the permissions and licenses.", "Ich habe Berechtigungen und Lizenzen geprüft.", "J’ai vérifié les autorisations et les licences."),
+    ("modal.permsUnknown", "Permissions: ?", "Berechtigungen: ?", "Autorisations : ?"),
+    ("job.openNow", "Open {name}", "{name} öffnen", "Ouvrir {name}"),
     ("err.noSession", "No graphical session found. Start the CLI separately.", "Keine grafische Sitzung erkannt. Die CLI separat starten.", "Aucune session graphique détectée. Lancez la CLI séparément."),
     ("err.noTerminal", "No supported terminal found.", "Kein unterstützter Terminalstarter gefunden.", "Aucun terminal pris en charge trouvé."),
 ];

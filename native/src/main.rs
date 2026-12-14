@@ -249,6 +249,10 @@ pub enum Message {
     Detail(String, Result<Value, String>),
     TogglePkgbuild,
     AurConfirmToggle,
+    InstallConfirmToggle,
+    /// Close the finished install job and start the app.
+    JobLaunch,
+    InstallInfo(String, Result<Value, String>),
     /// Close the AUR dialog and show the PKGBUILD on the detail page.
     AurShowPkgbuild,
     /// An https link from the detail data, opened in the browser.
@@ -408,6 +412,12 @@ pub struct State {
     pub detail: Option<Result<Value, String>>,
     /// The PKGBUILD text in an AUR detail view is shown.
     pub pkgbuild_open: bool,
+    /// Install dialog: permission and license data per Flathub app (None while loading).
+    pub install_info: HashMap<String, Option<Result<Value, String>>>,
+    /// Install dialog: "I have checked the permissions and licenses."
+    pub install_ok: bool,
+    /// The one Flathub app the running install job is for: offered to open when it is done.
+    pub job_launch: Option<AppItem>,
     pub tag: TagState,
     /// Counts tag requests so a late answer for another tag or page is ignored.
     pub tag_req: u64,
@@ -486,6 +496,9 @@ impl State {
             },
             detail: None,
             pkgbuild_open: false,
+            install_info: HashMap::new(),
+            install_ok: false,
+            job_launch: None,
             tag: TagState::default(),
             tag_req: 0,
             installed: Lists::default(),
@@ -632,6 +645,16 @@ impl State {
             _ => Task::none(),
         };
         Task::batch([scroll, load])
+    }
+
+    /// Install dialog with Flathub apps: their data is loaded and the box is ticked.
+    pub fn install_needs_check(&self) -> bool {
+        !self.install_info.is_empty()
+    }
+
+    pub fn install_ready(&self) -> bool {
+        !self.install_needs_check()
+            || (self.install_ok && self.install_info.values().all(Option::is_some))
     }
 
     /// Loads the Flathub screenshots of a detail answer (at most 8, https from dl.flathub.org).
@@ -987,7 +1010,37 @@ impl State {
                     self.open_modal(Modal::Install(self.store.selected.clone()));
                 }
             }
-            Message::AskInstall(list) => self.open_modal(Modal::Install(list)),
+            Message::AskInstall(list) => {
+                // Flathub apps: load permissions and license for the dialog, as in the desktop app.
+                self.install_ok = false;
+                self.install_info.clear();
+                let mut tasks = Vec::new();
+                for a in list.iter().filter(|a| a.source == Source::Flathub && LINUX) {
+                    if self.install_info.contains_key(&a.id) {
+                        continue;
+                    }
+                    self.install_info.insert(a.id.clone(), None);
+                    let id = a.id.clone();
+                    tasks.push(Task::perform(call(args(&["detail", &a.id])), move |r| {
+                        Message::InstallInfo(id.clone(), r)
+                    }));
+                }
+                self.open_modal(Modal::Install(list));
+                return Task::batch(tasks);
+            }
+            Message::InstallInfo(id, r) => {
+                if let Some(slot) = self.install_info.get_mut(&id) {
+                    *slot = Some(r);
+                }
+            }
+            Message::InstallConfirmToggle => self.install_ok = !self.install_ok,
+            Message::JobLaunch => {
+                if let Some(mut a) = self.job_launch.take() {
+                    self.modal = None;
+                    a.installed = true;
+                    return self.update(Message::Launch(a));
+                }
+            }
             Message::AskRemove(a) => self.open_modal(Modal::Remove(a)),
             Message::AskUpdate(list) => {
                 if !list.is_empty() {
@@ -995,17 +1048,23 @@ impl State {
                 }
             }
             Message::Confirm => match self.modal.clone() {
+                Some(Modal::Install(_)) if !self.install_ready() => {}
                 Some(Modal::Install(list)) => {
                     let title = if list.len() == 1 {
                         self.trf("modal.installOne", &[("name", &list[0].title)])
                     } else {
                         self.trf("modal.installTitle", &[("n", &list.len().to_string())])
                     };
+                    self.job_launch = match list.as_slice() {
+                        [one] if one.source == Source::Flathub && LINUX => Some(one.clone()),
+                        _ => None,
+                    };
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call_chain(install_cmds(&list)), Message::JobDone);
                 }
                 Some(Modal::Update(list)) => {
                     let title = self.trf("modal.updateTitle", &[("n", &list.len().to_string())]);
+                    self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call_chain(update_cmds(&list)), Message::JobDone);
                 }
@@ -1016,6 +1075,7 @@ impl State {
                 Some(Modal::Aur { ok: false, .. }) => {}
                 Some(Modal::Remove(a)) => {
                     let title = self.trf("modal.removeTitle", &[("name", &a.title)]);
+                    self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
                     return Task::perform(call(remove_args(&a)), Message::JobDone);
                 }
@@ -1929,6 +1989,66 @@ mod tests {
         let _ = crate::view::view(&s);
         let _ = s.update(Message::AurShowPkgbuild);
         assert!(s.modal.is_none() && s.pkgbuild_open);
+    }
+
+    #[test]
+    fn flathub_install_needs_checked_permissions() {
+        let (mut s, _) = State::boot();
+        let gimp = AppItem::from_value(
+            &serde_json::json!({"id": "org.gimp.GIMP", "nm": "GIMP"}),
+            Source::Flathub,
+        )
+        .unwrap();
+        let _ = s.update(Message::AskInstall(vec![gimp.clone()]));
+        assert!(matches!(s.modal, Some(Modal::Install(_))));
+        if !LINUX {
+            assert!(s.install_ready(), "no Flathub check on Windows");
+            return;
+        }
+        assert!(!s.install_ready());
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::InstallConfirmToggle);
+        let _ = s.update(Message::Confirm);
+        assert!(
+            matches!(s.modal, Some(Modal::Install(_))),
+            "data still loading: nothing starts"
+        );
+        let info = serde_json::json!({"risk": 2, "license": "LicenseRef-proprietary", "free": false,
+            "permissions": [{"key": "home", "risk": 2}, {"key": "network", "risk": 0}]});
+        let _ = s.update(Message::InstallInfo(gimp.id.clone(), Ok(info)));
+        let _ = s.update(Message::InstallInfo(
+            "late.other.App".into(),
+            Ok(serde_json::json!({})),
+        ));
+        assert_eq!(
+            s.install_info.len(),
+            1,
+            "answers for other apps are dropped"
+        );
+        for lang in i18n::Lang::ALL {
+            s.cfg.lang = lang;
+            let _ = crate::view::view(&s);
+        }
+        assert!(s.install_ready());
+        let _ = s.update(Message::InstallConfirmToggle);
+        assert!(!s.install_ready());
+        let _ = s.update(Message::AskInstall(vec![gimp.clone()]));
+        assert!(!s.install_ok, "a new dialog starts unticked");
+        let _ = s.update(Message::InstallInfo(
+            gimp.id.clone(),
+            Ok(serde_json::json!({"risk": 0})),
+        ));
+        let _ = s.update(Message::InstallConfirmToggle);
+        let _ = s.update(Message::Confirm);
+        assert!(matches!(s.modal, Some(Modal::Job { done: None, .. })));
+        assert_eq!(
+            s.job_launch.as_ref().map(|a| a.id.as_str()),
+            Some("org.gimp.GIMP")
+        );
+        let _ = s.update(Message::JobDone(Ok(serde_json::json!({}))));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::JobLaunch);
+        assert!(s.modal.is_none() && s.job_launch.is_none());
     }
 
     #[test]
