@@ -36,6 +36,9 @@ mod windows_store;
 pub mod launcher;
 /// Groups hits from several sources that name the same app (shared rules with the interface).
 pub mod merge;
+/// Opens an https link from store data in the default browser (xdg-open), for the native beta.
+#[cfg(target_os = "linux")]
+pub fn open_link(url: &str) -> std::result::Result<(), String> { flatpak::runner::open_url(url) }
 /// Model download through the local Ollama, for the native beta's live progress.
 pub mod model_download {
     pub use crate::ai::{download_size_mb, pull_model, PullProgress};

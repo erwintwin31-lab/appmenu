@@ -1182,6 +1182,9 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     } else if a.source == Source::Choco {
         col = col.push(note(p, "warn", s.tr("detail.chocoNote")));
     }
+    if v.and_then(|v| v.get("eol")).and_then(Value::as_bool) == Some(true) {
+        col = col.push(note(p, "warn", s.tr("detail.eol")));
+    }
     // Left column: description, tags, dependencies.
     let mut left = column![].spacing(12).width(Fill);
     let desc = [str_of("description"), str_of("summary")]
@@ -1246,6 +1249,22 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
             .push(h2(p, s.tr("detail.depends")))
             .push(r.wrap().vertical_spacing(6));
     }
+    for (key, field, max) in [
+        ("detail.makedepends", "makedepends", 30),
+        ("detail.optional", "optional", 20),
+    ] {
+        let l = list(field);
+        if l.is_empty() {
+            continue;
+        }
+        let mut r = Row::new().spacing(6).align_y(Alignment::Center);
+        for d in l.into_iter().take(max) {
+            r = r.push(chip_tag(p, "", None, d));
+        }
+        left = left
+            .push(h2(p, s.tr(key)))
+            .push(r.wrap().vertical_spacing(6));
+    }
     if a.source == Source::Aur {
         left = left.push(pkgbuild_panel(s, p, v));
     }
@@ -1300,6 +1319,7 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
                 .align_y(Alignment::Center),
             );
         }
+        perms = perms.push(label(s.tr("detail.riskNote"), 12.0, p.mute));
         right = right.push(
             container(perms)
                 .padding(16)
@@ -1326,6 +1346,40 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         Source::Scoop => format!("Scoop · {}", a.repo),
         Source::Choco => "Chocolatey".into(),
     };
+    let num = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_f64);
+    if a.source == Source::Aur {
+        let orphan = v.and_then(|v| v.get("orphan")).and_then(Value::as_bool) == Some(true);
+        let m = if orphan {
+            s.tr("detail.orphan")
+        } else {
+            str_of("maintainer")
+        };
+        if !m.is_empty() {
+            facts = facts.push(fact(p, s.tr("detail.maintainer"), m));
+        }
+        if let Some(n) = num("votes") {
+            facts = facts.push(fact(p, s.tr("detail.votes"), format!("{n:.0}")));
+        }
+        if let Some(n) = num("popularity") {
+            let txt = format!("{n:.2}");
+            let txt = if s.cfg.lang == crate::i18n::Lang::En {
+                txt
+            } else {
+                txt.replace('.', ",")
+            };
+            facts = facts.push(fact(p, s.tr("detail.popularity"), txt));
+        }
+    }
+    for (k, key) in [
+        ("detail.installedSize", "installedSize"),
+        ("detail.packager", "packager"),
+        ("detail.buildDate", "buildDate"),
+    ] {
+        let val = str_of(key);
+        if !val.is_empty() && a.source == Source::Repo {
+            facts = facts.push(fact(p, s.tr(k), val));
+        }
+    }
     let hosts = list("downloadHosts");
     if !hosts.is_empty() {
         facts = facts.push(fact(p, s.tr("detail.hosts"), hosts.join(", ")));
@@ -1334,6 +1388,52 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         facts
             .push(fact(p, s.tr("detail.source"), src))
             .push(fact(p, "ID".into(), a.id.clone()));
+    // Original links (Linux: opened with xdg-open, https only).
+    let link_keys: &[(&str, &str)] = match a.source {
+        Source::Flathub => &[
+            ("detail.flathubPage", "flathubPage"),
+            ("detail.homepage", "homepage"),
+            ("detail.bugtracker", "bugtracker"),
+            ("detail.help", "help"),
+            ("detail.donation", "donation"),
+        ],
+        Source::Aur => &[
+            ("detail.homepage", "homepage"),
+            ("detail.aurPage", "aurPage"),
+        ],
+        Source::Repo => &[("detail.homepage", "homepage")],
+        _ => &[],
+    };
+    let links: Vec<(String, String)> = link_keys
+        .iter()
+        .map(|(k, f)| (s.tr(k), str_of(f)))
+        .filter(|(_, u)| LINUX && u.starts_with("https://"))
+        .collect();
+    if !links.is_empty() {
+        facts = facts.push(
+            container(label(s.tr("detail.links"), 14.0, p.text).font(BOLD)).padding(Padding {
+                top: 8.0,
+                ..Padding::ZERO
+            }),
+        );
+        let mut r = Row::new().spacing(8);
+        for (name, url) in links {
+            r = r.push(
+                button(
+                    row![ico("ext", 12.0, p.text), label(name, 13.0, p.text)]
+                        .spacing(5)
+                        .align_y(Alignment::Center),
+                )
+                .padding([6, 12])
+                .style(th::chip(p, false))
+                .on_press(Message::OpenLink(url)),
+            );
+        }
+        facts = facts.push(r.wrap().vertical_spacing(8));
+    }
+    if a.source == Source::Flathub && LINUX {
+        facts = facts.push(label(s.tr("detail.licenseNote"), 12.0, p.mute));
+    }
     right = right.push(
         container(facts)
             .padding(16)

@@ -41,6 +41,23 @@ pub async fn call(args: Vec<String>) -> Result<Value, String> {
         .map_err(|_| "Backend stopped unexpectedly.".to_string())?
 }
 
+/// Opens an https link from store data in the default browser (Linux only).
+pub async fn open_link(url: String) -> Result<(), String> {
+    let (tx, rx) = oneshot::channel();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        let r = appmenu_cli::open_link(&url);
+        #[cfg(not(target_os = "linux"))]
+        let r = {
+            let _ = url;
+            Err("Links öffnet die Native Beta nur unter Linux.".to_string())
+        };
+        let _ = tx.send(r);
+    });
+    rx.await
+        .map_err(|_| "Backend stopped unexpectedly.".to_string())?
+}
+
 /// One update of a model download.
 #[derive(Debug, Clone)]
 pub enum PullEvent {
