@@ -1244,6 +1244,9 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
             .push(h2(p, s.tr("detail.depends")))
             .push(r.wrap().vertical_spacing(6));
     }
+    if a.source == Source::Aur {
+        left = left.push(pkgbuild_panel(s, p, v));
+    }
     // Right column: permissions (Flatpak) and facts.
     let mut right = column![].spacing(12).width(320);
     if a.source == Source::Flathub && LINUX {
@@ -1341,6 +1344,81 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
         column![left, right.width(Fill)].spacing(24).into()
     };
     col.push(cols).into()
+}
+
+/// AUR: notes on the PKGBUILD, plus the text itself behind a toggle.
+fn pkgbuild_panel<'a>(s: &'a State, p: Pal, v: Option<&'a Value>) -> El<'a> {
+    let get = |k: &str| v.and_then(|v| v.get(k));
+    let head = h2(p, s.tr("detail.pkgbuild"));
+    if let Some(e) = get("pkgbuildError").and_then(Value::as_str) {
+        let msg = s
+            .tr("detail.pkgbuildError")
+            .replace("{e}", &crate::i18n::backend(s.cfg.lang, e));
+        return column![head, note(p, "warn", msg)].spacing(12).into();
+    }
+    let notes: Vec<String> = get("notes")
+        .and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .filter_map(Value::as_str)
+                .map(|n| crate::i18n::backend(s.cfg.lang, n))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut panel =
+        column![label(s.tr("detail.pkgbuildNotes"), 13.5, p.text).font(BOLD)].spacing(8);
+    if notes.is_empty() {
+        panel = panel.push(label(s.tr("detail.pkgbuildNone"), 13.0, p.mute));
+    }
+    for n in notes {
+        panel = panel.push(
+            row![
+                container(space())
+                    .width(10)
+                    .height(10)
+                    .style(th::dot(th::hex("#e05264"))),
+                label(n, 13.0, p.text)
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        );
+    }
+    let text = get("pkgbuild").and_then(Value::as_str).unwrap_or_default();
+    if !text.is_empty() {
+        let toggle = button(
+            row![
+                ico(if s.pkgbuild_open { "chevd" } else { "chev" }, 12.0, p.mute),
+                label(s.tr("detail.pkgbuildShow"), 13.0, p.text).font(SEMI)
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 0])
+        .style(th::link(p))
+        .on_press(Message::TogglePkgbuild);
+        panel = panel.push(toggle);
+        if s.pkgbuild_open {
+            panel = panel.push(
+                container(
+                    scrollable(label(text, 12.5, p.text).font(Font::MONOSPACE))
+                        .height(iced::Length::Shrink),
+                )
+                .max_height(420)
+                .padding(12)
+                .width(Fill)
+                .style(th::card(p, true)),
+            );
+        }
+    }
+    column![
+        head,
+        container(panel)
+            .padding(16)
+            .width(Fill)
+            .style(th::card(p, false))
+    ]
+    .spacing(12)
+    .into()
 }
 
 fn tag_page<'a>(s: &'a State, p: Pal, kind: TagKind, name: &'a str) -> El<'a> {

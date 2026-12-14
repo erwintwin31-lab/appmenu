@@ -27,6 +27,7 @@ pub fn path(name: &str) -> &'static str {
         "chev" => r##"<path d="M9 6l6 6-6 6"/>"##,
         // Wie `.ls-back svg { transform: rotate(180deg) }` im Web-Store.
         "chevl" => r##"<path d="M15 6l-6 6 6 6"/>"##,
+        "chevd" => r##"<path d="M6 9l6 6 6-6"/>"##,
         "ext" => r##"<path d="M7 17L17 7M8 7h9v9"/>"##,
         "sun" => {
             r##"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>"##

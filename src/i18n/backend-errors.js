@@ -52,7 +52,13 @@
     "Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.": "err.tooManyJobs",
     "Appmenu läuft als root. Bitte als normaler Benutzer starten.": "err.root",
     "Ollama hat einen Fehler gemeldet.": "err.ollamaError",
-    "Keine grafische Sitzung erkannt. Die CLI separat starten.": "err.noSession"
+    "Keine grafische Sitzung erkannt. Die CLI separat starten.": "err.noSession",
+    "lädt beim Bauen Dateien mit curl": "aur.noteCurl",
+    "lädt beim Bauen Dateien mit wget": "aur.noteWget",
+    "ruft sudo auf": "aur.noteSudo",
+    "leitet Daten direkt in eine Shell": "aur.notePipe",
+    "prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)": "aur.noteSkip",
+    "nutzt unverschlüsselte http-Quellen": "aur.noteHttp"
   };
   function translateBackend(i18n, message) {
     const text = String(message ?? '');

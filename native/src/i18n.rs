@@ -454,6 +454,17 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("err.tooManyJobs", "Too many jobs in this session. Please restart Appmenu.", "Zu viele Aufträge in dieser Sitzung. Bitte Appmenu neu starten.", "Trop de tâches dans cette session. Redémarrez Appmenu."),
     ("err.root", "Appmenu is running as root. Please start it as a normal user.", "Appmenu läuft als root. Bitte als normaler Benutzer starten.", "Appmenu s’exécute en root. Lancez-le en tant qu’utilisateur normal."),
     ("err.ollamaError", "Ollama reported an error.", "Ollama hat einen Fehler gemeldet.", "Ollama a signalé une erreur."),
+    ("detail.pkgbuild", "PKGBUILD", "PKGBUILD", "PKGBUILD"),
+    ("detail.pkgbuildShow", "Show PKGBUILD", "PKGBUILD anzeigen", "Afficher le PKGBUILD"),
+    ("detail.pkgbuildNotes", "Notes on this PKGBUILD", "Hinweise zu diesem PKGBUILD", "Remarques sur ce PKGBUILD"),
+    ("detail.pkgbuildNone", "No conspicuous commands found. This is not a security review.", "Keine auffälligen Befehle gefunden. Das ist keine Sicherheitsprüfung.", "Aucune commande suspecte trouvée. Ce n’est pas un contrôle de sécurité."),
+    ("detail.pkgbuildError", "The PKGBUILD could not be loaded: {e}", "Das PKGBUILD konnte nicht geladen werden: {e}", "Impossible de charger le PKGBUILD : {e}"),
+    ("aur.noteCurl", "downloads files with curl while building", "lädt beim Bauen Dateien mit curl", "télécharge des fichiers avec curl pendant la compilation"),
+    ("aur.noteWget", "downloads files with wget while building", "lädt beim Bauen Dateien mit wget", "télécharge des fichiers avec wget pendant la compilation"),
+    ("aur.noteSudo", "calls sudo", "ruft sudo auf", "appelle sudo"),
+    ("aur.notePipe", "pipes data straight into a shell", "leitet Daten direkt in eine Shell", "envoie des données directement dans un shell"),
+    ("aur.noteSkip", "skips the checksum for at least one source (SKIP)", "prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)", "ne vérifie pas au moins une source par somme de contrôle (SKIP)"),
+    ("aur.noteHttp", "uses unencrypted http sources", "nutzt unverschlüsselte http-Quellen", "utilise des sources http non chiffrées"),
     ("err.noSession", "No graphical session found. Start the CLI separately.", "Keine grafische Sitzung erkannt. Die CLI separat starten.", "Aucune session graphique détectée. Lancez la CLI séparément."),
     ("err.noTerminal", "No supported terminal found.", "Kein unterstützter Terminalstarter gefunden.", "Aucun terminal pris en charge trouvé."),
 ];
@@ -535,6 +546,12 @@ pub const BACKEND: &[(&str, &str)] = &[
     ("Appmenu läuft als root. Bitte als normaler Benutzer starten.", "err.root"),
     ("Ollama hat einen Fehler gemeldet.", "err.ollamaError"),
     ("Keine grafische Sitzung erkannt. Die CLI separat starten.", "err.noSession"),
+    ("lädt beim Bauen Dateien mit curl", "aur.noteCurl"),
+    ("lädt beim Bauen Dateien mit wget", "aur.noteWget"),
+    ("ruft sudo auf", "aur.noteSudo"),
+    ("leitet Daten direkt in eine Shell", "aur.notePipe"),
+    ("prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)", "aur.noteSkip"),
+    ("nutzt unverschlüsselte http-Quellen", "aur.noteHttp"),
 ];
 
 /// Translates known backend messages; parts joined with " · " are handled one by one.

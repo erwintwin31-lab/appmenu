@@ -242,6 +242,7 @@ pub enum Message {
     Icon(String, Option<Vec<u8>>),
     Open(Box<AppItem>),
     Detail(String, Result<Value, String>),
+    TogglePkgbuild,
     OpenTag(TagKind, String),
     /// Request number, append, result. Answers to an older request are dropped.
     TagLoaded(u64, bool, Result<Value, String>),
@@ -384,6 +385,8 @@ pub struct State {
     pub modal_anim: Animation<bool>,
     pub store: StoreState,
     pub detail: Option<Result<Value, String>>,
+    /// The PKGBUILD text in an AUR detail view is shown.
+    pub pkgbuild_open: bool,
     pub tag: TagState,
     /// Counts tag requests so a late answer for another tag or page is ignored.
     pub tag_req: u64,
@@ -454,6 +457,7 @@ impl State {
                 ..Default::default()
             },
             detail: None,
+            pkgbuild_open: false,
             tag: TagState::default(),
             tag_req: 0,
             installed: Lists::default(),
@@ -776,6 +780,7 @@ impl State {
             }
             Message::Open(a) => {
                 self.detail = None;
+                self.pkgbuild_open = false;
                 let id = a.id.clone();
                 let cmd = Self::detail_args(&a);
                 let t = self.go(Page::App(a), true);
@@ -800,6 +805,7 @@ impl State {
                     self.detail = Some(r);
                 }
             }
+            Message::TogglePkgbuild => self.pkgbuild_open = !self.pkgbuild_open,
             Message::OpenTag(kind, name) => {
                 self.tag = TagState {
                     loading: true,
@@ -1610,6 +1616,38 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn aur_detail_shows_the_pkgbuild_on_request() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "aur:spotify", "nm": "spotify"}),
+            Source::Aur,
+        )
+        .unwrap();
+        let _ = s.update(Message::Open(Box::new(a.clone())));
+        let _ = crate::view::view(&s);
+        let detail = serde_json::json!({
+            "name": "spotify",
+            "notes": ["ruft sudo auf", "prüft mindestens eine Quelle nicht per Prüfsumme (SKIP)"],
+            "pkgbuild": "pkgname=spotify\nsha256sums=('SKIP')"
+        });
+        let _ = s.update(Message::Detail(a.id.clone(), Ok(detail)));
+        assert!(!s.pkgbuild_open);
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::TogglePkgbuild);
+        assert!(s.pkgbuild_open);
+        let _ = crate::view::view(&s);
+        let failed = serde_json::json!({"name": "spotify", "pkgbuildError": "Das AUR ist nicht erreichbar."});
+        let _ = s.update(Message::Detail(a.id.clone(), Ok(failed)));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::Open(Box::new(a)));
+        assert!(!s.pkgbuild_open, "another detail page starts closed");
+        assert_eq!(
+            crate::i18n::backend(i18n::Lang::En, "ruft sudo auf"),
+            "calls sudo"
+        );
+    }
 
     #[test]
     fn nav_keys_cover_all_pages() {
