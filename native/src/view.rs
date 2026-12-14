@@ -329,12 +329,25 @@ fn header(s: &State, p: Pal) -> El<'_> {
     } else {
         space().width(0).into()
     };
+    // Linux: open the bundled CLI in a terminal, as in the desktop app.
+    let cli: El<'_> = if LINUX {
+        button(center(label("CLI", 12.5, p.mute).font(BOLD)))
+            .width(42)
+            .height(36)
+            .padding(0)
+            .style(th::icon_button(p))
+            .on_press(Message::OpenCli)
+            .into()
+    } else {
+        space().width(0).into()
+    };
     let bar = row![
         logo,
         sub,
         space::horizontal(),
         loc,
         ib(if s.light() { "circ" } else { "sun" }, Message::ToggleLight),
+        cli,
         ib("sl", Message::Nav(Page::Settings)),
     ]
     .spacing(14)
@@ -932,6 +945,9 @@ fn store(s: &State, p: Pal) -> El<'_> {
         .align_y(Alignment::Center),
     ]
     .spacing(10);
+    if let Some(b) = system_banner(s, p) {
+        col = col.push(b);
+    }
     let mut chips = Row::new().spacing(8);
     for &sec in sections() {
         let on = s.store.results.is_none() && s.store.section == sec;
@@ -1451,8 +1467,51 @@ fn detail<'a>(s: &'a State, p: Pal, a: &'a AppItem) -> El<'a> {
     col.push(cols).into()
 }
 
+/// Install dialog: publisher, version and license of one WinGet program
+/// from its manifest (the desktop app's install plan).
+fn winget_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String>>) -> El<'a> {
+    let body: El<'a> = match info {
+        None => spinner_text(p, s.tr("store.loading")),
+        Some(Err(e)) => label(
+            s.trf(
+                "plan.detailsError",
+                &[("error", &crate::i18n::backend(s.cfg.lang, e))],
+            ),
+            12.5,
+            th::hex("#e0a43a"),
+        )
+        .into(),
+        Some(Ok(v)) => {
+            let f = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
+            let parts: Vec<&str> = [f("developer"), f("version"), f("license")]
+                .into_iter()
+                .filter(|x| !x.is_empty())
+                .collect();
+            let mut c = column![label(parts.join(" · "), 12.5, p.mute)].spacing(3);
+            if v.get("userScope").and_then(Value::as_bool) == Some(false) {
+                c = c.push(label(s.tr("plan.scope"), 12.0, th::hex("#e0a43a")));
+            }
+            c.into()
+        }
+    };
+    container(body)
+        .padding(Padding {
+            left: 42.0,
+            ..Padding::ZERO
+        })
+        .into()
+}
+
 /// Install dialog: risk, license and the riskier permissions of one Flathub app.
-fn install_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String>>) -> El<'a> {
+fn install_check<'a>(
+    s: &'a State,
+    p: Pal,
+    a: &AppItem,
+    info: Option<&'a Result<Value, String>>,
+) -> El<'a> {
+    if a.source == Source::Winget {
+        return winget_check(s, p, info);
+    }
     let dot = |r: u64| {
         container(space()).width(9).height(9).style(th::dot(th::hex(
             ["#2fa36b", "#e0a43a", "#e05264"][r.min(2) as usize],
@@ -1516,6 +1575,76 @@ fn install_check<'a>(s: &'a State, p: Pal, info: Option<&'a Result<Value, String
         );
     }
     container(col).padding([0, 42]).into()
+}
+
+/// Store banner about the system, as in the desktop app: root, missing
+/// Flatpak (with a button for the repo package), Flathub setup.
+fn system_banner<'a>(s: &'a State, p: Pal) -> Option<El<'a>> {
+    if s.is_root() {
+        return Some(note(p, "bad", s.tr("store.root")));
+    }
+    if s.flatpak_missing() {
+        let pacman = s
+            .pkg_tools
+            .as_ref()
+            .and_then(|v| v.get("pacman"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if !pacman {
+            return Some(note(p, "warn", s.tr("store.noFlatpak")));
+        }
+        return Some(
+            container(
+                row![
+                    label(s.tr("store.flatpakMissing"), 13.5, p.text).width(Fill),
+                    primary(
+                        p,
+                        s.tr("store.installFlatpak"),
+                        Some(Message::InstallFlatpak)
+                    )
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
+            .padding([10, 14])
+            .width(Fill)
+            .style(th::note(p, "warn"))
+            .into(),
+        );
+    }
+    match &s.flathub_setup {
+        crate::FlathubSetup::Busy => Some(
+            container(spinner_text(p, s.tr("store.flathubBusy")))
+                .padding([12, 14])
+                .width(Fill)
+                .style(th::note(p, "info"))
+                .into(),
+        ),
+        crate::FlathubSetup::Failed(e) => Some(
+            container(
+                row![
+                    label(
+                        format!(
+                            "{} {}",
+                            s.tr("store.flathubFailed"),
+                            crate::i18n::backend(s.cfg.lang, e)
+                        ),
+                        13.5,
+                        p.text
+                    )
+                    .width(Fill),
+                    secondary(p, s.tr("act.retry"), Some(Message::FlathubSetup))
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
+            .padding([10, 14])
+            .width(Fill)
+            .style(th::note(p, "bad"))
+            .into(),
+        ),
+        crate::FlathubSetup::Idle => None,
+    }
 }
 
 /// Flathub screenshots in a sideways strip; a card with a spinner while one loads.
@@ -3150,6 +3279,9 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
             if has(Source::Choco) {
                 c = c.push(note(p, "warn", s.tr("modal.installChoco")));
             }
+            if s.elevated() {
+                c = c.push(note(p, "warn", s.tr("modal.elevated")));
+            }
             let shown = if update { 12 } else { LIMIT };
             for a in list.iter().take(shown) {
                 let right = if a.available.is_empty() {
@@ -3169,25 +3301,38 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
                 );
                 if !update {
                     if let Some(info) = s.install_info.get(&a.id) {
-                        c = c.push(install_check(s, p, info.as_ref()));
+                        c = c.push(install_check(s, p, a, info.as_ref()));
                     }
                 }
             }
             let check = !update && s.install_needs_check();
             if check {
-                c = c
-                    .push(
-                        row![
-                            checkbox(p, s.install_ok, Message::InstallConfirmToggle),
-                            button(label(s.tr("modal.confirmPerms"), 13.5, p.text))
-                                .padding(0)
-                                .style(th::link(p))
-                                .on_press(Message::InstallConfirmToggle)
-                        ]
-                        .spacing(10)
-                        .align_y(Alignment::Center),
-                    )
-                    .push(label(s.tr("detail.licenseNote"), 12.0, p.mute));
+                if !LINUX {
+                    c = c.push(label(s.tr("plan.source"), 12.0, p.mute)).push(label(
+                        s.tr("plan.accept"),
+                        12.0,
+                        p.mute,
+                    ));
+                }
+                let confirm = if LINUX {
+                    "modal.confirmPerms"
+                } else {
+                    "plan.confirm"
+                };
+                c = c.push(
+                    row![
+                        checkbox(p, s.install_ok, Message::InstallConfirmToggle),
+                        button(label(s.tr(confirm), 13.5, p.text))
+                            .padding(0)
+                            .style(th::link(p))
+                            .on_press(Message::InstallConfirmToggle)
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                );
+                if LINUX {
+                    c = c.push(label(s.tr("detail.licenseNote"), 12.0, p.mute));
+                }
             }
             let go = (update || s.install_ready()).then_some(Message::Confirm);
             c.push(
@@ -3225,6 +3370,19 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
         .spacing(12),
         Modal::Job { title, done } => {
             let mut c = column![label(title.clone(), 17.0, p.text).font(BOLD)].spacing(12);
+            if done.is_none() && LINUX {
+                c = c.push(label(s.tr("job.hint"), 13.0, p.mute));
+            }
+            // The last lines of the tool output, as in the desktop app.
+            if !s.job_log.is_empty() {
+                let tail = s.job_log[s.job_log.len().saturating_sub(12)..].join("\n");
+                c = c.push(label(s.tr("job.output"), 12.5, p.mute)).push(
+                    container(label(tail, 11.5, p.text).font(Font::MONOSPACE))
+                        .padding(10)
+                        .width(Fill)
+                        .style(th::card(p, true)),
+                );
+            }
             match done {
                 None => c = c.push(spinner_text(p, s.tr("job.running"))),
                 Some(Ok(sum)) => {

@@ -783,7 +783,7 @@ pub(crate) mod ops {
         let mut results = vec![];
         for id in &ids {
             ctx.check()?;
-            eprintln!("\n== {} ==", terminal_text(id));
+            crate::emit_live(&format!("\n== {id} ==\n"));
             let mut v = live(args(&["upgrade", "--id", id, "--exact", "--silent", "--accept-package-agreements"]), ctx)?;
             v["id"] = json!(id);
             results.push(v);

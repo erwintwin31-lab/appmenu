@@ -13,7 +13,7 @@ mod run;
 mod theme;
 mod view;
 
-use backend::{args, call, call_all, call_chain, overview_args};
+use backend::{args, call, call_all, overview_args};
 use config::Config;
 use i18n::{t, tf, Lang};
 use iced::animation::{Animation, Easing};
@@ -215,6 +215,14 @@ impl Page {
     }
 }
 
+/// Flathub is added for the user account automatically, as in the desktop app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlathubSetup {
+    Idle,
+    Busy,
+    Failed(String),
+}
+
 #[derive(Debug, Clone)]
 pub enum Modal {
     Install(Vec<AppItem>),
@@ -250,6 +258,14 @@ pub enum Message {
     TogglePkgbuild,
     AurConfirmToggle,
     InstallConfirmToggle,
+    SysInfo(Result<Value, String>),
+    PkgTools(Result<Value, String>),
+    FlathubSetup,
+    FlathubSetupDone(Result<Value, String>),
+    InstallFlatpak,
+    JobEvent(backend::JobEvent),
+    /// Open the bundled appmenu-cli in a terminal (Linux).
+    OpenCli,
     /// Close the finished install job and start the app.
     JobLaunch,
     InstallInfo(String, Result<Value, String>),
@@ -418,6 +434,14 @@ pub struct State {
     pub install_ok: bool,
     /// The one Flathub app the running install job is for: offered to open when it is done.
     pub job_launch: Option<AppItem>,
+    /// Live output of the running job (last lines only).
+    pub job_log: Vec<String>,
+    /// `appmenu-cli info`: Flatpak/Flathub, root (Linux), elevation (Windows).
+    pub sys: Option<Value>,
+    /// `appmenu-cli pkg status`: pacman, pkexec, AUR helper (Linux).
+    pub pkg_tools: Option<Value>,
+    /// Automatic Flathub setup for the user account.
+    pub flathub_setup: FlathubSetup,
     pub tag: TagState,
     /// Counts tag requests so a late answer for another tag or page is ignored.
     pub tag_req: u64,
@@ -499,6 +523,10 @@ impl State {
             install_info: HashMap::new(),
             install_ok: false,
             job_launch: None,
+            job_log: Vec::new(),
+            sys: None,
+            pkg_tools: None,
+            flathub_setup: FlathubSetup::Idle,
             tag: TagState::default(),
             tag_req: 0,
             installed: Lists::default(),
@@ -531,10 +559,18 @@ impl State {
         };
         s.accent_draft = s.cfg.accent_color.clone();
         let first = s.load_section("popular".into());
-        (
-            s,
-            Task::batch([first, system::theme().map(Message::SystemMode)]),
-        )
+        let mut tasks = vec![
+            first,
+            system::theme().map(Message::SystemMode),
+            Task::perform(call(args(&["info"])), Message::SysInfo),
+        ];
+        if LINUX {
+            tasks.push(Task::perform(
+                call(args(&["pkg", "status"])),
+                Message::PkgTools,
+            ));
+        }
+        (s, Task::batch(tasks))
     }
 
     pub fn light(&self) -> bool {
@@ -645,6 +681,43 @@ impl State {
             _ => Task::none(),
         };
         Task::batch([scroll, load])
+    }
+
+    fn sys_flag(&self, path: &[&str]) -> Option<bool> {
+        let mut v = self.sys.as_ref()?;
+        for k in path {
+            v = v.get(*k)?;
+        }
+        v.as_bool()
+    }
+
+    /// Started as root (Linux): installing is blocked.
+    pub fn is_root(&self) -> bool {
+        self.sys_flag(&["root"]) == Some(true)
+    }
+
+    /// Flatpak works, but Flathub is not set up for the user yet.
+    pub fn flathub_missing(&self) -> bool {
+        LINUX
+            && !self.is_root()
+            && self.sys_flag(&["flatpak", "flatpak"]) == Some(true)
+            && self.sys_flag(&["flatpak", "flathub"]) == Some(false)
+    }
+
+    /// Flatpak itself is missing (Linux).
+    pub fn flatpak_missing(&self) -> bool {
+        LINUX && self.sys_flag(&["flatpak", "flatpak"]) == Some(false)
+    }
+
+    /// Windows: Appmenu runs elevated (installs may land in the admin profile).
+    pub fn elevated(&self) -> bool {
+        !LINUX
+            && self
+                .sys
+                .as_ref()
+                .and_then(|v| v.get("elevation"))
+                .and_then(Value::as_str)
+                == Some("elevated")
     }
 
     /// Install dialog with Flathub apps: their data is loaded and the box is ticked.
@@ -1011,11 +1084,18 @@ impl State {
                 }
             }
             Message::AskInstall(list) => {
-                // Flathub apps: load permissions and license for the dialog, as in the desktop app.
+                if self.is_root() {
+                    self.toast(self.tr("store.root"));
+                    return Task::none();
+                }
+                // Flathub apps (permissions, license) and WinGet programs (publisher,
+                // license, manifest): load the details for the dialog, as in the desktop app.
                 self.install_ok = false;
                 self.install_info.clear();
                 let mut tasks = Vec::new();
-                for a in list.iter().filter(|a| a.source == Source::Flathub && LINUX) {
+                for a in list.iter().filter(|a| {
+                    (a.source == Source::Flathub && LINUX) || a.source == Source::Winget
+                }) {
                     if self.install_info.contains_key(&a.id) {
                         continue;
                     }
@@ -1034,6 +1114,62 @@ impl State {
                 }
             }
             Message::InstallConfirmToggle => self.install_ok = !self.install_ok,
+            Message::SysInfo(r) => {
+                self.sys = r.ok();
+                if self.flathub_missing() && self.flathub_setup == FlathubSetup::Idle {
+                    return self.update(Message::FlathubSetup);
+                }
+            }
+            Message::PkgTools(r) => self.pkg_tools = r.ok(),
+            Message::FlathubSetup => {
+                if self.flathub_setup != FlathubSetup::Busy && self.flathub_missing() {
+                    self.flathub_setup = FlathubSetup::Busy;
+                    return Task::perform(
+                        call(args(&["setup", "--yes"])),
+                        Message::FlathubSetupDone,
+                    );
+                }
+            }
+            Message::FlathubSetupDone(r) => match r {
+                Ok(_) => {
+                    self.flathub_setup = FlathubSetup::Idle;
+                    if let Some(sys) = &mut self.sys {
+                        sys["flatpak"]["flathub"] = Value::Bool(true);
+                    }
+                    self.store.browse.clear();
+                    let sec = self.store.section.clone();
+                    return self.load_section(sec);
+                }
+                Err(e) => self.flathub_setup = FlathubSetup::Failed(e),
+            },
+            Message::OpenCli => {
+                #[cfg(target_os = "linux")]
+                {
+                    if self.is_root() {
+                        self.toast(self.tr("store.root"));
+                    } else {
+                        match backend::cli_binary() {
+                            Some(cli) => {
+                                let cli = cli.to_string_lossy().into_owned();
+                                self.terminal(&[cli]);
+                            }
+                            None => self.toast(self.tr("err.cliMissing")),
+                        }
+                    }
+                }
+            }
+            Message::JobEvent(backend::JobEvent::Out(chunk)) => push_log(&mut self.job_log, &chunk),
+            Message::JobEvent(backend::JobEvent::Done(r)) => {
+                return self.update(Message::JobDone(r))
+            }
+            Message::InstallFlatpak => {
+                if let Some(a) = AppItem::from_value(
+                    &serde_json::json!({"id": "pkg:extra/flatpak", "nm": "flatpak"}),
+                    Source::Repo,
+                ) {
+                    return self.terminal_pkg(a);
+                }
+            }
             Message::JobLaunch => {
                 if let Some(mut a) = self.job_launch.take() {
                     self.modal = None;
@@ -1060,13 +1196,15 @@ impl State {
                         _ => None,
                     };
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call_chain(install_cmds(&list)), Message::JobDone);
+                    self.job_log.clear();
+                    return Task::run(backend::chain_live(install_cmds(&list)), Message::JobEvent);
                 }
                 Some(Modal::Update(list)) => {
                     let title = self.trf("modal.updateTitle", &[("n", &list.len().to_string())]);
                     self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call_chain(update_cmds(&list)), Message::JobDone);
+                    self.job_log.clear();
+                    return Task::run(backend::chain_live(update_cmds(&list)), Message::JobEvent);
                 }
                 Some(Modal::Aur { item, ok: true }) => {
                     self.modal = None;
@@ -1077,7 +1215,11 @@ impl State {
                     let title = self.trf("modal.removeTitle", &[("name", &a.title)]);
                     self.job_launch = None;
                     self.open_modal(Modal::Job { title, done: None });
-                    return Task::perform(call(remove_args(&a)), Message::JobDone);
+                    self.job_log.clear();
+                    return Task::run(
+                        backend::chain_live(vec![remove_args(&a)]),
+                        Message::JobEvent,
+                    );
                 }
                 _ => self.modal = None,
             },
@@ -1126,6 +1268,10 @@ impl State {
                 Err(e) => self.toast(e),
             },
             Message::Terminal(a) => {
+                if self.is_root() {
+                    self.toast(self.tr("store.root"));
+                    return Task::none();
+                }
                 if a.source == Source::Aur && !a.installed {
                     self.open_modal(Modal::Aur { item: a, ok: false });
                 } else {
@@ -1798,10 +1944,29 @@ fn main() -> iced::Result {
         .window(window::Settings {
             min_size: Some(Size::new(760.0, 520.0)),
             size: Size::new(1190.0, 840.0),
+            // Wayland app id / X11 class: matches appmenu.desktop and KWin window lists.
+            #[cfg(target_os = "linux")]
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "appmenu".into(),
+                ..Default::default()
+            },
             ..Default::default()
         })
         .antialiasing(true)
         .run()
+}
+
+/// Adds tool output to the job log: carriage returns (progress bars) start a
+/// new line, empty lines are dropped, only the last 200 lines are kept.
+fn push_log(log: &mut Vec<String>, chunk: &str) {
+    for line in chunk.split(['\n', '\r']) {
+        let line = line.trim_end();
+        if !line.trim().is_empty() {
+            log.push(line.chars().take(300).collect());
+        }
+    }
+    let extra = log.len().saturating_sub(200);
+    log.drain(..extra);
 }
 
 /// The hardware check refines the recommendation (VRAM, the optional larger
@@ -2049,6 +2214,123 @@ mod tests {
         let _ = crate::view::view(&s);
         let _ = s.update(Message::JobLaunch);
         assert!(s.modal.is_none() && s.job_launch.is_none());
+    }
+
+    #[test]
+    fn system_status_drives_the_store_banner_and_flathub_setup() {
+        use serde_json::json;
+        let (mut s, _) = State::boot();
+        let _ = s.update(Message::SysInfo(Ok(
+            json!({"root": false, "flatpak": {"flatpak": true, "flathub": false}, "elevation": "unknown"}),
+        )));
+        if LINUX {
+            assert_eq!(s.flathub_setup, FlathubSetup::Busy, "set up on its own");
+            let _ = crate::view::view(&s);
+            let _ = s.update(Message::FlathubSetupDone(Err("flatpak: error".into())));
+            assert!(matches!(s.flathub_setup, FlathubSetup::Failed(_)));
+            let _ = crate::view::view(&s);
+            let _ = s.update(Message::FlathubSetup);
+            assert_eq!(s.flathub_setup, FlathubSetup::Busy, "try again");
+            let _ = s.update(Message::FlathubSetupDone(Ok(json!({}))));
+            assert_eq!(s.flathub_setup, FlathubSetup::Idle);
+            assert!(!s.flathub_missing());
+
+            let _ = s.update(Message::SysInfo(Ok(json!({"flatpak": {"flatpak": false}}))));
+            assert!(s.flatpak_missing());
+            let _ = s.update(Message::PkgTools(Ok(json!({"pacman": true}))));
+            let _ = crate::view::view(&s);
+
+            let _ = s.update(Message::SysInfo(Ok(
+                json!({"root": true, "flatpak": {"flatpak": true, "flathub": false}}),
+            )));
+            assert!(s.is_root());
+            assert_eq!(s.flathub_setup, FlathubSetup::Idle, "never as root");
+            let gimp = AppItem::from_value(
+                &json!({"id": "org.gimp.GIMP", "nm": "GIMP"}),
+                Source::Flathub,
+            )
+            .unwrap();
+            let _ = s.update(Message::AskInstall(vec![gimp]));
+            assert!(s.modal.is_none(), "installing is blocked as root");
+            let _ = crate::view::view(&s);
+        } else {
+            let _ = s.update(Message::SysInfo(Ok(json!({"elevation": "elevated"}))));
+            assert!(s.elevated());
+        }
+    }
+
+    #[test]
+    fn winget_install_shows_the_manifest_and_needs_a_confirmation() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "Mozilla.Firefox", "nm": "Firefox"}),
+            Source::Winget,
+        )
+        .unwrap();
+        let _ = s.update(Message::AskInstall(vec![a.clone()]));
+        if s.is_root() {
+            return;
+        }
+        assert!(!s.install_ready());
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::InstallInfo(
+            a.id.clone(),
+            Ok(serde_json::json!({"developer": "Mozilla", "version": "133.0", "license": "MPL-2.0", "userScope": false})),
+        ));
+        for lang in i18n::Lang::ALL {
+            s.cfg.lang = lang;
+            let _ = crate::view::view(&s);
+        }
+        let _ = s.update(Message::InstallConfirmToggle);
+        assert!(s.install_ready());
+        // A failed lookup still lets the user continue after ticking, as in the desktop app.
+        let _ = s.update(Message::AskInstall(vec![a.clone()]));
+        let _ = s.update(Message::InstallInfo(a.id, Err("winget: timeout".into())));
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::InstallConfirmToggle);
+        assert!(s.install_ready());
+    }
+
+    #[test]
+    fn job_output_keeps_the_last_lines() {
+        let mut log = Vec::new();
+        push_log(&mut log, "Installing 1/2…\r 10%\r 55%\n\nDone.\n");
+        assert_eq!(log, ["Installing 1/2…", " 10%", " 55%", "Done."]);
+        for i in 0..300 {
+            push_log(&mut log, &format!("line {i}\n"));
+        }
+        assert_eq!(log.len(), 200);
+        assert_eq!(log.last().map(String::as_str), Some("line 299"));
+
+        let (mut s, _) = State::boot();
+        s.modal = Some(Modal::Job {
+            title: "x".into(),
+            done: None,
+        });
+        let _ = s.update(Message::JobEvent(backend::JobEvent::Out(
+            "Downloading runtime …\n".into(),
+        )));
+        assert_eq!(s.job_log, ["Downloading runtime …"]);
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::JobEvent(backend::JobEvent::Done(Ok(
+            serde_json::json!({}),
+        ))));
+        assert!(matches!(
+            s.modal,
+            Some(Modal::Job {
+                done: Some(Ok(_)),
+                ..
+            })
+        ));
+        let _ = crate::view::view(&s);
+    }
+
+    #[test]
+    fn a_live_chain_reports_cli_output_and_the_result() {
+        use iced::futures::{executor::block_on, StreamExt};
+        // `sections` needs no network; the stream must end with Done.
+        let events: Vec<_> = block_on(backend::chain_live(vec![args(&["sections"])]).collect());
+        assert!(matches!(events.last(), Some(backend::JobEvent::Done(_))));
     }
 
     #[test]
