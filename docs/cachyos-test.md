@@ -59,6 +59,16 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 - [ ] CLI: `appmenu-cli pkg category Graphics` lists repo packages, and `--aur` adds AUR packages
 - [ ] The category page shows repo packages and the note
 
+## 4b. KDE glass (#241)
+
+Needs a KWin effect that blurs other windows: `glass`, Better Blur DX or Force Blur (the built-in "Blur" only blurs windows that ask for it).
+
+- [ ] With the effect on and covering Appmenu: Settings → Design shows "Blur behind the window (KDE)" switched on and names the effect; the window is see-through and the desktop behind it is blurred. Lower "Opacity" shows more of it
+- [ ] The window's corners match the effect's corner radius; there is no dark shadow inside the window
+- [ ] Switching it off makes the window opaque at once; after a restart it stays off
+- [ ] Effect in whitelist mode without `appmenu` in its window list: the hint "… does not cover Appmenu …" appears and the window is opaque
+- [ ] Theme Black: the window stays opaque, with the hint to choose a glass theme
+
 ## 5. Animations (new, E)
 
 - [ ] Page changes fade in, cards appear one after another, cards lift slightly on hover

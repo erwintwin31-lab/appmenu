@@ -234,6 +234,33 @@ pub fn view(s: &State) -> El<'_> {
     layers.into()
 }
 
+/// Settings → Design: KDE glass (#241). A switch when a KWin blur effect
+/// covers Appmenu, otherwise what is missing.
+fn kde_glass(s: &State, p: Pal) -> El<'_> {
+    use crate::blur::Blur;
+    let note = |key: &str, effect: &str| label(s.trf(key, &[("effect", effect)]), 12.5, p.mute);
+    match &s.blur {
+        Blur::Effect {
+            name, covers: true, ..
+        } => {
+            let mut c = column![
+                toggler(s.cfg.blur)
+                    .label(s.tr("design.blur"))
+                    .on_toggle(Message::SetBlur),
+                note("design.blurOn", name),
+            ]
+            .spacing(8);
+            if s.cfg.blur && !p.glass {
+                c = c.push(label(s.tr("design.blurOpaque"), 12.5, p.mute));
+            }
+            c.into()
+        }
+        Blur::Effect { name, .. } => note("design.blurNotCovered", name).into(),
+        Blur::NoEffect => note("design.blurNoEffect", "").into(),
+        Blur::NotKde => note("design.blurOther", "").into(),
+    }
+}
+
 /// Height kept free below the content while the dock is shown.
 const DOCK_SPACE: f32 = 92.0;
 
@@ -3038,6 +3065,7 @@ fn settings(s: &State, p: Pal) -> El<'_> {
             h2(p, s.tr("design.glass")),
             number(s, p, "opacity", "design.opacity"),
             label(s.tr("design.glass.native"), 12.5, p.mute),
+            kde_glass(s, p),
         ],
         SettingsTab::Layout => layout_tab(s, p),
         SettingsTab::System => {
