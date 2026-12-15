@@ -17,95 +17,11 @@ jobs:
       - run: npm run check --if-present
       - run: npm test --if-present
       - run: npm audit --audit-level=high
-  assets:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: Icons und Installer-Bilder erzeugen
-        shell: pwsh
-        run: |
-          ./scripts/make-assets.ps1
-          npx tauri icon src-tauri/app-icon.png -o src-tauri/icons
-          New-Item -ItemType Directory -Force -Path assets-out | Out-Null
-          Copy-Item src-tauri/icons assets-out/icons -Recurse
-          Copy-Item src-tauri/installer assets-out/installer -Recurse
-          Copy-Item src-tauri/app-icon.png assets-out/app-icon.png
-      - uses: actions/upload-artifact@v7
-        with:
-          name: assets
-          path: assets-out
-          if-no-files-found: error
-  rust:
-    needs: [assets]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: assets
-          path: src-tauri
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Linux-Abhaengigkeiten
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libfuse2 file libxkbcommon-dev libwayland-dev libx11-dev
-      - run: cargo fmt --all -- --check
-        working-directory: src-tauri
-      - run: cargo clippy --all-targets -- -D warnings
-        working-directory: src-tauri
-      - run: cargo test --all
-        working-directory: src-tauri
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            args: "--target x86_64-unknown-linux-gnu --bundles deb,appimage"
-          - os: windows-latest
-            args: ""
-    runs-on: ${{ matrix.os }}
-    needs: [web, assets, rust]
-    env:
-      APPIMAGE_EXTRACT_AND_RUN: 1
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: assets
-          path: src-tauri
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libfuse2 file libxkbcommon-dev libwayland-dev libx11-dev
-        if: runner.os == 'Linux'
-      - run: npm ci
-      - uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          args: ${{ matrix.args }}
+  package:
+    uses: ./.github/workflows/package.yml
   gate:
     if: always()
-    needs: [web, assets, rust, build]
+    needs: [web, package]
     runs-on: ubuntu-latest
     steps:
       - name: Alle Jobs muessen erfolgreich sein
@@ -114,7 +30,7 @@ jobs:
       - run: echo "All required CI jobs passed."
   report:
     if: ${{ failure() && github.event_name == 'pull_request' }}
-    needs: [web, assets, rust, build]
+    needs: [web, package]
     runs-on: ubuntu-latest
     permissions:
       actions: read

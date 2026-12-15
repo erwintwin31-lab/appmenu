@@ -37,11 +37,11 @@ test('the warning about careful use is shown on the page and in the dialog', () 
   assert.match(catalogs.de.messages['run.carefulTitle'], /Bedacht/);
 });
 
-test('the desktop page is loaded and starting needs the reviewed hash', () => {
-  const html = read('src/index.html');
-  assert.ok(html.indexOf('run-files.js') > html.indexOf('app.js'));
-  assert.ok(html.includes('run-files.css'));
+test('the demo page loads the run page and starting needs the reviewed hash', () => {
+  const html = read('index.html');
+  assert.ok(html.indexOf('src/run-files.js') > html.indexOf('src/app.js'));
+  assert.ok(html.includes('src/run-files.css'));
   const js = read('src/run-files.js');
   assert.match(js, /call\('run_file', \{token, sha256: info\.sha256\}\)/);
-  assert.match(read('src-tauri/src/run_files.rs'), /launcher::prepare\(&path, &sha256\)/);
+  assert.match(read('native/src/run.rs'), /launcher::prepare\(&path, &sha256\)/);
 });

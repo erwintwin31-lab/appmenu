@@ -3,10 +3,11 @@ name = "appmenu-native"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Appmenu native beta: the same design in pure Rust (iced), without a WebView"
+description = "Appmenu: app store and toolbox for Linux (Flathub, repos, AUR) and Windows (WinGet, Scoop, Chocolatey), in pure Rust (iced)"
+build = "build.rs"
 
 [[bin]]
-name = "appmenu-native"
+name = "appmenu"
 path = "src/main.rs"
 
 [dependencies]
@@ -17,6 +18,28 @@ clap = "4.5"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 directories = "6"
 rfd = "0.18"
+
+[target.'cfg(windows)'.build-dependencies]
+# Embeds assets/appmenu.ico into appmenu.exe (only when building on Windows).
+winresource = "0.1"
+
+[package.metadata.deb]
+name = "appmenu"
+maintainer = "Appmenu contributors"
+copyright = "Appmenu contributors"
+extended-description = "App store and toolbox: Flathub apps for your account, repository and AUR packages via pacman/paru, a local AI overview and safe file starting. Pure Rust (iced), no WebView."
+section = "utils"
+priority = "optional"
+depends = "$auto, libxkbcommon-x11-0"
+recommends = "flatpak, xdg-utils"
+assets = [
+    ["target/release/appmenu", "usr/bin/", "755"],
+    ["../cli/target/release/appmenu-cli", "usr/bin/", "755"],
+    ["../packaging/linux/appmenu.desktop", "usr/share/applications/", "644"],
+    ["assets/appmenu.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["assets/appmenu-256.png", "usr/share/icons/hicolor/256x256/apps/appmenu.png", "644"],
+    ["assets/appmenu-128.png", "usr/share/icons/hicolor/128x128/apps/appmenu.png", "644"],
+]
 
 [profile.dev]
 debug = false

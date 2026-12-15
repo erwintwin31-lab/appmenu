@@ -1,4 +1,5 @@
-/* Appmenu web demo: preview of the native Rust version ("Native Beta", iced).
+/* Appmenu web demo: preview of the Appmenu app (pure Rust, iced). It opens by
+ * default; the old web interface underneath stays reachable for comparison only.
  * The real native interface (native/) cannot run in the browser: it shares its
  * backend with appmenu-cli (processes, threads, blocking HTTP, files). This is an
  * HTML/CSS imitation of its look - palette from native/src/theme.rs, layout and
@@ -25,11 +26,11 @@
       light: ['#dcecf8', '#eef8ffe0', '#ffffffa8', '#173a5010', '#12293a', '#4d7286', '#2364872b', '#1c719318']}
   };
   const SURFACES = {glass: 'theme.glass', black: 'theme.black', midnight: 'theme.midnight', 'frosted-blue': 'theme.frostedBlue'};
-  // Dock entries of the native beta (native/src/main.rs, DOCK).
+  // Dock entries of the native app (native/src/main.rs, DOCK).
   const DOCK = [['store', 'store', 'np.nav.store'], ['search', 'search', 'np.nav.search'], ['installed', 'box', 'np.nav.installed'], ['updates', 'up', 'np.nav.updates'],
     ['ai', 'spark', 'np.nav.ai'], ['run', 'play', 'np.nav.run'], ['home', 'home', 'np.nav.home'], ['settings', 'sl', 'np.nav.settings'], ['keys', 'kb', 'np.nav.keys']];
 
-  // Layout options of the native beta (native/src/config.rs, same as src/themes.js):
+  // Layout options of the native app (native/src/config.rs, same as src/themes.js):
   // navigation style, density preset, corner preset and visible areas.
   const LKEY = 'am_native_preview_layout_v1';
   const NAVS = ['sidebar', 'rail', 'bar', 'bottom', 'dock'];
@@ -293,7 +294,11 @@
     b.type = 'button'; b.id = 'np-toggle'; b.className = 'ib np-toggle';
     b.onclick = () => window.npOn();
     st.parentNode.insertBefore(b, st);
-    const label = () => { b.innerHTML = `${icon('gear', 16)}<span>${h(dx('np.toggle'))}</span>`; b.title = dx('np.toggleTitle'); b.setAttribute('aria-label', dx('np.toggleTitle')); };
+    // The web interface is the old app: say so next to the way back.
+    const tag = document.createElement('span');
+    tag.id = 'np-legacy'; tag.className = 'np-legacy';
+    st.parentNode.insertBefore(tag, b);
+    const label = () => { b.innerHTML = `${icon('gear', 16)}<span>${h(dx('np.toggle'))}</span>`; b.title = dx('np.toggleTitle'); b.setAttribute('aria-label', dx('np.toggleTitle')); tag.textContent = dx('np.legacy'); };
     label();
     window.AppmenuI18n?.subscribe?.(label);
   }
@@ -306,9 +311,10 @@
     return end < 0 ? html + section : html.slice(0, end) + section + html.slice(end);
   };
 
-  // Remembered choice: reopen the preview after a reload.
-  let wanted = false;
-  try { wanted = localStorage.getItem(KEY) === '1'; } catch (_) { /* private mode */ }
+  // The preview is the default view. Only an explicit switch to the old
+  // interface ("0") or a deep link into it (#ai, ...) keeps the old one.
+  let wanted = !location.hash;
+  try { if (localStorage.getItem(KEY) === '0') wanted = false; } catch (_) { /* private mode */ }
   if (wanted) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.npOn(), {once: true});
     else window.npOn();

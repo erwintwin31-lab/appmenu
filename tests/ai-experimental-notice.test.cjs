@@ -14,12 +14,7 @@ test('experimental AI notice uses the required English text and is translated', 
   }
 });
 
-test('AI Overview shows the notice on the page and with answers', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'ai-overview.js'), 'utf8');
-  assert.equal(src.split("tr('ai.experimental')").length - 1, 2);
-});
-
-test('native beta shows the same notice', () => {
+test('native app shows the notice on the page and with answers', () => {
   const view = fs.readFileSync(path.join(__dirname, '..', 'native', 'src', 'view.rs'), 'utf8');
   assert.equal(view.split('s.tr("ai.experimental")').length - 1, 2);
 });

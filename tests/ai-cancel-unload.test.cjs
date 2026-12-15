@@ -15,21 +15,11 @@ test('cancel and unload texts exist in every language', () => {
   }
 });
 
-test('web AI Overview offers cancel while busy and unload for installed models', () => {
-  const src = read('src', 'ai-overview.js');
-  assert.match(src, /window\.aiCancel = function/);
-  assert.match(src, /A\.seq\+\+/);
-  assert.match(src, /api\('ai_unload', \{model\}\)/);
-  assert.match(src, /A\.models\.includes\(used\)/);
-});
-
-test('desktop and CLI expose the unload command', () => {
-  const lib = read('src-tauri', 'src', 'lib.rs');
-  assert.equal(lib.split('ai_unload,').length - 1, 2);
+test('the CLI exposes the unload command', () => {
   assert.match(read('cli', 'src', 'lib.rs'), /AiAction::Unload \{ model \} => ai::unload_model/);
 });
 
-test('native beta offers cancel and unload', () => {
+test('native app offers cancel and unload', () => {
   const main = read('native', 'src', 'main.rs');
   assert.match(main, /Message::AiCancel =>/);
   assert.match(main, /"ai", "unload"/);

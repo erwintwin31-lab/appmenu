@@ -1,4 +1,4 @@
-//! Persistent settings of the native beta (JSON in the user config folder).
+//! Persistent settings of the native app (JSON in the user config folder).
 use crate::i18n::Lang;
 use crate::theme::{Appearance, Surface, ACCENTS};
 use serde_json::{json, Value};
@@ -280,7 +280,7 @@ impl Config {
     }
 
     /// The layout file of the web app (Settings → Layout → Export), so a
-    /// layout moves between the Tauri app and the native beta unchanged.
+    /// layout moves between the old web app and the native app unchanged.
     pub fn layout_export(&self) -> Value {
         let (mode, tabs, icons) = match self.nav {
             Nav::Sidebar => ("window", "top", false),

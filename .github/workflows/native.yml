@@ -1,4 +1,4 @@
-name: Native beta
+name: Native
 on:
   pull_request:
   push:
@@ -26,13 +26,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
       - run: cargo fmt --manifest-path native/Cargo.toml -- --check
+      - name: rustfmt for the shared core
+        if: runner.os == 'Linux'
+        run: rustfmt --check --edition 2021 core/*.rs core/*/*.rs
       - run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path native/Cargo.toml
-      - run: cargo build --locked --release --manifest-path native/Cargo.toml
-      - uses: actions/upload-artifact@v4
-        with:
-          name: appmenu-native-beta-${{ runner.os }}
-          path: |
-            native/target/release/appmenu-native
-            native/target/release/appmenu-native.exe
-          if-no-files-found: error

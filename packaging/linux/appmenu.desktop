@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Appmenu
+GenericName=App Store
+GenericName[de]=App-Store
+GenericName[fr]=Boutique d’applications
+Comment=Find and install apps from Flathub, the repositories and the AUR
+Comment[de]=Apps von Flathub, aus den Repos und dem AUR finden und installieren
+Comment[fr]=Trouver et installer des apps depuis Flathub, les dépôts et l’AUR
+Exec=appmenu
+Icon=appmenu
+Terminal=false
+Categories=System;PackageManager;Utility;
+Keywords=store;flatpak;flathub;pacman;aur;install;
+StartupWMClass=appmenu
