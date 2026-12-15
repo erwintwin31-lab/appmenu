@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod backend;
+mod blur;
 mod config;
 mod i18n;
 mod icons;
@@ -333,6 +334,7 @@ pub enum Message {
     SetAur(bool),
     SetChoco(bool),
     SetMotion(bool),
+    SetBlur(bool),
     SettingsTab(SettingsTab),
     SetNav(config::Nav),
     /// Layout tab: density preset, one number, corner preset, an on/off area.
@@ -409,6 +411,8 @@ pub struct Lists {
 
 pub struct State {
     pub cfg: Config,
+    /// KDE glass: which KWin blur effect is active and whether it covers Appmenu.
+    pub blur: blur::Blur,
     pub system_dark: bool,
     pub page: Page,
     history: Vec<Page>,
@@ -499,6 +503,7 @@ impl State {
             .unwrap_or_else(|_| "user".into());
         let mut s = Self {
             cfg,
+            blur: blur::detect(),
             system_dark: true,
             page: Page::Store,
             history: Vec::new(),
@@ -578,7 +583,16 @@ impl State {
     }
 
     pub fn pal(&self) -> Pal {
-        self.pal_for(self.cfg.surface)
+        let p = self.pal_for(self.cfg.surface);
+        match self.blur {
+            blur::Blur::Effect { radius, .. } if self.see_through() => p.see_through(radius),
+            _ => p,
+        }
+    }
+
+    /// The window was opened see-through and the user wants KDE glass.
+    pub fn see_through(&self) -> bool {
+        CLEAR_WINDOW.load(Ordering::Relaxed) && self.cfg.blur
     }
 
     /// Palette of a theme with this window's accent, corners and opacity
@@ -1549,6 +1563,10 @@ impl State {
                 self.cfg.motion = on;
                 self.cfg.save();
             }
+            Message::SetBlur(on) => {
+                self.cfg.blur = on;
+                self.cfg.save();
+            }
             Message::SettingsTab(tab) => self.settings_tab = tab,
             Message::SetNav(n) => {
                 self.cfg.nav = n;
@@ -1923,14 +1941,30 @@ fn summarize(v: &Value) -> String {
     String::new()
 }
 
+/// Set once at start: the window is see-through because a KWin effect blurs
+/// what lies behind it (#241). Transparency cannot change after the window opened.
+static CLEAR_WINDOW: AtomicBool = AtomicBool::new(false);
+
 fn main() -> iced::Result {
+    let clear = blur::detect().covers();
+    CLEAR_WINDOW.store(clear, Ordering::Relaxed);
     iced::application(State::boot, State::update, view::view)
         .title(|_: &State| "Appmenu".to_string())
         .theme(State::theme)
+        // The backdrop paints the background; a see-through window needs a clear base.
+        .style(move |_: &State, theme: &Theme| iced::theme::Style {
+            background_color: if clear {
+                iced::Color::TRANSPARENT
+            } else {
+                theme.palette().background
+            },
+            text_color: theme.palette().text,
+        })
         .subscription(State::subscription)
         .window_size(Size::new(1190.0, 840.0))
         .window(window::Settings {
             min_size: Some(Size::new(760.0, 520.0)),
+            transparent: clear,
             size: Size::new(1190.0, 840.0),
             icon: window::icon::from_file_data(include_bytes!("../assets/appmenu-256.png"), None)
                 .ok(),

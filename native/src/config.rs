@@ -14,6 +14,8 @@ pub struct Config {
     /// Windows: Chocolatey is optional and needs UAC, so it is opt-in.
     pub choco: bool,
     pub motion: bool,
+    /// KDE Plasma: see-through window when a KWin blur effect covers it (#241).
+    pub blur: bool,
     /// Navigation style: sidebar, icon rail, tab bar on top or bottom, or dock.
     pub nav: Nav,
     /// Sizes, corners and visible areas (the Layout tab), same keys as the web app.
@@ -34,6 +36,7 @@ impl Default for Config {
             aur: false,
             choco: false,
             motion: true,
+            blur: true,
             nav: Nav::Sidebar,
             look: Look::default(),
             accent_color: "#0078d4".into(),
@@ -238,6 +241,7 @@ impl Config {
             aur: v.get("aur").and_then(Value::as_bool).unwrap_or(false),
             choco: v.get("choco").and_then(Value::as_bool).unwrap_or(false),
             motion: v.get("motion").and_then(Value::as_bool).unwrap_or(true),
+            blur: v.get("kdeBlur").and_then(Value::as_bool).unwrap_or(true),
             nav: Nav::from_value(v),
             look: Look::from_value(v),
             accent_color: s("accentColor")
@@ -267,6 +271,7 @@ impl Config {
             "aur": self.aur,
             "choco": self.choco,
             "motion": self.motion,
+            "kdeBlur": self.blur,
             "nav": self.nav.key(),
             "accentColor": self.accent_color,
             "runTrust": self
@@ -298,6 +303,7 @@ impl Config {
             "tabs": tabs,
             "icons": icons,
             "motion": self.motion,
+            "kdeBlur": self.blur,
             "light": matches!(self.appearance, Appearance::Light),
             "blur": 20,
         });
@@ -317,6 +323,7 @@ impl Config {
         self.accent = n.accent;
         self.accent_color = n.accent_color;
         self.motion = n.motion;
+        self.blur = n.blur;
         self.nav = n.nav;
         self.look = n.look;
         true
@@ -364,6 +371,7 @@ mod tests {
             aur: true,
             choco: true,
             motion: false,
+            blur: false,
             nav: Nav::Dock,
             look: Look::default(),
             accent_color: "#123abc".into(),
@@ -375,6 +383,7 @@ mod tests {
         assert_eq!(back.accent, "violett");
         assert_eq!(back.lang, Lang::De);
         assert!(back.aur && back.choco && !back.motion && back.nav == Nav::Dock);
+        assert!(!back.blur && Config::from_value(&json!({})).blur);
         assert_eq!(back.run_trust, c.run_trust);
         // Trust entries without a valid SHA-256 are dropped.
         let junk = Config::from_value(&json!({"runTrust": {"/x.sh": "nope", "/y.sh": 3}}));

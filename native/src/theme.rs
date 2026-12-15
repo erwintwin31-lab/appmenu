@@ -119,6 +119,8 @@ pub struct Pal {
     pub cr: f32,
     pub br: f32,
     pub ir: f32,
+    /// See-through window: a KWin effect blurs the desktop behind it (#241).
+    pub clear: bool,
 }
 
 impl Pal {
@@ -242,6 +244,7 @@ impl Pal {
             cr: 14.0,
             br: 10.0,
             ir: 12.0,
+            clear: false,
         }
     }
 
@@ -278,6 +281,18 @@ impl Pal {
         self.radius = self.cr;
         // .win{background:color-mix(in srgb,var(--win) var(--ed-opacity),transparent)}
         self.win.a *= look.get("opacity") as f32 / 100.0;
+        self
+    }
+
+    /// See-through window for KDE glass: no painted backdrop, the window
+    /// colour keeps its opacity, and the corners follow the KWin effect.
+    pub fn see_through(mut self, radius: f32) -> Self {
+        if self.glass {
+            self.clear = true;
+            if radius > 0.0 {
+                self.wr = radius;
+            }
+        }
         self
     }
 
@@ -342,7 +357,9 @@ fn border(color: Color, width: f32, radius: f32) -> Border {
 /// Page background: radial accent glows approximated by linear gradients.
 pub fn backdrop(p: Pal) -> impl Fn(&Theme) -> container::Style {
     move |_| {
-        let bg = if p.glass {
+        let bg = if p.clear {
+            Background::Color(Color::TRANSPARENT)
+        } else if p.glass {
             Background::Gradient(
                 gradient::Linear::new(Degrees(200.0))
                     .add_stop(0.0, mix(p.bg, Color { a: 1.0, ..p.glow2 }, p.glow2.a * 0.8))
@@ -363,7 +380,8 @@ pub fn backdrop(p: Pal) -> impl Fn(&Theme) -> container::Style {
 
 pub fn window(p: Pal) -> impl Fn(&Theme) -> container::Style {
     move |_| {
-        let base = p.opaque_win();
+        // See-through: the window colour itself, with the chosen opacity.
+        let base = if p.clear { p.win } else { p.opaque_win() };
         let bg = if p.glass {
             Background::Gradient(
                 gradient::Linear::new(Degrees(140.0))
@@ -382,10 +400,15 @@ pub fn window(p: Pal) -> impl Fn(&Theme) -> container::Style {
             background: Some(bg),
             text_color: Some(p.text),
             border: border(p.line, 1.0, p.wr),
-            shadow: Shadow {
-                color: hex("#00000088"),
-                offset: Vector::new(0.0, 30.0),
-                blur_radius: 80.0,
+            // A see-through window would show its own shadow through itself.
+            shadow: if p.clear {
+                Shadow::default()
+            } else {
+                Shadow {
+                    color: hex("#00000088"),
+                    offset: Vector::new(0.0, 30.0),
+                    blur_radius: 80.0,
+                }
             },
             snap: true,
         }
