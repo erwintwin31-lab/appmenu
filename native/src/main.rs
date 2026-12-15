@@ -184,6 +184,8 @@ pub enum Page {
     All,
     Favorites,
     Category(&'static str),
+    /// What Appmenu may do here and the rules it always follows.
+    Rights,
     Settings,
 }
 
@@ -208,7 +210,7 @@ impl Page {
             Page::Category("inst") => "cat:inst",
             Page::Category("dat") => "cat:dat",
             Page::Category("pruef") => "cat:pruef",
-            Page::Category(_) => "cat:sys",
+            Page::Category(_) | Page::Rights => "cat:sys",
             Page::Settings => "settings",
         }
     }

@@ -529,8 +529,13 @@ fn nav_on(s: &State, key: &str) -> f32 {
 fn sidebar(s: &State, p: Pal) -> El<'_> {
     let rail = s.cfg.nav == Nav::Rail;
     let current = s.page.nav_key();
-    let mut col = Column::new().spacing(4).height(Fill);
+    // Entries above the spacer scroll when they do not fit (small window,
+    // long labels); the ones below it (settings, shortcuts) stay at the bottom.
+    let mut top: Vec<El<'_>> = Vec::new();
+    let mut bottom: Vec<El<'_>> = Vec::new();
+    let mut below = false;
     for e in nav_entries(s) {
+        let col = if below { &mut bottom } else { &mut top };
         match e {
             NavEntry::Item {
                 key,
@@ -551,7 +556,7 @@ fn sidebar(s: &State, p: Pal) -> El<'_> {
                     let tip = container(label(name, 13.0, p.text))
                         .padding([6, 10])
                         .style(th::toast(p, 1.0));
-                    col = col.push(tooltip(b, tip, tooltip::Position::Right).gap(8));
+                    col.push(tooltip(b, tip, tooltip::Position::Right).gap(8).into());
                     continue;
                 }
                 let mut r = row![glyph, label(name, 14.5, p.text)]
@@ -564,26 +569,45 @@ fn sidebar(s: &State, p: Pal) -> El<'_> {
                 } else if let Some(h) = hint {
                     r = r.push(space::horizontal()).push(label(h, 12.5, p.mute));
                 }
-                col = col.push(
+                col.push(
                     button(r)
                         .width(Fill)
                         .padding([11, 12])
                         .style(th::nav(p, nav_on(s, key)))
-                        .on_press(msg),
+                        .on_press(msg)
+                        .into(),
                 );
             }
             NavEntry::Label(text) if !rail => {
-                col = col.push(container(label(text, 12.5, p.mute)).padding(Padding {
-                    top: 22.0,
-                    bottom: 8.0,
-                    left: 12.0,
-                    right: 12.0,
-                }));
+                col.push(
+                    container(label(text, 12.5, p.mute))
+                        .padding(Padding {
+                            top: 22.0,
+                            bottom: 8.0,
+                            left: 12.0,
+                            right: 12.0,
+                        })
+                        .into(),
+                );
             }
-            NavEntry::Label(_) => col = col.push(space().height(14)),
-            NavEntry::Grow => col = col.push(space::vertical()),
+            NavEntry::Label(_) => col.push(space().height(14).into()),
+            NavEntry::Grow => below = true,
         }
     }
+    let col = column![
+        scrollable(Column::with_children(top).spacing(4))
+            .height(Fill)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(3)
+                    .scroller_width(3)
+                    .spacing(2),
+            ))
+            .style(th::scroll(p)),
+        Column::with_children(bottom).spacing(4)
+    ]
+    .spacing(4)
+    .height(Fill);
     let pad = if rail { 8.0 } else { 12.0 };
     let width = if rail {
         64.0
@@ -676,6 +700,7 @@ fn main(s: &State, base: Pal, t: f32) -> El<'_> {
             s.tr(&format!("cat.{c}")),
             FEATURES.iter().filter(|f| f.2 == *c).collect(),
         ),
+        Page::Rights => rights(s, p),
         Page::Settings => settings(s, p),
     };
     let offset = 6.0 * (1.0 - t);
@@ -2737,6 +2762,8 @@ fn feature_target(id: &str) -> Option<Page> {
         "updates" => Page::Updates,
         "ai" => Page::Ai,
         "settings" => Page::Settings,
+        "files" => Page::Run,
+        "rights" => Page::Rights,
         _ => return None,
     })
 }
@@ -2931,6 +2958,139 @@ fn features<'a>(
         if soon && f.2 != "sys" {
             col = col.push(note(p, "info", s.tr("feat.soon")));
         }
+    }
+    col.into()
+}
+
+// ---- rights & policies ---------------------------------------------------
+
+/// Capabilities shown on the rights page, in this order. Keys the backend
+/// does not report on this platform are left out.
+const CAPS: [&str; 13] = [
+    "search",
+    "browse",
+    "detail",
+    "install_user",
+    "list",
+    "updates",
+    "launch",
+    "remove",
+    "scan",
+    "hash",
+    "file_info",
+    "open_exe",
+    "ai_local",
+];
+
+/// One line with a check or a dash: `on` true, false or unknown (None).
+fn status_line<'a>(p: Pal, text: String, on: Option<bool>, state: String) -> El<'a> {
+    let (icon, color) = match on {
+        Some(true) => ("check", p.at),
+        Some(false) => ("circ", p.mute),
+        None => ("circ", p.mute),
+    };
+    row![
+        ico(icon, 16.0, color),
+        label(text, 14.0, p.text).width(Fill),
+        label(state, 12.5, p.mute),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Settings → System → Rights & policies: the session, what works on this
+/// computer (from `appmenu-cli info`) and the fixed rules.
+fn rights(s: &State, p: Pal) -> El<'_> {
+    let mut col = column![
+        eye(p, s.tr("cat.sys")),
+        h1(p, s.tr("feat.rights")),
+        mute(p, s.tr("rights.intro")),
+        h2(p, s.tr("rights.session")),
+        label(s.user.clone(), 14.0, p.text),
+    ]
+    .spacing(10);
+    let Some(sys) = &s.sys else {
+        return col.push(spinner_text(p, s.tr("rights.loading"))).into();
+    };
+    col = col.push(if s.is_root() {
+        note(p, "warn", s.tr("store.root"))
+    } else if s.elevated() {
+        note(p, "warn", s.tr("rights.elevated"))
+    } else {
+        note(p, "ok", s.tr("rights.normal"))
+    });
+
+    let yes = s.tr("rights.available");
+    let no = s.tr("rights.unavailable");
+    let state = |on: bool| if on { yes.clone() } else { no.clone() };
+    col = col.push(h2(p, s.tr("rights.can")));
+    let caps = sys.get("capabilities");
+    for key in CAPS {
+        if let Some(on) = caps.and_then(|c| c.get(key)).and_then(Value::as_bool) {
+            col = col.push(status_line(
+                p,
+                s.tr(&format!("rights.cap.{key}")),
+                Some(on),
+                state(on),
+            ));
+        }
+    }
+
+    if LINUX {
+        col = col.push(h2(p, s.tr("rights.tools")));
+        let flag = |v: Option<&Value>, k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_bool);
+        let fp = sys.get("flatpak");
+        let tools = s.pkg_tools.as_ref();
+        for (name, on) in [
+            ("Flatpak".to_string(), flag(fp, "flatpak")),
+            (s.tr("rights.flathubUser"), flag(fp, "flathub")),
+            ("pacman".to_string(), flag(tools, "pacman")),
+            (s.tr("rights.polkit"), flag(tools, "pkexec")),
+            ("checkupdates".to_string(), flag(tools, "checkupdates")),
+        ] {
+            let st = on.map(state).unwrap_or_default();
+            col = col.push(status_line(p, name, on, st));
+        }
+        let helper = tools
+            .and_then(|t| t.get("helper"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let st = helper.clone().unwrap_or_else(|| s.tr("rights.none"));
+        col = col.push(status_line(
+            p,
+            s.tr("rights.aurHelper"),
+            tools.map(|_| helper.is_some()),
+            st,
+        ));
+    } else if let Some(v) = sys.get("wingetVersion") {
+        col = col.push(h2(p, s.tr("rights.tools")));
+        let ver = v.as_str().map(str::to_string);
+        let st = ver.clone().unwrap_or_else(|| no.clone());
+        col = col.push(status_line(p, "WinGet".into(), Some(ver.is_some()), st));
+    }
+
+    col = col.push(h2(p, s.tr("rights.rules")));
+    let install = if LINUX {
+        "rights.rule.installLinux"
+    } else {
+        "rights.rule.installWindows"
+    };
+    for key in [
+        "rights.rule.noElevation",
+        install,
+        "rights.rule.confirm",
+        "rights.rule.noShell",
+        "rights.rule.ai",
+        "rights.rule.noMalware",
+    ] {
+        col = col.push(
+            row![
+                label("•", 14.0, p.at),
+                label(s.tr(key), 14.0, p.text).width(Fill)
+            ]
+            .spacing(10),
+        );
     }
     col.into()
 }
@@ -3563,6 +3723,36 @@ fn reflow(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_feature_opens_a_page_and_rights_have_texts() {
+        use crate::i18n::{t, Lang};
+        for f in super::FEATURES {
+            assert!(
+                super::feature_target(f.0).is_some(),
+                "{} still says soon",
+                f.0
+            );
+        }
+        let keys = super::CAPS.iter().map(|k| format!("rights.cap.{k}"));
+        for key in keys.chain(
+            [
+                "rights.rule.installLinux",
+                "rights.rule.installWindows",
+                "rights.normal",
+                "rights.elevated",
+            ]
+            .map(String::from),
+        ) {
+            for lang in Lang::ALL {
+                assert_ne!(t(lang, &key), key, "{lang:?} misses {key}");
+            }
+        }
+        assert_ne!(
+            t(Lang::De, "rights.cap.search"),
+            t(Lang::En, "rights.cap.search")
+        );
+    }
+
     #[test]
     fn download_size_uses_the_local_decimal_mark() {
         use crate::i18n::Lang;
