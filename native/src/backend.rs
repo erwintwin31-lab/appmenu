@@ -58,6 +58,61 @@ pub async fn open_link(url: String) -> Result<(), String> {
         .map_err(|_| "Backend stopped unexpectedly.".to_string())?
 }
 
+/// The appmenu-cli program shipped next to this app (packages and portable
+/// builds), else one found on PATH.
+#[cfg(target_os = "linux")]
+pub fn cli_binary() -> Option<std::path::PathBuf> {
+    let name = format!("appmenu-cli{}", std::env::consts::EXE_SUFFIX);
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(&name)))
+        .filter(|p| p.is_file());
+    sibling.or_else(|| {
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|d| d.join(&name))
+                .find(|p| p.is_file())
+        })
+    })
+}
+
+/// An install, update or removal job with live tool output.
+#[derive(Debug, Clone)]
+pub enum JobEvent {
+    Out(String),
+    Done(Result<Value, String>),
+}
+
+/// Runs commands one after another and stops at the first failure (installers
+/// must not overlap; every Chocolatey step shows its own UAC prompt), streaming
+/// the tool output (Flatpak, WinGet) while it runs.
+pub fn chain_live(cmds: Vec<Vec<String>>) -> impl iced::futures::Stream<Item = JobEvent> {
+    let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+    std::thread::spawn(move || {
+        let out = tx.clone();
+        appmenu_cli::set_output(Some(Arc::new(move |chunk: String| {
+            let _ = out.unbounded_send(JobEvent::Out(chunk));
+        })));
+        let result = (|| {
+            let mut done = Vec::new();
+            for cmd in cmds {
+                let v = run(&cmd)?;
+                if let Some(e) = failed(&v) {
+                    return Err(e);
+                }
+                done.push(v);
+            }
+            Ok(match done.len() {
+                1 => done.remove(0),
+                _ => Value::Array(done),
+            })
+        })();
+        appmenu_cli::set_output(None);
+        let _ = tx.unbounded_send(JobEvent::Done(result));
+    });
+    rx
+}
+
 /// One update of a model download.
 #[derive(Debug, Clone)]
 pub enum PullEvent {
@@ -137,24 +192,6 @@ pub fn failed(v: &Value) -> Option<String> {
     Some(format!("{who} (exit code {code})").trim_start().to_string())
 }
 
-/// Runs commands one after another and stops at the first failure.
-/// Installers must not overlap, and every Chocolatey step shows its own UAC
-/// prompt.
-pub async fn call_chain(cmds: Vec<Vec<String>>) -> Result<Value, String> {
-    let mut done = Vec::new();
-    for cmd in cmds {
-        let v = call(cmd).await?;
-        if let Some(e) = failed(&v) {
-            return Err(e);
-        }
-        done.push(v);
-    }
-    Ok(match done.len() {
-        1 => done.remove(0),
-        _ => Value::Array(done),
-    })
-}
-
 pub fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
@@ -208,6 +245,7 @@ pub fn overview_args(question: &str, turns: &[(String, Value)]) -> Vec<String> {
 
 const ICON_HOSTS: [&str; 2] = ["https://dl.flathub.org/", "https://flathub.org/"];
 const ICON_MAX: usize = 1 << 20;
+const SHOT_MAX: usize = 6 << 20;
 
 /// True when the local sync database has updates the system has not installed yet.
 /// Installing a single repo package then would be a partial upgrade, which Arch
@@ -230,6 +268,15 @@ pub async fn pending_updates() -> bool {
 
 /// Downloads an app icon from Flathub (HTTPS only, size limited).
 pub async fn icon(url: String) -> Result<Vec<u8>, String> {
+    media(url, ICON_MAX).await
+}
+
+/// Flathub screenshots: same hosts as icons, larger size limit.
+pub async fn screenshot(url: String) -> Result<Vec<u8>, String> {
+    media(url, SHOT_MAX).await
+}
+
+async fn media(url: String, max: usize) -> Result<Vec<u8>, String> {
     if !ICON_HOSTS.iter().any(|h| url.starts_with(h)) {
         return Err("icon host not allowed".into());
     }
@@ -257,10 +304,10 @@ pub async fn icon(url: String) -> Result<Vec<u8>, String> {
                 return Err(format!("HTTP {}", resp.status()));
             }
             let mut buf = Vec::new();
-            resp.take(ICON_MAX as u64 + 1)
+            resp.take(max as u64 + 1)
                 .read_to_end(&mut buf)
                 .map_err(|e| e.to_string())?;
-            if buf.len() > ICON_MAX {
+            if buf.len() > max {
                 return Err("icon too large".into());
             }
             Ok(buf)

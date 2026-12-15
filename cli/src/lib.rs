@@ -52,6 +52,22 @@ const MAX_CAPTURE: usize = 2 * 1024 * 1024;
 /// Obergrenze für --history-json (3 Runden à 200 + 600 Zeichen passen weit darunter).
 const MAX_HISTORY_JSON: usize = 64 * 1024;
 static INSTALLING: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+/// Receives live tool output (Flatpak, WinGet) in place of stderr, e.g. the native interface.
+pub type OutputSink = Arc<dyn Fn(String) + Send + Sync>;
+static OUTPUT: OnceLock<std::sync::Mutex<Option<OutputSink>>> = OnceLock::new();
+/// Route live output of installs, updates and removals to `sink` (None: back to stderr).
+pub fn set_output(sink: Option<OutputSink>) {
+    let slot = OUTPUT.get_or_init(Default::default);
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = sink;
+}
+/// Live output: to the registered sink, else to stderr. `text` may hold several lines.
+pub(crate) fn emit_live(text: &str) {
+    let sink = OUTPUT.get().and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    match sink {
+        Some(f) => f(terminal_text(text)),
+        None => eprint!("{}", terminal_text(text)),
+    }
+}
 #[derive(Debug)]
 pub struct Failure { pub code: u8, pub message: String }
 impl Failure {
@@ -372,7 +388,7 @@ fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captu
                     let _ = child.kill(); let _ = child.wait();
                     return Err(Failure::error("Prozessausgabe überschreitet 2 MiB; abgebrochen."));
                 }
-                if progress { eprint!("{}", terminal_text(&String::from_utf8_lossy(&bytes))); }
+                if progress { emit_live(&String::from_utf8_lossy(&bytes)); }
                 if !full { if is_err { err.extend(bytes) } else { out.extend(bytes) } }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => { drained = true; std::thread::sleep(Duration::from_millis(10)); }
@@ -406,7 +422,7 @@ fn information(ctx: &Context) -> Result<Value> {
     ctx.check()?;
     let store = linux_store::status(ctx);
     let ready = store["flatpak"] == true && store["flathub"] == true;
-    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
+    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"root":safety::running_as_root(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
 }
 fn validate_query(q: &str) -> Result<&str> {
     let q = q.trim();
