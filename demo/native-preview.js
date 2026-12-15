@@ -121,9 +121,19 @@
       <div id="np-ai-answer">${A ? (run ? A.card(run, {prefix: 'np'}) : A.examples('np')) : ''}</div>`;
   }
   function homePage() {
-    const tiles = DOCK.filter(d => !['home', 'search', 'keys'].includes(d[0]));
+    // The overview also opens pages outside the dock, like "Rights & policies" (native/src/view.rs, FEATURES).
+    const tiles = DOCK.filter(d => !['home', 'search', 'keys'].includes(d[0])).concat([['rights', 'lock', 'np.nav.rights']]);
     return `<h1>${h(dx('np.home.title'))}</h1><p class="np-mute">${h(dx('np.home.body'))}</p>
       <div class="np-tiles">${tiles.map(d => `<button type="button" class="np-tile" onclick="npGo('${d[0]}')">${icon(d[1], 22)}<span>${h(dx(d[2]))}</span></button>`).join('')}</div>`;
+  }
+  // Rules of the native app (native/src/view.rs, rights). They are fixed, so the demo shows them
+  // as they are; the session part is marked as demo data because nothing is checked here.
+  const RULES = ['noElevation', 'installLinux', 'confirm', 'noShell', 'ai', 'noMalware'];
+  function rightsPage() {
+    const line = (ico, text) => `<div class="np-line">${icon(ico, 18)}<span>${h(text)}</span></div>`;
+    return `<h1>${h(dx('np.nav.rights'))}</h1><p class="np-mute">${h(dx('np.rights.intro'))}</p>
+      <h2>${h(dx('np.rights.session'))}</h2><div class="np-lines">${line('lap', dx('np.rights.demo'))}</div>
+      <h2>${h(dx('np.rights.rules'))}</h2><div class="np-lines">${RULES.map(r => line('check', dx('np.rights.rule.' + r))).join('')}</div>`;
   }
   function layoutSettings() {
     const chip = (on, click, text) => `<button type="button" class="np-chip ${on ? 'on' : ''}" aria-pressed="${on}" onclick="${click}">${h(text)}</button>`;
@@ -137,13 +147,14 @@
     return `<h1>${h(dx('np.nav.settings'))}</h1>${layoutSettings()}<h2>${h(dx('np.set.theme'))}</h2>
       <div class="np-chips">${Object.entries(SURFACES).map(([k, label]) => `<button type="button" class="np-chip ${N.surface === k ? 'on' : ''}" aria-pressed="${N.surface === k}" onclick="npSurface('${k}')">${h(ct(label))}</button>`).join('')}</div>
       <label class="np-check"><input type="checkbox" ${N.light ? 'checked' : ''} onchange="npLight(this.checked)"> ${h(dx('np.set.mode'))}</label>
+      <h2>${h(dx('np.set.blur'))}</h2><p class="np-mute">${h(dx('np.set.blurNote'))}</p>
       <h2>${h(ct('settings.language'))}</h2><div class="np-chips">${['en', 'de', 'fr'].map(l => `<button type="button" class="np-chip ${lang() === l ? 'on' : ''}" aria-pressed="${lang() === l}" onclick="npLang('${l}')">${l.toUpperCase()}</button>`).join('')}</div>
       <h2>${h(dx('np.section'))}</h2><label class="np-check"><input type="checkbox" checked onchange="if(!this.checked)npOff()"> ${h(dx('np.set.native'))} <span class="np-tag warn">${h(dx('np.badge'))}</span></label>
       <p class="np-mute">${h(dx('np.set.nativeNote'))}</p>`;
   }
   const lang = () => (window.AppmenuI18n ? AppmenuI18n.getLocale() : 'en');
   const runPage = () => (typeof V.run === 'function' ? `<div class="np-run">${V.run()}</div>` : '');
-  const PAGES = {store: storePage, installed: installedPage, updates: updatesPage, ai: aiPage, run: runPage, home: homePage, settings: settingsPage};
+  const PAGES = {store: storePage, installed: installedPage, updates: updatesPage, ai: aiPage, run: runPage, home: homePage, rights: rightsPage, settings: settingsPage};
 
   function keysModal() {
     if (!N.modal) return '';
@@ -169,7 +180,7 @@
   function render(focusPage) {
     if (!N.on || !root) return;
     const page = PAGES[N.page] ? N.page : 'store';
-    const active = N.page === 'search' ? 'store' : page;
+    const active = N.page === 'search' ? 'store' : N.page === 'rights' ? 'home' : page;
     const surfaceName = ct(SURFACES[N.surface] || SURFACES.glass);
     root.setAttribute('style', palette() + layoutVars());
     // Motion classes: np-enter while the window opens, np-turn when the page changed

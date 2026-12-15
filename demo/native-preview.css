@@ -64,6 +64,9 @@ body.np-on>.win,body.np-on>.demo-banner{visibility:hidden}
 .np-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:16px}
 .np-tile{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border-radius:calc(var(--np-cr,14px) + 2px);border:1px solid var(--np-line);background:var(--np-tile);color:var(--np-text);font:inherit;font-weight:600;cursor:pointer;text-align:left}
 .np-tile svg{color:var(--np-at)}
+.np-lines{display:grid;gap:8px;margin-top:10px}
+.np-line{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:var(--np-cr,14px);border:1px solid var(--np-line);background:var(--np-tile);color:var(--np-text);line-height:1.45}
+.np-line svg{flex:none;color:var(--np-at);margin-top:1px}
 .np-check{display:flex;align-items:center;gap:8px;margin:10px 0;cursor:pointer}
 .np-check input{width:18px;height:18px;accent-color:var(--np-accent)}
 .np-dockwrap{position:absolute;padding:0;border:0;flex-direction:row;overflow:visible;left:12px;right:12px;bottom:14px;display:flex;justify-content:center;pointer-events:none}
