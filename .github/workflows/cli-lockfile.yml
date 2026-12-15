@@ -27,7 +27,7 @@ jobs:
       - name: Fetch locked dependencies and verify package downloads
         run: cargo fetch --locked --manifest-path cli/Cargo.toml
       - name: Preserve generated lockfile as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: appmenu-cli-cargo-lock
           path: cli/Cargo.lock
