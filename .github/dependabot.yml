@@ -4,7 +4,10 @@ updates:
     directory: "/"
     schedule: {interval: weekly}
   - package-ecosystem: cargo
-    directory: "/src-tauri"
+    directory: "/native"
+    schedule: {interval: weekly}
+  - package-ecosystem: cargo
+    directory: "/cli"
     schedule: {interval: weekly}
   - package-ecosystem: github-actions
     directory: "/"

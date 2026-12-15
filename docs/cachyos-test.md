@@ -6,11 +6,16 @@ Roadmap #100, point F (from #88). Everything here has passed in CI, in an Arch c
 
 ```bash
 sudo pacman -S --needed flatpak xdotool archlinux-appstream-data
-npx tauri build --no-bundle
+(cd cli && cargo build --release)
 (cd native && cargo build --release)
 ```
 
 Note: KDE (Plasma, Wayland), GPU, the AUR helper (`paru` or `yay`) and the terminal in use.
+
+## 0. Packages (#235)
+
+- [ ] The AppImage from the newest pre-release starts after `chmod +x`; the window and the taskbar show the Appmenu icon, KDE groups it as "Appmenu"
+- [ ] The "CLI" button in its header opens a terminal with `appmenu-cli`
 
 ## 1. Repo installation via polkit (desktop app)
 
@@ -27,13 +32,13 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 
 - [ ] Enable AUR in the store → open an AUR package → Install: **your** terminal opens with `paru -S …` (or `yay`), and the PKGBUILD was shown before
 - [ ] Updates → system update: the terminal opens with `paru -Syu` (or `sudo pacman -Syu`)
-- [ ] Native Beta, system status: without Flathub for your user (`flatpak remote-delete --user flathub`), opening the store shows "Setting up Flathub for your account …" and then loads apps. Without Flatpak, a banner offers "Install Flatpak" (terminal with `pacman -S flatpak`). Started with `sudo`, the store shows the root warning and refuses installs
-- [ ] Native Beta: installing Flathub apps shows risk, license ("Proprietary · …" in orange) and up to 4 riskier permissions per app; "Install" stays disabled until the data has loaded and "I have checked the permissions and licenses." is ticked
-- [ ] Native Beta: after installing a single Flathub app, the finished dialog offers "Open {name}"; it closes the dialog and starts the app
-- [ ] Native Beta: "Install in terminal" on an AUR package first opens "Build … from the AUR?" with the PKGBUILD notes; "Open terminal" stays disabled until "I have read the PKGBUILD …" is ticked; "Show PKGBUILD" closes the dialog and expands the PKGBUILD on the detail page
-- [ ] Native Beta: open an AUR package (e.g. one with `sha256sums=('SKIP')`) → below the dependencies a "PKGBUILD" card shows the notes in the interface language (EN/DE/FR) and "Show PKGBUILD" expands the full text; with the network off the card shows "The PKGBUILD could not be loaded: …"
-- [ ] Native Beta: a Flathub app with screenshots (e.g. GIMP) shows them in a sideways strip above the description; going back and opening another app shows only its own screenshots
-- [ ] Native Beta detail pages: Flathub apps show "Original links" (Flathub page, homepage, …); a click opens your browser and shows "Opened the link in your browser." AUR packages show maintainer (or "Orphaned"), votes, popularity, build dependencies and the AUR page link; repo packages show installed size, packager and build date
+- [ ] System status: without Flathub for your user (`flatpak remote-delete --user flathub`), opening the store shows "Setting up Flathub for your account …" and then loads apps. Without Flatpak, a banner offers "Install Flatpak" (terminal with `pacman -S flatpak`). Started with `sudo`, the store shows the root warning and refuses installs
+- [ ] Installing Flathub apps shows risk, license ("Proprietary · …" in orange) and up to 4 riskier permissions per app; "Install" stays disabled until the data has loaded and "I have checked the permissions and licenses." is ticked
+- [ ] After installing a single Flathub app, the finished dialog offers "Open {name}"; it closes the dialog and starts the app
+- [ ] "Install in terminal" on an AUR package first opens "Build … from the AUR?" with the PKGBUILD notes; "Open terminal" stays disabled until "I have read the PKGBUILD …" is ticked; "Show PKGBUILD" closes the dialog and expands the PKGBUILD on the detail page
+- [ ] Open an AUR package (e.g. one with `sha256sums=('SKIP')`) → below the dependencies a "PKGBUILD" card shows the notes in the interface language (EN/DE/FR) and "Show PKGBUILD" expands the full text; with the network off the card shows "The PKGBUILD could not be loaded: …"
+- [ ] A Flathub app with screenshots (e.g. GIMP) shows them in a sideways strip above the description; going back and opening another app shows only its own screenshots
+- [ ] Detail pages: Flathub apps show "Original links" (Flathub page, homepage, …); a click opens your browser and shows "Opened the link in your browser." AUR packages show maintainer (or "Orphaned"), votes, popularity, build dependencies and the AUR page link; repo packages show installed size, packager and build date
 - [ ] Optional: with a terminal that is not in the list, the app shows an understandable error
 
 ## 3. Same app from several sources (new, A3)
@@ -43,7 +48,7 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 - [ ] Detail page of GIMP: the "Also available from" panel leads to the repo package
 - [ ] Firefox installed from the repo: the card shows the repo package first and Flathub under "Also in"
 - [ ] CLI: `appmenu-cli search --all gimp` shows `auch: extra/gimp`
-- [ ] Native beta: the same search shows "Also in extra" on the card
+- [ ] The same search shows "Also in extra" on the card
 
 ## 4. Shared categories (new, B2)
 
@@ -52,7 +57,7 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 - [ ] With AUR enabled: AUR packages with the keyword appear as well
 - [ ] Detail page of the repo package `krita`: the "Graphics" chip leads to the shared category page
 - [ ] CLI: `appmenu-cli pkg category Graphics` lists repo packages, and `--aur` adds AUR packages
-- [ ] Native beta: the category page shows repo packages and the note
+- [ ] The category page shows repo packages and the note
 
 ## 5. Animations (new, E)
 
@@ -64,7 +69,8 @@ Supported: `konsole`, `gnome-terminal`, `ptyxis`, `kgx`, `alacritty`, `kitty`, `
 ## 6. Measurement (D2)
 
 ```bash
-scripts/measure-ui.sh src-tauri/target/release/appmenu native/target/release/appmenu-native 5 10
+# The old WebView app: an AppImage from a pre-release before the switch (#235)
+scripts/measure-ui.sh ./Appmenu_0.1.0_amd64-webview.AppImage native/target/release/appmenu 5 10
 ```
 
 - [ ] Add the table to `docs/native-vs-tauri.md` under "Results (CachyOS)", with CPU/GPU and the Plasma version
@@ -82,9 +88,8 @@ To click through every state first without a real model, stop Ollama and run `py
 - [ ] Ask "image editor for photos": bold statements, each with the quoted passage and source below it; clicking one opens the app. A note counts dropped statements, if any
 - [ ] Check two or three statements against the app's store description: each one says only what the quoted passage says
 - [ ] Ask a follow-up ("which one is free?"): the first round stays visible, the field says "Follow-up about …", the answer again only cites the first question's apps. "New conversation" clears everything
-- [ ] Native beta: the same download (with Cancel), follow-up and "New conversation"
-- [ ] Native beta: "Check my hardware" lists CPU threads, RAM and each graphics adapter with its VRAM; on a strong device the optional larger model appears with its own download button
-- [ ] Native beta: "Test …" shows "… answered in n s" for an installed model; without the recommended model it tests the first installed one
+- [ ] "Check my hardware" lists CPU threads, RAM and each graphics adapter with its VRAM; on a strong device the optional larger model appears with its own download button
+- [ ] "Test …" shows "… answered in n s" for an installed model; without the recommended model it tests the first installed one
 - [ ] CLI: `appmenu-cli ai pull qwen3:0.6b` shows progress, Ctrl+C stops it; `appmenu-cli ai pull llama3:70b` is refused
 
 ## 8. General
@@ -93,4 +98,4 @@ To click through every state first without a real model, stop Ollama and run `py
 - [ ] Light/dark and all four themes look right in the real window
 - [ ] Interface in EN/DE/FR: no German texts left in the English interface
 - [ ] Updates with more than 300 pending packages (or an old snapshot): the list ends with "… and n more. The system update installs all of them." instead of slowing the window down
-- [ ] Native beta: installing a repo package with pending updates shows "Update the system first" instead of installing
+- [ ] Installing a repo package with pending updates shows "Update the system first" instead of installing

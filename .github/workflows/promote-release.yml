@@ -4,11 +4,11 @@
 #   1. It is at least MIN_AGE days old (time for people to try it).
 #   2. CI on its commit passed (the "gate" check is green, nothing failed).
 #   3. The full test suite passes RUNS times in a row on Linux and on Windows
-#      (Tauri backend, CLI, native beta; web tests on Linux), run fresh by this workflow.
+#      (CLI and native app; web and demo tests on Linux), run fresh by this workflow.
 #   4. It has at least MIN_APPROVALS 👍 reactions on its release page
 #      (manual "I tested it" votes; 0 by default, set the repository variable
 #      RELEASE_MIN_APPROVALS to require them).
-#   5. Its version (src-tauri/tauri.conf.json) has no official release yet.
+#   5. Its version (native/Cargo.toml) has no official release yet.
 #      For the next release, raise the version first.
 #
 # The release reuses the exact binaries of the pre-release (checksums are verified),
@@ -95,10 +95,10 @@ jobs:
           [ "$AGE" -ge "$MIN_AGE" ] || skip "$TAG is only $AGE days old (needs $MIN_AGE)"
 
           SHA=$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)
-          VERSION=$(gh api "repos/${GH_REPO}/contents/src-tauri/tauri.conf.json?ref=${SHA}" --jq .content | base64 -d | jq -r .version)
+          VERSION=$(gh api "repos/${GH_REPO}/contents/native/Cargo.toml?ref=${SHA}" --jq .content | base64 -d | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)
           STABLE="v${VERSION}"
           if gh api "repos/${GH_REPO}/git/ref/tags/${STABLE}" >/dev/null 2>&1; then
-            skip "$STABLE already exists; raise the version in src-tauri/tauri.conf.json for the next release"
+            skip "$STABLE already exists; raise the version in native/Cargo.toml for the next release"
           fi
 
           gh api --paginate "repos/${GH_REPO}/commits/${SHA}/check-runs?per_page=100" \
@@ -118,36 +118,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "### Candidate: $TAG → $STABLE (commit ${SHA:0:7}, $AGE days old, $APPROVALS 👍, CI green)" >> "$GITHUB_STEP_SUMMARY"
 
-  assets:
-    needs: pick
-    if: needs.pick.outputs.ok == 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.pick.outputs.sha }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: Icons und Installer-Bilder erzeugen
-        shell: pwsh
-        run: |
-          ./scripts/make-assets.ps1
-          npx tauri icon src-tauri/app-icon.png -o src-tauri/icons
-          New-Item -ItemType Directory -Force -Path assets-out | Out-Null
-          Copy-Item src-tauri/icons assets-out/icons -Recurse
-          Copy-Item src-tauri/installer assets-out/installer -Recurse
-          Copy-Item src-tauri/app-icon.png assets-out/app-icon.png
-      - uses: actions/upload-artifact@v7
-        with:
-          name: assets
-          path: assets-out
-          if-no-files-found: error
-
   test:
-    needs: [pick, assets]
+    needs: [pick]
     strategy:
       fail-fast: true
       matrix:
@@ -158,10 +130,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.pick.outputs.sha }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: assets
-          path: src-tauri
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -170,12 +138,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            src-tauri
             cli
             native
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libfuse2 file libxkbcommon-dev libwayland-dev libx11-dev
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
       - run: npm ci
       - name: Run the full test suite ${{ needs.pick.outputs.runs }} times
         shell: bash
@@ -186,7 +153,6 @@ jobs:
           for i in $(seq "$RUNS"); do
             echo "::group::Test run $i of $RUNS"
             if [ "$RUNNER_OS" = "Linux" ]; then npm test; fi
-            cargo test --manifest-path src-tauri/Cargo.toml --all
             cargo test --locked --manifest-path cli/Cargo.toml
             cargo test --locked --manifest-path native/Cargo.toml
             echo "::endgroup::"
@@ -222,7 +188,7 @@ jobs:
             echo "**Checks before release**"
             echo "- Pre-release was public for ${AGE} days"
             echo "- CI on this commit passed"
-            echo "- Full test suite (web, Tauri backend, CLI, native beta) passed ${RUNS}× on Linux and ${RUNS}× on Windows: ${RUN_URL}"
+            echo "- Full test suite (web/demo, CLI, native app) passed ${RUNS}× on Linux and ${RUNS}× on Windows: ${RUN_URL}"
             echo "- 👍 approvals on the pre-release: ${APPROVALS}"
             echo "- Files are the exact binaries of ${TAG}; checksums verified"
             echo
@@ -233,7 +199,7 @@ jobs:
               echo "First official release."
             fi
             echo
-            echo "Linux: make the AppImage executable before running it."
+            echo "Linux: make the AppImage executable before running it, or install the .deb. Windows: the setup installs for your account only."
           } > notes.md
 
           gh release create "$STABLE" dl/* --target "$SHA" --title "Appmenu ${STABLE}" --notes-file notes.md --latest

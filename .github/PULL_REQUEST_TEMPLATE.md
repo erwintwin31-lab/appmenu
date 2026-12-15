@@ -9,7 +9,7 @@ Closes #<!-- Issue number -->
 
 ## Tests
 - [ ] `npm test`
-- [ ] `cargo test` in `src-tauri`
+- [ ] `cargo test` in `native` and `cli`
 - [ ] Linux build checked
 - [ ] Windows build checked
 

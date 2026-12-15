@@ -1,4 +1,4 @@
-//! Bridge to the real Appmenu backend. The native beta does not reimplement
+//! Bridge to the real Appmenu backend. The native app does not reimplement
 //! anything: every store action goes through the same core as the CLI
 //! (`appmenu_cli::execute`), which in turn shares its Flatpak/pacman code with
 //! the desktop app.
@@ -50,7 +50,7 @@ pub async fn open_link(url: String) -> Result<(), String> {
         #[cfg(not(target_os = "linux"))]
         let r = {
             let _ = url;
-            Err("Links öffnet die Native Beta nur unter Linux.".to_string())
+            Err("Links öffnet Appmenu nur unter Linux.".to_string())
         };
         let _ = tx.send(r);
     });
@@ -327,13 +327,15 @@ pub fn valid_pkg_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "@._+-".contains(c))
 }
 
-/// Opens a visible terminal that runs `argv` and waits for Enter afterwards.
-/// The command is passed as separate arguments, never through a shell string.
+/// Fixed script that runs its arguments and keeps the terminal open. The
+/// command itself is never part of the script: it follows as arguments.
 #[cfg(target_os = "linux")]
-pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
-    use std::process::{Command, Stdio};
-    const HOLD: &str =
-        "\"$@\"; s=$?; printf '\\n[Appmenu] Exit code %s. Press Enter to close.' \"$s\"; read -r _";
+const HOLD: &str =
+    "\"$@\"; s=$?; printf '\\n[Appmenu] Exit code %s. Press Enter to close.' \"$s\"; read -r _";
+
+/// `sh -c HOLD sh argv...`: every word of `argv` stays a separate argument.
+#[cfg(target_os = "linux")]
+fn held_command(argv: &[String]) -> Vec<String> {
     let mut inner = vec![
         "sh".to_string(),
         "-c".to_string(),
@@ -341,6 +343,15 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
         "sh".to_string(),
     ];
     inner.extend(argv.iter().cloned());
+    inner
+}
+
+/// Opens a visible terminal that runs `argv` and waits for Enter afterwards.
+/// The command is passed as separate arguments, never through a shell string.
+#[cfg(target_os = "linux")]
+pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    let inner = held_command(argv);
     let terms: [(&str, &[&str]); 8] = [
         ("konsole", &["-e"]),
         ("gnome-terminal", &["--"]),
@@ -367,7 +378,7 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
             .spawn()
             .map_err(|e| e.to_string())?;
         // Reap the terminal when it closes, or it stays a zombie process
-        // until the native beta exits.
+        // until the native app exits.
         std::thread::spawn(move || {
             let _ = child.wait();
         });
@@ -445,6 +456,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn visible_commands_stay_separate_arguments() {
+        let argv = vec![
+            "/usr/bin/paru".to_string(),
+            "-S".into(),
+            "--".into(),
+            "x; rm -rf ~".into(),
+        ];
+        let a = held_command(&argv);
+        assert_eq!(&a[..4], ["sh", "-c", HOLD, "sh"]);
+        assert_eq!(&a[4..], &argv[..]);
+        assert!(!HOLD.contains("rm") && !HOLD.contains("paru"));
+    }
 
     #[test]
     fn package_names_are_strict() {

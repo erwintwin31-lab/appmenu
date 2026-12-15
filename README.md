@@ -1,6 +1,6 @@
 # Appmenu
 
-A modular Swiss-army-knife desktop app for finding software, reviewing downloads and making everyday tasks easier. Built with Tauri 2, Rust and a web-based interface.
+A modular Swiss-army-knife desktop app for finding software, reviewing downloads and making everyday tasks easier. Written in pure Rust with [iced](https://iced.rs): no WebView, no browser engine.
 
 [Try the live demo](https://erwintwin31-lab.github.io/appmenu/) · [Downloads](https://github.com/erwintwin31-lab/appmenu/releases) · [Contributing](CONTRIBUTING.md)
 
@@ -19,7 +19,7 @@ A modular Swiss-army-knife desktop app for finding software, reviewing downloads
 
 ## Preview
 
-Explore the interface in the [interactive demo](https://erwintwin31-lab.github.io/appmenu/). Demo content is simulated, not evidence of working native integrations.
+Explore the interface in the [interactive demo](https://erwintwin31-lab.github.io/appmenu/). Demo content is simulated, not evidence of working native integrations. The demo shows the native interface; a switch there brings back the old web interface for comparison. That old interface is no longer part of the app.
 
 The [local AI preview](https://erwintwin31-lab.github.io/appmenu/local-ai.html) requires a compatible WebGPU browser and downloads runtime/model files after consent. It has no cloud-inference fallback, does not retrieve live sources and may produce incorrect answers. See [limitations and testing notes](docs/local-ai-demo.md).
 
@@ -27,15 +27,17 @@ The [local AI preview](https://erwintwin31-lab.github.io/appmenu/local-ai.html) 
 
 ### Windows
 
-1. Open [Releases](https://github.com/erwintwin31-lab/appmenu/releases) and select a Windows setup `.exe` from the desired release or prerelease.
-2. Run the installer normally and follow the wizard. It is configured to install for the current user.
+1. Open [Releases](https://github.com/erwintwin31-lab/appmenu/releases) and select `Appmenu_<version>_x64-setup.exe` from the desired release or prerelease.
+2. Run the installer normally. It installs for your account only and needs no admin rights; it also replaces an earlier WebView version in the same folder.
 3. Launch Appmenu from the Start menu. Software search and installation require winget (App Installer).
+
+`Appmenu_<version>_portable.exe` runs without installation.
 
 Not every package supports per-user installation. Device policies can also block Appmenu or an installer; Appmenu does not bypass these restrictions.
 
 ### Linux
 
-Experimental AppImage and `.deb` builds are provided when published in Releases. On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
+Experimental builds are provided in Releases: `Appmenu_<version>_amd64.AppImage` (make it executable, then run it) and `Appmenu_<version>_amd64.deb`. Both contain the app (`appmenu`) and the CLI (`appmenu-cli`). On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
 
 Appmenu does not redistribute apps. It asks your local Flatpak to download them directly from Flathub, and each app's own license applies. App names, icons and trademarks belong to their respective owners.
 
@@ -85,30 +87,24 @@ Side effects always need a confirmation (`JA` in the terminal or `--yes`); the C
 
 ### Build from source
 
-Install Node.js/npm, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform, then run:
+Install Rust; on Linux also `libxkbcommon-dev libwayland-dev libx11-dev` (Debian/Ubuntu names). Then:
 
 ```sh
 git clone https://github.com/erwintwin31-lab/appmenu.git
 cd appmenu
-npm ci
-npm run check
-npm test
-npm run dev
+cargo run --release --manifest-path native/Cargo.toml   # the app
+cargo run --release --manifest-path cli/Cargo.toml      # the CLI
 ```
 
-Use `npm run build` to package the app. Existing GitHub Actions workflows also handle builds and generated assets; native packaging still needs to be tested on each target platform.
+`scripts/package-linux.sh` packs release builds of both into a `.deb` and an AppImage (needs `cargo install cargo-deb`); `scripts/package-windows.sh` builds the Windows setup with NSIS and the portable exe. The `Packages` workflow does the same in CI for every pull request, and the release workflows attach the files to each release.
 
-### Native beta (pure Rust, no WebView)
+The browser demo and its tests need Node.js: `npm ci && npm run check && npm test`.
 
-`native/` contains an early beta that rebuilds the Appmenu design 1:1 in Rust with [iced](https://iced.rs): the same themes (Glass, Black, Midnight, Frosted Blue, light/dark, accent colours), the Store as the start page, the AI Overview tab and animated page and navigation transitions. It talks to the same backend as the CLI, so the Linux store uses real Flathub, pacman and optional AUR data. On Windows it uses WinGet and Scoop (per user, no admin rights) and, after opting in under Settings, Chocolatey (system-wide, every change asks for UAC); search, store sections, details, install, remove, Installed and Updates work across all three sources.
+### How the app is built
 
-```sh
-cargo run --release --manifest-path native/Cargo.toml
-```
+`native/` is the app, written in Rust with [iced](https://iced.rs): themes (Glass, Black, Midnight, Frosted Blue, light/dark, accent colours), the Store as the start page, the AI Overview and animated page and navigation transitions. It uses the same backend as the CLI (`cli/`, with the shared core in `core/`), so the Linux store uses real Flathub, pacman and optional AUR data. On Windows it uses WinGet and Scoop (per user, no admin rights) and, after opting in under Settings, Chocolatey (system-wide, every change asks for UAC).
 
-The beta is untested on real hardware and stores its settings separately from the web version. CI builds it for Linux and Windows (`Native beta` workflow artifacts).
-
-Release builds of the app bundle the beta. Under Settings → System, the switch "Native interface (beta)" turns it on after a beta warning; Appmenu then starts with the native interface. To go back, turn the switch off in the native settings or start `appmenu --web`. Debug builds only contain an empty placeholder, so the switch shows "Not included in this build".
+Appmenu started as a Tauri app with a web interface. The native app replaced it; `src/` only remains for the browser demo's comparison view. Measurements of both are in [docs/native-vs-tauri.md](docs/native-vs-tauri.md).
 
 ## Recent updates
 

@@ -1,7 +1,9 @@
-/* Web demo: HTML preview of the native Rust beta (demo/native-preview.js).
+/* Web demo: HTML preview of the Appmenu app in Rust (demo/native-preview.js).
    Colours and sizes follow native/src/theme.rs and native/src/view.rs. */
 .np-toggle{display:inline-flex;align-items:center;gap:5px;width:auto!important;padding:0 10px!important;font-size:12.5px;font-weight:700;letter-spacing:.02em;border:1px solid var(--line)!important;border-radius:99px!important}
 .np-toggle svg{width:16px;height:16px}
+.np-legacy{font-size:12px;color:var(--mute,#9aa7b3);white-space:nowrap;padding:0 4px}
+@media (max-width:720px){.np-legacy{display:none}}
 body.np-on{overflow:hidden}
 body.np-on>.win,body.np-on>.demo-banner{visibility:hidden}
 .np-root{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:clamp(0px,2.5vw,24px);color:var(--np-text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--np-bg)}
@@ -89,7 +91,7 @@ body.np-on>.win,body.np-on>.demo-banner{visibility:hidden}
 @media(max-width:900px){.np-item{padding:8px 6px}}
 @media(max-width:700px){.np-root{padding:0}.np-win{border-radius:0;border:0;height:100%}.np-top{padding:0 12px;gap:8px}.np-loc,.np-vl,.np-sub{display:none}.np-main{padding:18px 16px 100px}.np-main h1{font-size:23px}.np-fm{display:none}.np-foot{padding:0 14px}.np-banner{padding:8px 12px;font-size:12.5px}.np-banner-t{min-width:0;flex-basis:100%;order:3;font-weight:600}}
 @media(prefers-reduced-transparency:reduce){.np-dock{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--np-wino)}}
-/* Motion (clean, short, like the native beta's own transitions): the window opens
+/* Motion (clean, short, like the native app's own transitions): the window opens
    with a soft scale-in, a page change fades the content up and settles the dock
    item, cards follow with a small stagger, hover states ease. Nothing loops. */
 .np-root.np-enter{animation:np-fade .3s ease-out}

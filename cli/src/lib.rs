@@ -25,7 +25,7 @@ mod linux_store;
 mod pacman;
 #[cfg(target_os = "linux")]
 mod linux_pkg;
-/// Shared main categories (Flathub, repos via AppStream, AUR keywords) for the native beta.
+/// Shared main categories (Flathub, repos via AppStream, AUR keywords) for the native app.
 #[cfg(target_os = "linux")]
 pub use pacman::categories;
 /// Windows store: WinGet, Scoop and optional Chocolatey (parsers on every platform).
@@ -36,10 +36,10 @@ mod windows_store;
 pub mod launcher;
 /// Groups hits from several sources that name the same app (shared rules with the interface).
 pub mod merge;
-/// Opens an https link from store data in the default browser (xdg-open), for the native beta.
+/// Opens an https link from store data in the default browser (xdg-open), for the native app.
 #[cfg(target_os = "linux")]
 pub fn open_link(url: &str) -> std::result::Result<(), String> { flatpak::runner::open_url(url) }
-/// Model download through the local Ollama, for the native beta's live progress.
+/// Model download through the local Ollama, for the native app's live progress.
 pub mod model_download {
     pub use crate::ai::{download_size_mb, pull_model, PullProgress};
 }
@@ -345,7 +345,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
 struct Captured { status: ExitStatus, stdout: String, stderr: String }
 /// Visible runs (`progress`) are installs, updates and removals. Like the Linux store
 /// (`run_live`) they get at least 30 minutes: the per-process `--timeout` (default 120 s,
-/// 300 s from the native beta) must not kill an installer halfway through.
+/// 300 s from the native app) must not kill an installer halfway through.
 fn time_limit(timeout: Duration, progress: bool) -> Duration { if progress { timeout.max(Duration::from_secs(1800)) } else { timeout } }
 // Bounded simultaneous pipe readers prevent child-process deadlocks and unbounded capture.
 fn run_command(cmd: &mut Command, ctx: &Context, progress: bool) -> Result<Captured> {

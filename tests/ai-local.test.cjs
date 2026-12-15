@@ -51,8 +51,3 @@ test('local AI texts exist in every demo language', () => {
   for (const lang of Object.keys(T)) for (const k of keys) assert.ok(T[lang][k], `${lang}: ${k}`);
 });
 
-test('desktop AI Overview reloads the model list when the page is opened again', () => {
-  const ai = read('src/ai-overview.js');
-  assert.match(ai, /Date\.now\(\) - loadedAt < 4000/);
-  assert.match(ai, /addEventListener\('focus', \(\) => \{ if \(S\.v === 'ai'\) loadModels\(\); \}\)/);
-});

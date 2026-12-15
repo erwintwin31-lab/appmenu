@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
-test('native entry loads i18n dependencies before app.js', () => {
-  const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
-  const scripts = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/g)].map(m => m[1]);
+test('demo page loads i18n dependencies before app.js', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\b[^>]*\bsrc=["']src\/([^"']+)["'][^>]*>/g)].map(m => m[1]);
   const dependencies = ['i18n/catalogs.js', 'i18n/core.js', 'i18n/bootstrap.js', 'i18n/language-view.js', 'app.js'];
   let previous = -1;
   for (const name of dependencies) {

@@ -1,10 +1,8 @@
-//! Appmenu native beta: the Appmenu design rebuilt in pure Rust with iced,
-//! without a WebView. All store functions use the same backend as the CLI and
-//! the desktop app.
+//! Appmenu: the app, written in pure Rust with iced, without a WebView.
+//! All store functions use the same backend as the CLI.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod backend;
-mod classic;
 mod config;
 mod i18n;
 mod icons;
@@ -352,8 +350,6 @@ pub enum Message {
     LayoutImported(Option<Result<Value, ()>>),
     LayoutReset,
     OpenSearch,
-    /// Off = back to the classic (web) interface.
-    NativeUi(bool),
     ToggleLight,
     SystemMode(iced::theme::Mode),
     Frame(Instant),
@@ -1629,14 +1625,6 @@ impl State {
                 self.dock_focus = None;
                 self.cfg.save();
             }
-            Message::NativeUi(on) => {
-                if !on {
-                    match classic::switch_back() {
-                        Ok(()) => return iced::exit(),
-                        Err(e) => self.toast(e),
-                    }
-                }
-            }
             Message::ToggleLight => {
                 self.cfg.appearance = if self.light() {
                     Appearance::Dark
@@ -1937,13 +1925,15 @@ fn summarize(v: &Value) -> String {
 
 fn main() -> iced::Result {
     iced::application(State::boot, State::update, view::view)
-        .title(|_: &State| "Appmenu (Native Beta)".to_string())
+        .title(|_: &State| "Appmenu".to_string())
         .theme(State::theme)
         .subscription(State::subscription)
         .window_size(Size::new(1190.0, 840.0))
         .window(window::Settings {
             min_size: Some(Size::new(760.0, 520.0)),
             size: Size::new(1190.0, 840.0),
+            icon: window::icon::from_file_data(include_bytes!("../assets/appmenu-256.png"), None)
+                .ok(),
             // Wayland app id / X11 class: matches appmenu.desktop and KWin window lists.
             #[cfg(target_os = "linux")]
             platform_specific: window::settings::PlatformSpecific {

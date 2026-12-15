@@ -1,4 +1,4 @@
-//! "Run files" for the native beta: the same launcher core as the desktop app and
+//! "Run files" for the native app: the same launcher core as the desktop app and
 //! the CLI (`appmenu_cli::launcher`). Everything blocking runs on a worker thread.
 use appmenu_cli::launcher::{self, Info, Kind};
 use iced::futures::channel::oneshot;

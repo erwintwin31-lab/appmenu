@@ -1,7 +1,7 @@
 //! Running local files the user picked: AppImages, shell scripts and `.run`
 //! installers on Linux, programs and scripts on Windows.
 //!
-//! Shared by the desktop app, the CLI and the native beta. Nothing here runs a
+//! Shared by the desktop app, the CLI and the native app. Nothing here runs a
 //! file on its own: the frontends show [`Info`] (type, size, SHA-256, warnings and
 //! for scripts the first lines) and only start the file after the user confirmed.
 //! [`run`] then checks that the file still has the reviewed hash, makes it

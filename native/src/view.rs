@@ -3023,13 +3023,7 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                 .on_press(Message::SettingsTab(tab)),
         );
     }
-    let head = column![
-        h1(p, s.tr("set.title")),
-        note(p, "info", s.tr("set.beta")),
-        tabs,
-        space().height(4)
-    ]
-    .spacing(12);
+    let head = column![h1(p, s.tr("set.title")), tabs, space().height(4)].spacing(12);
     let body: Column<'_, Message> = match s.settings_tab {
         SettingsTab::Design => column![
             h2(p, s.tr("set.theme")),
@@ -3064,19 +3058,7 @@ fn settings(s: &State, p: Pal) -> El<'_> {
                     label(s.tr("set.chocoNote"), 12.5, p.mute)
                 ]
             };
-            let mut c = column![store.spacing(12)];
-            if crate::classic::available() {
-                c = c
-                    .push(space().height(8))
-                    .push(h2(p, s.tr("set.native")))
-                    .push(
-                        toggler(true)
-                            .label(s.tr("set.nativeOn"))
-                            .on_toggle(Message::NativeUi),
-                    )
-                    .push(label(s.tr("set.nativeNote"), 12.5, p.mute));
-            }
-            c
+            column![store.spacing(12)]
         }
         SettingsTab::Language => {
             let mut c = column![h2(p, s.tr("set.language")), langs].spacing(12);

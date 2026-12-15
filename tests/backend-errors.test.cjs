@@ -18,14 +18,15 @@ function rustSources(dir) {
 }
 
 test('every mapped message still exists in the backend and has catalog texts', () => {
-  const backend = rustSources(path.join(root, 'core')) + rustSources(path.join(root, 'src-tauri/src')) + rustSources(path.join(root, 'cli/src'));
+  // The native app also turns short error codes into these messages (backend.rs).
+  const backend = rustSources(path.join(root, 'core')) + rustSources(path.join(root, 'cli/src')) + fs.readFileSync(path.join(root, 'native/src/backend.rs'), 'utf8');
   for (const [text, key] of Object.entries(BACKEND_ERRORS)) {
     assert.ok(backend.includes(JSON.stringify(text)), `backend no longer says ${text}`);
     for (const code of Object.keys(catalogs)) assert.ok(key in catalogs[code].messages, `${code}:${key}`);
   }
 });
 
-test('web and native beta map the same backend messages to the same keys', () => {
+test('demo and native app map the same backend messages to the same keys', () => {
   const rs = fs.readFileSync(path.join(root, 'native/src/i18n.rs'), 'utf8');
   const block = rs.slice(rs.indexOf('pub const BACKEND'), rs.indexOf('];', rs.indexOf('pub const BACKEND')));
   const native = Object.fromEntries([...block.matchAll(/\(\s*"([^"]+)",\s*"([^"]+)",?\s*\)/g)].map(m => [m[1], m[2]]));
@@ -48,8 +49,8 @@ test('known messages follow the UI language; unknown text and raw output stay as
   assert.equal(translateBackend(i18n, 'Zeitlimit erreicht; bereits gestartete Installer können weiterlaufen. Keine Rückabwicklung.'), 'Time limit reached. Installers that already started may keep running; nothing is rolled back.');
 });
 
-test('both entry pages load the backend map after the i18n core', () => {
-  for (const [file, prefix] of [['src/index.html', ''], ['index.html', 'src/']]) {
+test('the demo page loads the backend map after the i18n core', () => {
+  for (const [file, prefix] of [['index.html', 'src/']]) {
     const html = fs.readFileSync(path.join(root, file), 'utf8');
     const core = html.indexOf(prefix + 'i18n/core.js'), map = html.indexOf(prefix + 'i18n/backend-errors.js'), app = html.indexOf(prefix + 'app.js');
     assert.ok(core > 0 && map > core && app > map, file);
