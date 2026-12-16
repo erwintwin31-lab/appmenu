@@ -37,7 +37,7 @@ Not every package supports per-user installation. Device policies can also block
 
 ### Linux
 
-Experimental builds are provided in Releases: `Appmenu_<version>_amd64.AppImage` (make it executable, then run it) and `Appmenu_<version>_amd64.deb`. Both contain the app (`appmenu`) and the CLI (`appmenu-cli`). On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
+What changed in each version: [CHANGELOG.md](CHANGELOG.md). Experimental builds are provided in Releases: `Appmenu_<version>_amd64.AppImage` (make it executable, then run it) and `Appmenu_<version>_amd64.deb`. Both contain the app (`appmenu`) and the CLI (`appmenu-cli`). On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
 
 Appmenu does not redistribute apps. It asks your local Flatpak to download them directly from Flathub, and each app's own license applies. App names, icons and trademarks belong to their respective owners.
 

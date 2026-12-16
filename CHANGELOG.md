@@ -1,0 +1,80 @@
+# Changelog
+
+Each official release takes its notes from its section here (`## <version>`),
+followed by the list of commits. Pre-releases (`v<version>-pre.N`) lead up to
+the version above them.
+
+## 0.2.0
+
+Appmenu is now a native app in pure Rust. The web interface (Tauri, WebView)
+is gone; everything it could do moved over.
+
+### Highlights
+
+- **Native Rust app**: starts faster, needs no WebView. Smaller packages:
+  AppImage 87 → 11 MB, .deb 14 → 8 MB, Windows setup 8 → 6 MB. The portable
+  exe grew from 4 to 20 MB because it no longer relies on the system WebView2.
+- **Real glass on KDE Plasma**: with a KWin blur effect (glass, Better Blur DX,
+  Force Blur) the window is see-through and what lies behind it is blurred.
+  Appmenu detects the effect, matches its corner radius and explains what to
+  set up when the effect is missing or does not cover Appmenu.
+- **AI Overview, local and checkable**: download the model inside Appmenu
+  (Ollama), with a hardware check, a test run and a smaller alternative
+  (Phi-4-mini). Follow-up questions; statements are checked against their
+  sources and unsupported ones are marked. Tab in the store search asks the
+  AI Overview. It only reads and advises; it never installs anything.
+- **Rights & policies**: a new page shows the rights Appmenu runs with, which
+  tools are available (Flatpak, Flathub, pacman, polkit, AUR helper) and the
+  rules it always follows.
+- **Tested packages**: `appmenu --check` checks an installation without
+  opening a window (backend, bundled `appmenu-cli`, icon, KDE blur). CI
+  installs and starts every package before it is published: .deb, AppImage,
+  silent Windows setup and uninstall, portable exe.
+
+### Store and installing
+
+- Flathub screenshots on the detail page; original links (Flathub page,
+  homepage); more facts for AUR (maintainer, votes, popularity) and repository
+  packages (size, packager, build date); an end-of-life note.
+- AUR: its own confirmation before building, and a PKGBUILD card with
+  translated warnings (for example skipped checksums) and the full PKGBUILD.
+- Flathub: risk, license and the riskiest permissions before installing;
+  "Install" stays disabled until they are confirmed. After installing,
+  "Open {app}" starts it, and Appmenu checks that the app is really there.
+- No partial upgrades: with pending system updates a single repository install
+  is refused and the system update is offered instead.
+- Run files: AppImages and scripts can be started again, with a safety warning
+  and an automatic `chmod +x`. "Local files" opens the file check (type,
+  SHA-256, warnings).
+
+### Interface
+
+- Five navigation styles (sidebar, rail, bar, bottom, dock), density, corners,
+  accent colour and opacity; layout export and import.
+- The dock works fully with the keyboard. The sidebar scrolls in small windows
+  while settings and shortcuts stay at the bottom.
+- English, German and French throughout, including backend messages; German
+  and French texts were proofread.
+
+### Windows
+
+- The setup installs for the current user only, without administrator rights.
+- WinGet: versions are found with translated table headers, wide characters
+  count as two columns, finished jobs are cleaned up.
+
+### Fixes
+
+- Ten fixes from a code review: hangs, time limits, search races, performance.
+- Late category answers are dropped instead of showing the wrong category.
+- Time-limit and cancel messages are translated.
+
+### Browser demo
+
+- Opens with a preview of the new Rust app; the old web interface stays one
+  click away for comparison. A tour on the first visit, simulated AI answers
+  and an optional local AI test in the browser (with a consent page).
+
+## 0.1.0
+
+First official release (11 December 2026): the Tauri desktop app with a web
+interface, `appmenu-cli`, and a native beta.
