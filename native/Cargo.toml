@@ -1,6 +1,6 @@
 [package]
 name = "appmenu-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 description = "Appmenu: app store and toolbox for Linux (Flathub, repos, AUR) and Windows (WinGet, Scoop, Chocolatey), in pure Rust (iced)"

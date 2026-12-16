@@ -84,14 +84,14 @@
     const [cmd, ...rest] = args;
     const S2 = store();
     if (flags.has('--help') || cmd === 'help') return help();
-    if (flags.has('--version')) return out('appmenu-cli 0.1.0');
+    if (flags.has('--version')) return out('appmenu-cli 0.2.0');
     if (!cmd) return startMenu();
     switch (cmd) {
       case 'menu': return startMenu();
       case 'clear': T.lines = []; return paint();
       case 'exit': return leave();
       case 'info': {
-        const v = {platform: 'linux', version: '0.1.0', flatpak: {flatpak: true, flathub: true, version: 'Flatpak 1.16.6'},
+        const v = {platform: 'linux', version: '0.2.0', flatpak: {flatpak: true, flathub: true, version: 'Flatpak 1.16.6'},
           capabilities: {browse: true, search: true, detail: true, install_user: true, list: true, updates: true, launch: true, remove: true, open_exe: false, scripts: false, scan: true, hash: true, file_info: true, ai_local: true},
           notes: ['Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.', 'Keine Rechteerhöhung oder beliebigen Shell-Befehle.', 'Browser-Vorschau: alle Werte sind simuliert.']};
         return json(v);

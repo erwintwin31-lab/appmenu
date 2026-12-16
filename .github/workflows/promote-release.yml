@@ -182,7 +182,17 @@ jobs:
 
           PREV=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
             --jq '.[] | select((.prerelease | not) and (.draft | not)) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .tag_name' | head -n1)
+          # The section "## <version>" of CHANGELOG.md at that commit, without its heading.
+          VERSION=${STABLE#v}
+          gh api "repos/${GH_REPO}/contents/CHANGELOG.md?ref=${SHA}" --jq .content | base64 -d > changelog.md || : > changelog.md
+          awk -v v="$VERSION" '/^## /{p = ($2 == v); next} p' changelog.md > section.md
           {
+            if [ -s section.md ]; then
+              cat section.md
+              echo
+              echo "---"
+              echo
+            fi
             echo "Official release built from pre-release ${TAG} (commit ${SHA})."
             echo
             echo "**Checks before release**"
@@ -193,7 +203,7 @@ jobs:
             echo "- Files are the exact binaries of ${TAG}; checksums verified"
             echo
             if [ -n "$PREV" ]; then
-              echo "**Changes since ${PREV}**"
+              echo "**All commits since ${PREV}**"
               gh api "repos/${GH_REPO}/compare/${PREV}...${SHA}" --jq '.commits[] | "- \(.commit.message | split("\n")[0])"'
             else
               echo "First official release."
