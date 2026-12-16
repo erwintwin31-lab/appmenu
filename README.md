@@ -111,7 +111,15 @@ Appmenu started as a Tauri app with a web interface. The native app replaced it;
 Added automatically after each pull request is merged into `main`.
 
 <!-- recent-updates:start -->
-_No entries yet._
+- Starttest auch auf Arch Linux (Basis von CachyOS) (#258, `ci/arch-start-test`)
+- Version 0.2.0 und CHANGELOG für die Release-Notes (#256, `release/0.2.0`)
+- Pakete vor dem Release starten: appmenu --check und Starttest in der CI (#254, `feat/package-start-test`)
+- Demo-Vorschau: Seite "Rechte & Richtlinien", Hinweis zum KDE-Glas, Texte auf Stand (#252, `feat/demo-rights`)
+- Native: Seite "Rechte & Richtlinien", "Lokale Dateien" führt zur Dateiprüfung, Seitenleiste scrollt (#250, `feat/native-rights`)
+- Native: echtes KDE-Glas mit KWin-Unschärfe hinter dem Fenster (#248, `feat/kde-glass`)
+- Web-Oberfläche abgeschaltet: die native Rust-App ist die einzige App (#242, `feat/native-only`)
+- Native Beta: Screenshots, AUR-Bestätigung, Flathub-Installationsprüfung, „{App} öffnen“ (#228, `feat/native-screenshots`)
+- README updates: Einträge über einen Bot-PR statt Push auf main (#194, `fix/readme-updates-pr`)
 <!-- recent-updates:end -->
 
 ## Roadmap
