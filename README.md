@@ -96,7 +96,7 @@ cargo run --release --manifest-path native/Cargo.toml   # the app
 cargo run --release --manifest-path cli/Cargo.toml      # the CLI
 ```
 
-`scripts/package-linux.sh` packs release builds of both into a `.deb` and an AppImage (needs `cargo install cargo-deb`); `scripts/package-windows.sh` builds the Windows setup with NSIS and the portable exe. The `Packages` workflow does the same in CI for every pull request, and the release workflows attach the files to each release.
+`scripts/package-linux.sh` packs release builds of both into a `.deb` and an AppImage (needs `cargo install cargo-deb`); `scripts/package-windows.sh` builds the Windows setup with NSIS and the portable exe. The `Packages` workflow does the same in CI for every pull request, then installs and starts what it packed (`scripts/smoke-linux.sh`, `scripts/smoke-windows.ps1`: `.deb`, AppImage, silent setup and uninstall, portable exe) and keeps a screenshot of the window as an artifact; the release workflows attach the files to each release. `appmenu --check` checks an installation without opening a window (backend, bundled `appmenu-cli`, icon, KDE blur) and is the first thing to include in a bug report.
 
 The browser demo and its tests need Node.js: `npm ci && npm run check && npm test`.
 

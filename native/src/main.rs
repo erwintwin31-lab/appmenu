@@ -9,6 +9,7 @@ mod i18n;
 mod icons;
 mod model;
 mod run;
+mod selfcheck;
 mod theme;
 mod view;
 
@@ -1948,6 +1949,9 @@ fn summarize(v: &Value) -> String {
 static CLEAR_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> iced::Result {
+    if let Some(cmd) = selfcheck::parse(std::env::args()) {
+        std::process::exit(selfcheck::run(cmd));
+    }
     let clear = blur::detect().covers();
     CLEAR_WINDOW.store(clear, Ordering::Relaxed);
     iced::application(State::boot, State::update, view::view)
