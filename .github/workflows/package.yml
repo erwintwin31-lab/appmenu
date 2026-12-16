@@ -80,3 +80,28 @@ jobs:
               "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${ID}/assets?name=$(basename "$f")" \
               --input "$f" --jq .name
           done
+  # The AppImage on Arch Linux, the base of CachyOS: a fresh container with
+  # only what a desktop has anyway (X11 libraries, Mesa, a font). No .deb here.
+  arch:
+    needs: package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 20
+    steps:
+      - name: Arch packages
+        run: |
+          pacman -Syu --noconfirm --needed git xorg-server-xvfb xorg-xauth xdotool imagemagick \
+            libxkbcommon-x11 libxcursor libxi libxrandr mesa ttf-dejavu
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: appmenu-Linux
+          path: dist
+      - name: Start test (Arch Linux)
+        run: scripts/smoke-linux.sh dist smoke arch
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: appmenu-start-test-Arch
+          path: smoke/*
+          if-no-files-found: ignore
