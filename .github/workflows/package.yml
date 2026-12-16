@@ -32,7 +32,7 @@ jobs:
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libfuse2 file
+          sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libfuse2 file xvfb xdotool imagemagick
           cargo install cargo-deb --locked
       - name: NSIS
         if: runner.os == 'Windows'
@@ -52,6 +52,22 @@ jobs:
           name: appmenu-${{ runner.os }}
           path: dist/*
           if-no-files-found: error
+      # Install and start what was just packed, as a user would, before any
+      # of it reaches a release: `appmenu --check` (backend, bundled
+      # appmenu-cli, icon) and the window itself, with a screenshot.
+      - name: Start test (Linux)
+        if: runner.os == 'Linux'
+        run: scripts/smoke-linux.sh dist smoke
+      - name: Start test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/smoke-windows.ps1 -Dist dist -Out smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: appmenu-start-test-${{ runner.os }}
+          path: smoke/*
+          if-no-files-found: ignore
       - name: Attach to the release
         if: inputs.release_id != ''
         shell: bash

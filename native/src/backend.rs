@@ -26,7 +26,7 @@ mod clap_free {
     }
 }
 
-fn run(args: &[String]) -> Result<Value, String> {
+pub fn run(args: &[String]) -> Result<Value, String> {
     let cli: Cli = parse(args)?;
     execute(&cli, Arc::new(AtomicBool::new(false))).map_err(|f| f.message)
 }
