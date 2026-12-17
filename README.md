@@ -111,6 +111,7 @@ Appmenu started as a Tauri app with a web interface. The native app replaced it;
 Added automatically after each pull request is merged into `main`.
 
 <!-- recent-updates:start -->
+- docs: translate remaining German texts in README updates and the issue-link workflow (#260, `docs/english-leftovers`)
 - Start test on Arch Linux as well (the base of CachyOS) (#258, `ci/arch-start-test`)
 - Version 0.2.0 and a CHANGELOG for the release notes (#256, `release/0.2.0`)
 - Start packages before a release: appmenu --check and a start test in CI (#254, `feat/package-start-test`)
