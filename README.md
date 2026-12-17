@@ -111,15 +111,15 @@ Appmenu started as a Tauri app with a web interface. The native app replaced it;
 Added automatically after each pull request is merged into `main`.
 
 <!-- recent-updates:start -->
-- Starttest auch auf Arch Linux (Basis von CachyOS) (#258, `ci/arch-start-test`)
-- Version 0.2.0 und CHANGELOG für die Release-Notes (#256, `release/0.2.0`)
-- Pakete vor dem Release starten: appmenu --check und Starttest in der CI (#254, `feat/package-start-test`)
-- Demo-Vorschau: Seite "Rechte & Richtlinien", Hinweis zum KDE-Glas, Texte auf Stand (#252, `feat/demo-rights`)
-- Native: Seite "Rechte & Richtlinien", "Lokale Dateien" führt zur Dateiprüfung, Seitenleiste scrollt (#250, `feat/native-rights`)
-- Native: echtes KDE-Glas mit KWin-Unschärfe hinter dem Fenster (#248, `feat/kde-glass`)
-- Web-Oberfläche abgeschaltet: die native Rust-App ist die einzige App (#242, `feat/native-only`)
-- Native Beta: Screenshots, AUR-Bestätigung, Flathub-Installationsprüfung, „{App} öffnen“ (#228, `feat/native-screenshots`)
-- README updates: Einträge über einen Bot-PR statt Push auf main (#194, `fix/readme-updates-pr`)
+- Start test on Arch Linux as well (the base of CachyOS) (#258, `ci/arch-start-test`)
+- Version 0.2.0 and a CHANGELOG for the release notes (#256, `release/0.2.0`)
+- Start packages before a release: appmenu --check and a start test in CI (#254, `feat/package-start-test`)
+- Demo preview: "Rights & policies" page, KDE glass note, updated texts (#252, `feat/demo-rights`)
+- Native: "Rights & policies" page, "Local files" opens the file check, scrolling sidebar (#250, `feat/native-rights`)
+- Native: real KDE glass with KWin blur behind the window (#248, `feat/kde-glass`)
+- Web interface removed: the native Rust app is the only app (#242, `feat/native-only`)
+- Native beta: screenshots, AUR confirmation, Flathub install check, "Open {App}" (#228, `feat/native-screenshots`)
+- README updates: entries via a bot PR instead of a push to main (#194, `fix/readme-updates-pr`)
 <!-- recent-updates:end -->
 
 ## Roadmap
