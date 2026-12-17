@@ -6,11 +6,11 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Dependabot und README-Bot ausgenommen
+      - name: Skip Dependabot and the README bot
         if: github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.ref == 'bot/recent-updates'
         run: |
-          echo "Bot-PR: kein Issue erforderlich."
-      - name: Issue pruefen
+          echo "Bot PR: no issue required."
+      - name: Check issue link
         if: github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.head.ref != 'bot/recent-updates'
         uses: actions/github-script@v9
         with:
@@ -18,7 +18,7 @@ jobs:
             const body = context.payload.pull_request.body || "";
             const match = body.match(/(?:close[sd]?|fix(?:e[sd]?)?|resolve[sd]?)\s+#(\d+)/i);
             if (!match) {
-              core.setFailed("Der PR muss ein Issue mit 'Closes #123' referenzieren.");
+              core.setFailed("The pull request must reference an issue with 'Closes #123'.");
               return;
             }
             const {data: issue} = await github.rest.issues.get({
@@ -26,7 +26,7 @@ jobs:
               issue_number: Number(match[1])
             });
             if (issue.pull_request) {
-              core.setFailed("Die Referenz muss ein Issue, kein PR sein.");
+              core.setFailed("The reference must be an issue, not a pull request.");
               return;
             }
-            if (issue.state !== "open") core.setFailed("Das referenzierte Issue muss offen sein.");
+            if (issue.state !== "open") core.setFailed("The referenced issue must be open.");
