@@ -115,6 +115,8 @@ jobs:
           DEB=$(ls dist/*.deb)
           mkdir -p pkg && cp "$DEB" pkg/
           scripts/make-pkgbuild.sh "$DEB" "$(basename "$DEB")" > pkg/PKGBUILD
+          # makepkg runs as a normal user and cannot install dependencies itself.
+          pacman -S --noconfirm --needed $(bash -c 'source pkg/PKGBUILD && echo "${depends[@]}"')
           useradd -m builder && chown -R builder pkg
           su builder -c "cd pkg && makepkg --noconfirm"
           pacman -U --noconfirm pkg/appmenu-bin-*.pkg.tar.zst
