@@ -28,8 +28,12 @@ is gone; everything it could do moved over.
   rules it always follows.
 - **Tested packages**: `appmenu --check` checks an installation without
   opening a window (backend, bundled `appmenu-cli`, icon, KDE blur). CI
-  installs and starts every package before it is published: .deb, AppImage,
-  silent Windows setup and uninstall, portable exe.
+  installs and starts every package before it is published: .deb, AppImage
+  (on Ubuntu and on Arch Linux), silent Windows setup and uninstall, portable
+  exe.
+- **Arch Linux and CachyOS package**: every release carries a `PKGBUILD`;
+  `makepkg -si` installs `appmenu-bin` with pacman. CI builds and installs it
+  in an Arch container.
 
 ### Store and installing
 

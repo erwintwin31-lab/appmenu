@@ -16,6 +16,7 @@ Note: KDE (Plasma, Wayland), GPU, the AUR helper (`paru` or `yay`) and the termi
 
 - [ ] The AppImage from the newest pre-release starts after `chmod +x`; the window and the taskbar show the Appmenu icon, KDE groups it as "Appmenu"
 - [ ] The "CLI" button in its header opens a terminal with `appmenu-cli`
+- [ ] The `PKGBUILD` of the same release, in an empty folder: `makepkg -si` installs `appmenu-bin`; Appmenu appears in the KDE menu with its icon; `appmenu --check` shows `/usr/bin/appmenu-cli`; `sudo pacman -R appmenu-bin` removes it again
 - [ ] `./Appmenu_<version>_amd64.AppImage --check` prints only `ok` lines; on KDE with a blur effect the `kde blur` line names the effect and whether it covers Appmenu (include this output in bug reports)
 
 ## 1. Repo installation via polkit (desktop app)

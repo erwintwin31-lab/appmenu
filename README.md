@@ -37,7 +37,7 @@ Not every package supports per-user installation. Device policies can also block
 
 ### Linux
 
-What changed in each version: [CHANGELOG.md](CHANGELOG.md). Experimental builds are provided in Releases: `Appmenu_<version>_amd64.AppImage` (make it executable, then run it) and `Appmenu_<version>_amd64.deb`. Both contain the app (`appmenu`) and the CLI (`appmenu-cli`). On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
+What changed in each version: [CHANGELOG.md](CHANGELOG.md). Experimental builds are provided in Releases: `Appmenu_<version>_amd64.AppImage` (make it executable, then run it) and `Appmenu_<version>_amd64.deb`. Both contain the app (`appmenu`) and the CLI (`appmenu-cli`). On Arch Linux and CachyOS, download the `PKGBUILD` of a release into an empty folder and run `makepkg -si`: it installs `appmenu-bin` with pacman from that release's `.deb`. On Linux, Appmenu uses Flatpak with Flathub instead of winget. Install `flatpak` with your distribution's package manager (for example `sudo pacman -S flatpak` or `sudo apt install flatpak`); Appmenu can add the Flathub source for your account after confirmation. macOS is not currently a supported build target.
 
 Appmenu does not redistribute apps. It asks your local Flatpak to download them directly from Flathub, and each app's own license applies. App names, icons and trademarks belong to their respective owners.
 
@@ -96,7 +96,7 @@ cargo run --release --manifest-path native/Cargo.toml   # the app
 cargo run --release --manifest-path cli/Cargo.toml      # the CLI
 ```
 
-`scripts/package-linux.sh` packs release builds of both into a `.deb` and an AppImage (needs `cargo install cargo-deb`); `scripts/package-windows.sh` builds the Windows setup with NSIS and the portable exe. The `Packages` workflow does the same in CI for every pull request, then installs and starts what it packed (`scripts/smoke-linux.sh`, `scripts/smoke-windows.ps1`: `.deb`, AppImage on Ubuntu and in a fresh Arch Linux container, silent setup and uninstall, portable exe) and keeps a screenshot of the window as an artifact; the release workflows attach the files to each release. `appmenu --check` checks an installation without opening a window (backend, bundled `appmenu-cli`, icon, KDE blur) and is the first thing to include in a bug report.
+`scripts/package-linux.sh` packs release builds of both into a `.deb` and an AppImage (needs `cargo install cargo-deb`); `scripts/package-windows.sh` builds the Windows setup with NSIS and the portable exe. The `Packages` workflow does the same in CI for every pull request, then installs and starts what it packed (`scripts/smoke-linux.sh`, `scripts/smoke-windows.ps1`: `.deb`, AppImage on Ubuntu and in a fresh Arch Linux container, the Arch `PKGBUILD` built and installed with pacman, silent setup and uninstall, portable exe) and keeps a screenshot of the window as an artifact; the release workflows attach the files to each release. `appmenu --check` checks an installation without opening a window (backend, bundled `appmenu-cli`, icon, KDE blur) and is the first thing to include in a bug report.
 
 The browser demo and its tests need Node.js: `npm ci && npm run check && npm test`.
 
