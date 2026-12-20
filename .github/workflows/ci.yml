@@ -24,7 +24,7 @@ jobs:
     needs: [web, package]
     runs-on: ubuntu-latest
     steps:
-      - name: Alle Jobs muessen erfolgreich sein
+      - name: All jobs must succeed
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
         run: exit 1
       - run: echo "All required CI jobs passed."
@@ -46,14 +46,19 @@ jobs:
             let out = '';
             for (const j of jobs.filter(x => x.conclusion === 'failure')) {
               const step = (j.steps || []).find(s => s.conclusion === 'failure');
-              let tail = '(Log nicht abrufbar)';
+              let tail = '(log not available)';
               try {
                 const r = await github.rest.actions.downloadJobLogsForWorkflowRun({owner, repo, job_id: j.id});
-                tail = String(r.data).split('\n').slice(-60).join('\n');
+                // The lines before the first error, not the end of the log: after a
+                // failed step come post-job and container cleanup lines.
+                const lines = String(r.data).split('\n');
+                const err = lines.findIndex(l => l.includes('##[error]'));
+                const end = err < 0 ? lines.length : err + 1;
+                tail = lines.slice(Math.max(0, end - 60), end).join('\n');
               } catch (e) {
-                tail = 'Log-Abruf fehlgeschlagen: ' + e.message;
+                tail = 'could not fetch the log: ' + e.message;
               }
-              out += '### ' + j.name + ' - fehlgeschlagener Schritt: ' + (step ? step.name : 'unbekannt') + '\n' + fence + '\n' + tail + '\n' + fence + '\n\n';
+              out += '### ' + j.name + ' - failed step: ' + (step ? step.name : 'unknown') + '\n' + fence + '\n' + tail + '\n' + fence + '\n\n';
             }
-            const body = 'CI-Fehlerbericht fuer Commit ' + context.sha.slice(0, 7) + '\n\n' + out;
+            const body = 'CI failure report for commit ' + context.sha.slice(0, 7) + '\n\n' + out;
             await github.rest.issues.createComment({owner, repo, issue_number: context.issue.number, body: body.slice(0, 60000)});
