@@ -75,6 +75,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ID: ${{ inputs.release_id }}
         run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # The Arch PKGBUILD downloads the .deb of this very release.
+            TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${ID}" --jq .tag_name)
+            DEB=$(ls dist/*.deb)
+            scripts/make-pkgbuild.sh "$DEB" \
+              "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$DEB")" > dist/PKGBUILD
+          fi
           for f in dist/*; do
             gh api --method POST -H "Content-Type: application/octet-stream" \
               "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${ID}/assets?name=$(basename "$f")" \
@@ -90,7 +97,7 @@ jobs:
     steps:
       - name: Arch packages
         run: |
-          pacman -Syu --noconfirm --needed git xorg-server-xvfb xorg-xauth xdotool imagemagick \
+          pacman -Syu --noconfirm --needed git base-devel xorg-server-xvfb xorg-xauth xdotool imagemagick \
             libxkbcommon-x11 libxcursor libxi libxrandr mesa ttf-dejavu
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -99,6 +106,30 @@ jobs:
           path: dist
       - name: Start test (Arch Linux)
         run: scripts/smoke-linux.sh dist smoke arch
+      # The PKGBUILD that every release carries, built from the .deb of this
+      # run and installed with pacman: files in place, the app uses the
+      # appmenu-cli from its package.
+      - name: Arch package (PKGBUILD)
+        shell: bash
+        run: |
+          DEB=$(ls dist/*.deb)
+          mkdir -p pkg && cp "$DEB" pkg/
+          scripts/make-pkgbuild.sh "$DEB" "$(basename "$DEB")" > pkg/PKGBUILD
+          # makepkg runs as a normal user and cannot install dependencies itself.
+          pacman -S --noconfirm --needed $(bash -c 'source pkg/PKGBUILD && echo "${depends[@]}"')
+          useradd -m builder && chown -R builder pkg
+          su builder -c "cd pkg && makepkg --noconfirm"
+          pacman -U --noconfirm pkg/appmenu-bin-*.pkg.tar.zst
+          pacman -Ql appmenu-bin
+          for f in /usr/bin/appmenu /usr/bin/appmenu-cli /usr/share/applications/appmenu.desktop \
+            /usr/share/icons/hicolor/256x256/apps/appmenu.png; do
+            test -f "$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          report=$(appmenu --check) || { echo "$report"; exit 1; }
+          echo "$report"
+          grep -qx "ok    appmenu-cli  /usr/bin/appmenu-cli" <<<"$report"
+          pacman -R --noconfirm appmenu-bin
+          test ! -e /usr/bin/appmenu
       - uses: actions/upload-artifact@v7
         if: always()
         with:
