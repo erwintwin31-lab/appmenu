@@ -71,6 +71,11 @@ is gone; everything it could do moved over.
 - Ten fixes from a code review: hangs, time limits, search races, performance.
 - Late category answers are dropped instead of showing the wrong category.
 - Time-limit and cancel messages are translated.
+- Run files checks the content, not only the name: a script named `.AppImage`
+  is shown and run as a script, with its first lines and warnings. Installers
+  (`.run`) and scripts over 2 MiB are checked too. Files that other users can
+  change, paths that are not valid UTF-8 and `.py`/`.pl` files without `#!`
+  are not started.
 
 ### Browser demo
 
