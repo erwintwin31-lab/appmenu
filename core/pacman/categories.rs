@@ -4,10 +4,11 @@
 //! Repo packages get theirs from the Arch AppStream catalog (`archlinux-appstream-data`,
 //! the same data KDE Discover and GNOME Software use). Without that catalog a small,
 //! hand-checked table maps well-known pacman groups. AUR packages are matched by keyword.
+use crate::flatpak::runner;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 /// The freedesktop main categories, in the order of the store chips.
 pub const MAIN: [&str; 10] = [
@@ -140,8 +141,18 @@ fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
     Some(s[a..b].trim())
 }
 
+/// The first `max` bytes of `s`, shortened to the last whole character so a
+/// multi-byte character at the edge never splits (slicing there would panic).
+fn head(s: &str, max: usize) -> &str {
+    let mut end = s.len().min(max);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 fn origin(xml: &str) -> String {
-    let head = &xml[..xml.len().min(4096)];
+    let head = head(xml, 4096);
     head.find("<components")
         .and_then(|i| between(&head[i..], "origin=\"", "\""))
         .unwrap_or("")
@@ -243,24 +254,35 @@ pub fn appstream_files() -> Vec<PathBuf> {
 }
 
 const MAX_XML: usize = 256 << 20;
+/// gzip is part of every Arch base system; only these absolute paths are used,
+/// never a lookup through `PATH`.
+const GZIP: [&str; 2] = ["/usr/bin/gzip", "/bin/gzip"];
+const GZIP_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn gzip_path() -> Option<PathBuf> {
+    GZIP.iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+        .map(Path::to_path_buf)
+}
 
 fn read_catalog(path: &Path) -> Option<String> {
-    let bytes = if path.extension().is_some_and(|e| e == "gz") {
-        // gzip is part of every Arch base system; fixed arguments, no shell.
-        let out = Command::new("gzip")
-            .arg("-dc")
-            .arg("--")
-            .arg(path)
-            .output()
-            .ok()?;
-        if !out.status.success() {
+    let xml = if path.extension().is_some_and(|e| e == "gz") {
+        // Fixed arguments, no shell, cleared environment and a time limit (shared runner).
+        let args = vec![
+            "-dc".to_string(),
+            "--".to_string(),
+            path.to_str()?.to_string(),
+        ];
+        let out = runner::run_program(&gzip_path()?, &args, GZIP_TIMEOUT, MAX_XML + 1).ok()?;
+        if out.status != Some(0) {
             return None;
         }
         out.stdout
     } else {
-        std::fs::read(path).ok()?
+        String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned()
     };
-    (bytes.len() <= MAX_XML).then(|| String::from_utf8_lossy(&bytes).into_owned())
+    (xml.len() <= MAX_XML).then_some(xml)
 }
 
 /// The whole catalog of this system; empty without `archlinux-appstream-data`.
@@ -352,6 +374,45 @@ mod tests {
             from_tags(&["kde-games".into()], &["music".into(), "game".into()]),
             vec!["AudioVideo", "Game"]
         );
+    }
+
+    #[test]
+    fn origin_cut_never_splits_a_character() {
+        // "ä" is two bytes; put its second byte exactly at the 4096-byte cut.
+        let xml = format!(
+            "<components origin=\"extra\">{}ä rest",
+            "x".repeat(4095 - "<components origin=\"extra\">".len())
+        );
+        assert!(!xml.is_char_boundary(4096));
+        assert_eq!(origin(&xml), "extra");
+        assert_eq!(head("aä", 2), "a");
+        assert_eq!(head("aä", 3), "aä");
+        assert_eq!(head("abc", 10), "abc");
+        assert_eq!(origin(&"ä".repeat(3000)), "");
+    }
+
+    #[test]
+    fn gzip_runs_from_an_absolute_path_with_the_runner() {
+        assert!(GZIP.iter().all(|p| Path::new(p).is_absolute()));
+        let Some(gzip) = gzip_path() else {
+            return;
+        };
+        assert!(gzip.is_absolute());
+        let dir = std::env::temp_dir().join(format!("appmenu-cat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let xml = dir.join("extra.xml");
+        std::fs::write(&xml, XML).unwrap();
+        let packed = std::process::Command::new(&gzip)
+            .args(["-kf", "--"])
+            .arg(&xml)
+            .status()
+            .unwrap();
+        assert!(packed.success());
+        let unpacked = read_catalog(&dir.join("extra.xml.gz")).expect("gzip catalog");
+        assert_eq!(unpacked, XML);
+        assert_eq!(read_catalog(&xml).as_deref(), Some(XML));
+        assert!(read_catalog(&dir.join("missing.xml.gz")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

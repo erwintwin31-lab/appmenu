@@ -29,15 +29,8 @@ fn pacman(tools: &Tools, q: &Query<'_>, ctx: &Context) -> Result<String> {
     let out =
         runner::run_program(tools.pacman().map_err(err)?, &args, ctx.timeout, CAP).map_err(err)?;
     ctx.check()?;
-    match out.status {
-        Some(0) => Ok(out.stdout),
-        Some(1) if out.stdout.trim().is_empty() => Ok(String::new()),
-        code => Err(Failure::error(format!(
-            "pacman meldete einen Fehler (Code {}). {}",
-            code.map_or_else(|| "-".into(), |c| c.to_string()),
-            out.stderr.chars().take(300).collect::<String>().trim()
-        ))),
-    }
+    // A failed query is an error, never "nothing found" or "up to date".
+    exec::query_output(out.status, &out.stdout, &out.stderr).map_err(err)
 }
 
 fn set(out: &str) -> HashSet<String> {
@@ -91,9 +84,12 @@ pub fn search(query: &str, with_aur: bool, ctx: &Context) -> Result<Value> {
 
 /// Finds a repo package by name (`gimp` or `extra/gimp`).
 fn repo_info(t: &Tools, name: &str, ctx: &Context) -> Result<Value> {
-    let (repo, name) = name
-        .split_once('/')
-        .map_or((None, name), |(r, n)| (Some(r), n));
+    let (repo, name) = parse::split_target(name).ok_or_else(|| {
+        Failure::error(format!(
+            "Ungültiger Paketname: {}",
+            name.chars().take(60).collect::<String>()
+        ))
+    })?;
     let out = pacman(t, &Query::Info(&[name.to_string()]), ctx)?;
     let blocks = parse::parse_info(&out);
     let block = blocks
@@ -264,7 +260,10 @@ pub fn detail_text(v: &Value, show_pkgbuild: bool) -> String {
             }
         ));
         let notes = list("notes");
-        lines.push(if notes.is_empty() {
+        let pkgbuild_error = s("pkgbuildError");
+        lines.push(if !pkgbuild_error.is_empty() {
+            format!("PKGBUILD nicht geprüft: {pkgbuild_error}")
+        } else if notes.is_empty() {
             "PKGBUILD-Prüfung: keine auffälligen Muster gefunden (ersetzt kein eigenes Lesen)."
                 .into()
         } else {
@@ -273,7 +272,16 @@ pub fn detail_text(v: &Value, show_pkgbuild: bool) -> String {
         if v["helper"].is_null() {
             lines.push("Kein AUR-Helfer (paru/yay) gefunden; Installation nicht möglich.".into());
         }
-        if show_pkgbuild {
+        if show_pkgbuild && !pkgbuild_error.is_empty() {
+            lines.push(format!(
+                "PKGBUILD lesen: {}",
+                if s("aurPage").is_empty() {
+                    "AUR-Seite".to_string()
+                } else {
+                    s("aurPage")
+                }
+            ));
+        } else if show_pkgbuild {
             lines.push(String::new());
             lines.push("----- PKGBUILD -----".into());
             lines.push(s("pkgbuild"));
@@ -333,6 +341,12 @@ pub fn install(
 ) -> Result<Value> {
     refuse_root()?;
     let t = tools()?;
+    // Validates every target first; `repo/name` keeps its repository for pacman.
+    let targets = if is_aur {
+        Vec::new()
+    } else {
+        exec::repo_targets(names).map_err(err)?
+    };
     let mut plan = Vec::new();
     for n in names {
         plan.push(if is_aur {
@@ -345,6 +359,9 @@ pub fn install(
         .iter()
         .filter_map(|v| v["name"].as_str().map(str::to_string))
         .collect();
+    // Same guard for repo and AUR installs: paru/yay install repo dependencies
+    // too, so pending updates would make an AUR build a partial upgrade as well.
+    install_guard(exec::db_locked(), &pacman(&t, &Query::Pending, ctx)?)?;
     if is_aur {
         let argv = exec::aur_install_argv(&t, &names, true).map_err(err)?;
         if dry_run {
@@ -359,14 +376,6 @@ pub fn install(
         run_visible(&argv[0], &argv[1..], ctx)?;
         return Ok(json!({ "message": "AUR-Installation abgeschlossen." }));
     }
-    if exec::db_locked() {
-        return Err(Failure::error(
-            "Ein anderer Paketvorgang läuft gerade (pacman-Sperre). Bitte warten.",
-        ));
-    }
-    if !pacman(&t, &Query::Pending, ctx)?.trim().is_empty() {
-        return Err(Failure::error("Dein System hat ausstehende Updates. Bitte zuerst `appmenu-cli pkg upgrade` ausführen, sonst droht ein Teil-Update."));
-    }
     // In a terminal sudo is the natural prompt; pkexec is used by the desktop app.
     let pacman_path = t.pacman().map_err(err)?.to_string_lossy().into_owned();
     let sudo = t
@@ -379,7 +388,7 @@ pub fn install(
         args.push("--noconfirm".into());
     }
     args.push("--".into());
-    args.extend(names.iter().cloned());
+    args.extend(targets);
     if dry_run {
         return Ok(
             json!({ "dry_run": true, "source": "repo", "plan": plan, "program": sudo, "arguments": args }),
@@ -391,6 +400,21 @@ pub fn install(
     confirm("Diese Systempakete mit pacman installieren? pacman zeigt danach die Abhängigkeiten und fragt dein sudo-Passwort ab.", yes, ctx)?;
     run_visible(&sudo.to_string_lossy(), &args, ctx)?;
     Ok(json!({ "message": "Installation abgeschlossen." }))
+}
+
+/// Refuses an install while pacman holds its lock or the system has pending
+/// updates (`pacman -Qu` output): installing single packages then would be a
+/// partial upgrade, which Arch does not support.
+fn install_guard(locked: bool, pending: &str) -> Result<()> {
+    if locked {
+        return Err(Failure::error(
+            "Ein anderer Paketvorgang läuft gerade (pacman-Sperre). Bitte warten.",
+        ));
+    }
+    if !pending.trim().is_empty() {
+        return Err(Failure::error("Dein System hat ausstehende Updates. Bitte zuerst `appmenu-cli pkg upgrade` ausführen, sonst droht ein Teil-Update."));
+    }
+    Ok(())
 }
 
 pub fn remove(name: &str, yes: bool, ctx: &Context) -> Result<Value> {
@@ -522,4 +546,39 @@ pub fn launch(name: &str, ctx: &Context) -> Result<Value> {
     let (program, args) = exec::launch_args(&t, first).map_err(err)?;
     runner::spawn_program_detached(&program, &args).map_err(err)?;
     Ok(json!({ "message": format!("{first} wurde gestartet.") }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installs_are_refused_while_locked_or_with_pending_updates() {
+        assert!(install_guard(false, "").is_ok());
+        assert!(install_guard(false, "  \n").is_ok());
+        assert!(install_guard(true, "").is_err());
+        let partial = install_guard(false, "gimp 3.2.7-1 -> 3.2.8-2\n").unwrap_err();
+        assert!(partial.message.contains("Teil-Update"));
+    }
+
+    #[test]
+    fn pkgbuild_errors_are_shown_instead_of_an_empty_pkgbuild() {
+        let v = json!({
+            "name": "big", "version": "1-1", "source": "aur", "helper": "paru",
+            "notes": [], "aurPage": "https://aur.archlinux.org/packages/big",
+            "pkgbuildError": "Das PKGBUILD ist größer als 256 KiB und wird nicht gekürzt angezeigt.",
+        });
+        let text = detail_text(&v, true);
+        assert!(text.contains("PKGBUILD nicht geprüft: Das PKGBUILD ist größer"));
+        assert!(!text.contains("keine auffälligen Muster"));
+        assert!(!text.contains("----- PKGBUILD -----"));
+        assert!(text.contains("PKGBUILD lesen: https://aur.archlinux.org/packages/big"));
+        let ok = json!({
+            "name": "small", "source": "aur", "helper": "paru", "notes": [],
+            "pkgbuild": "pkgname=small",
+        });
+        let text = detail_text(&ok, true);
+        assert!(text.contains("----- PKGBUILD -----\npkgname=small"));
+        assert!(text.contains("keine auffälligen Muster"));
+    }
 }

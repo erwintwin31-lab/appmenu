@@ -28,6 +28,13 @@ mod linux_pkg;
 /// Shared main categories (Flathub, repos via AppStream, AUR keywords) for the native app.
 #[cfg(target_os = "linux")]
 pub use pacman::categories;
+/// pacman rules shared with the native app: protected system packages and how a
+/// read-only query result is read (errors stay errors).
+#[cfg(target_os = "linux")]
+pub mod pkg_rules {
+    pub use crate::pacman::exec::{query_output, Tools};
+    pub use crate::pacman::parse::is_protected;
+}
 /// Windows store: WinGet, Scoop and optional Chocolatey (parsers on every platform).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod windows_store;
