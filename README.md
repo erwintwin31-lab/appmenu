@@ -111,16 +111,16 @@ Appmenu started as a Tauri app with a web interface. The native app replaced it;
 Added automatically after each pull request is merged into `main`.
 
 <!-- recent-updates:start -->
+- pacman/AUR review fixes: no cut PKGBUILDs, no partial upgrades, errors stay errors (#274, `fix/pacman-aur-review`)
+- CLI: stop programs on Ctrl+C, exit codes 124/130/1 as documented, clean --json stdout, report unreac (#272, `fix/cli-behaviour-review`)
+- Run files: decide the type from the content, check installers and large scripts, refuse odd paths an (#270, `fix/run-files-security`)
+- Release flow fixes from review: promotion candidate, PKGBUILD debug package, re-runs (#268, `fix/release-flow-review`)
+- CI failure report: show the lines before the first error, in English (#265, `ci/failure-report-context`)
+- Arch Linux package: PKGBUILD (appmenu-bin) with every release (#263, `feat/arch-pkgbuild`)
 - docs: translate remaining German texts in README updates and the issue-link workflow (#260, `docs/english-leftovers`)
 - Start test on Arch Linux as well (the base of CachyOS) (#258, `ci/arch-start-test`)
 - Version 0.2.0 and a CHANGELOG for the release notes (#256, `release/0.2.0`)
 - Start packages before a release: appmenu --check and a start test in CI (#254, `feat/package-start-test`)
-- Demo preview: "Rights & policies" page, KDE glass note, updated texts (#252, `feat/demo-rights`)
-- Native: "Rights & policies" page, "Local files" opens the file check, scrolling sidebar (#250, `feat/native-rights`)
-- Native: real KDE glass with KWin blur behind the window (#248, `feat/kde-glass`)
-- Web interface removed: the native Rust app is the only app (#242, `feat/native-only`)
-- Native beta: screenshots, AUR confirmation, Flathub install check, "Open {App}" (#228, `feat/native-screenshots`)
-- README updates: entries via a bot PR instead of a push to main (#194, `fix/readme-updates-pr`)
 <!-- recent-updates:end -->
 
 ## Roadmap
