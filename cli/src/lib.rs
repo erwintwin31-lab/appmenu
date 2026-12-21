@@ -246,6 +246,19 @@ pub enum AiAction {
     /// Fortschritt auf stderr; Strg+C bricht ab, Ollama setzt beim nächsten Mal fort.
     Pull { model: String },
 }
+/// Ctrl+C: stops running programs too (they are killed instead of waited for).
+pub fn request_cancel() {
+    #[cfg(target_os = "linux")]
+    lines::CANCEL.store(true, Ordering::Release);
+}
+/// Exit code for a failure: 124 for a time limit, 130 after Ctrl+C.
+pub fn exit_code(e: &Failure, cancelled: bool) -> u8 {
+    if e.code != 1 { e.code } else if cancelled { 130 } else if e.message.contains("Zeitlimit überschritten") { 124 } else { 1 }
+}
+/// A result that reports a failed step (`"ok": false`, also in `results`).
+pub fn reported_failure(v: &Value) -> bool {
+    v.get("ok") == Some(&Value::Bool(false)) || v.get("results").and_then(Value::as_array).is_some_and(|r| r.iter().any(|x| x.get("ok") == Some(&Value::Bool(false))))
+}
 pub fn terminal_text(s: &str) -> String {
     s.chars().filter(|c| (!c.is_control() || matches!(c,'\n'|'\t')) && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{200e}'|'\u{200f}')).collect()
 }
@@ -415,14 +428,14 @@ fn information(ctx: &Context) -> Result<Value> {
     let version = if cfg!(windows) { winget(&strings(&["--version"]), ctx, false).ok().filter(|r| r.status.success()).map(|r| terminal_text(r.stdout.trim())) } else { None };
     ctx.check()?;
     let normal = safety::execution_allowed(safety::elevation());
-    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"wingetVersion":version,"store":windows_store::ops::status(),"capabilities":{"search":version.is_some(),"browse":version.is_some(),"updates":version.is_some(),"install_user":cfg!(windows)&&normal&&version.is_some(),"open_exe":cfg!(windows)&&normal,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Keine Rechteerhöhung oder Richtlinienumgehung.","Linux: keine Paketinstallation oder EXE-Ausführung.","Keine Sandbox oder Schadsoftwareprüfung."]}))
+    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"wingetVersion":version,"store":windows_store::ops::status(),"capabilities":{"search":version.is_some(),"browse":version.is_some(),"updates":version.is_some(),"install_user":cfg!(windows)&&normal&&version.is_some(),"open_exe":cfg!(windows)&&normal,"open_msi":false,"scripts":true,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Keine Rechteerhöhung oder Richtlinienumgehung.","Linux: keine Paketinstallation oder EXE-Ausführung.","Keine Sandbox oder Schadsoftwareprüfung."]}))
 }
 #[cfg(target_os = "linux")]
 fn information(ctx: &Context) -> Result<Value> {
     ctx.check()?;
     let store = linux_store::status(ctx);
     let ready = store["flatpak"] == true && store["flathub"] == true;
-    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"root":safety::running_as_root(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":false,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
+    Ok(json!({"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION"),"elevation":safety::elevation(),"root":safety::running_as_root(),"flatpak":store,"capabilities":{"browse":true,"search":true,"detail":true,"install_user":ready,"list":store["flatpak"],"updates":ready,"launch":store["flatpak"],"remove":store["flatpak"],"open_exe":false,"open_msi":false,"scripts":true,"scan":true,"hash":true,"file_info":true,"ai_local":true},"notes":["Linux: Apps von Flathub, nur für dein Benutzerkonto (flatpak --user), nie mit sudo.","Keine Rechteerhöhung oder beliebigen Shell-Befehle.","Keine Sandbox- oder Schadsoftwareprüfung; das Risiko beruht auf den Flatpak-Berechtigungen."]}))
 }
 fn validate_query(q: &str) -> Result<&str> {
     let q = q.trim();
@@ -500,6 +513,8 @@ fn linux_install(args: &Install, ctx: &Context) -> Result<Value> {
 }
 fn resolved_file(p: &Path) -> Result<PathBuf> {
     let p = std::fs::canonicalize(p).map_err(io_error)?;
+    // Files there can block forever when read (for example /proc/kmsg).
+    if ["/proc", "/sys", "/dev"].iter().any(|d| p.starts_with(d)) { return Err(Failure::usage("Dateien aus /proc, /sys und /dev werden nicht gelesen.")); }
     if !std::fs::metadata(&p).map_err(io_error)?.is_file() { return Err(Failure::usage("Keine reguläre Datei.")); }
     Ok(p)
 }
@@ -574,7 +589,8 @@ fn start_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
     if let Some(i) = argv.iter().position(|a| a == "/K") { argv[i] = "/C".into(); }
     argv.retain(|a| a != "-NoExit");
     let (program, args) = argv.split_first().ok_or_else(|| Failure::error("Leerer Befehl."))?;
-    let status = Command::new(program).args(args).current_dir(info.path.parent().unwrap_or(Path::new("."))).status().map_err(|e| Failure::error(format!("Konnte nicht gestartet werden: {e}")))?;
+    // The script writes to stderr: stdout stays reserved for the result (`--json`).
+    let status = Command::new(program).args(args).current_dir(info.path.parent().unwrap_or(Path::new("."))).stdout(Stdio::from(io::stderr())).status().map_err(|e| Failure::error(format!("Konnte nicht gestartet werden: {e}")))?;
     Ok(json!({"file": info.to_value(), "madeExecutable": made, "started": true, "exitCode": status.code(), "ok": status.success()}))
 }
 fn file_info(path: &Path) -> Result<Value> {
@@ -641,7 +657,7 @@ fn open_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
     let mut child = Command::new(&p).current_dir(p.parent().ok_or_else(|| Failure::usage("Ordner fehlt."))?).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| match e.raw_os_error() { Some(740) => Failure::error("Programm verlangt Adminrechte; keine Rechteerhöhung."), Some(1260) => Failure::error("Geräterichtlinie blockiert den Start; keine Umgehung."), _ => io_error(e) })?;
     let pid = child.id();
     std::thread::spawn(move || { let _ = child.wait(); });
-    Ok(json!({"started":true,"path":p,"pid":pid,"warning":"Start angenommen; weder Sicherheit noch erfolgreiche Installation nachgewiesen."}))
+    Ok(json!({"started":true,"path":p.to_string_lossy(),"pid":pid,"warning":"Start angenommen; weder Sicherheit noch erfolgreiche Installation nachgewiesen."}))
 }
 fn bounded_text(path: &Path) -> Result<String> {
     let mut s = String::new();
@@ -956,6 +972,30 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exit_codes_follow_the_help_text() {
+        let f = |code, m: &str| Failure { code, message: m.into() };
+        assert_eq!(exit_code(&f(1, "Zeitlimit überschritten."), false), 124);
+        assert_eq!(exit_code(&f(1, "Abgebrochen."), true), 130);
+        assert_eq!(exit_code(&f(1, "kaputt"), false), 1);
+        assert_eq!(exit_code(&f(2, "Aufruf"), true), 2);
+        assert!(reported_failure(&json!({"ok": false})));
+        assert!(reported_failure(&json!({"results": [{"ok": true}, {"ok": false}]})));
+        assert!(!reported_failure(&json!({"results": [{"ok": true}], "items": []})));
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cancelled_program_is_stopped() {
+        let _serial = lines::PROGRAM_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let started = Instant::now();
+        let t = std::thread::spawn(|| flatpak::runner::run_program(Path::new("/bin/sleep"), &["5".into()], Duration::from_secs(30), 100));
+        std::thread::sleep(Duration::from_millis(300));
+        lines::CANCEL.store(true, Ordering::Release);
+        let r = t.join().unwrap();
+        lines::CANCEL.store(false, Ordering::Release);
+        assert_eq!(r.err().as_deref(), Some("Abgebrochen."));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
     #[cfg(unix)]
     fn ctx(secs: u64) -> Context { Context { cancel: Arc::new(AtomicBool::new(false)), timeout: Duration::from_secs(secs) } }
     #[test]

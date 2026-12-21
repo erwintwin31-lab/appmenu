@@ -164,7 +164,13 @@ pub fn search(query: &str, ctx: &Context) -> Result<Value> {
                 .iter()
                 .map(parse::SearchItem::to_json)
                 .collect();
-            Ok(json!({ "items": list, "source": "flatpak-local" }))
+            // An empty local catalog must not look like "nothing found on Flathub".
+            if list.is_empty() {
+                return Err(Failure::error(format!(
+                    "Flathub ist nicht erreichbar ({api}). Der lokale Katalog hat keine Treffer."
+                )));
+            }
+            Ok(json!({ "items": list, "source": "flatpak-local", "warning": format!("Flathub nicht erreichbar ({api}); Treffer aus dem lokalen Katalog.") }))
         }
     }
 }

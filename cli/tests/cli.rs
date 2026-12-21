@@ -132,3 +132,28 @@ fn windows_store_list_returns_json() {
     assert!(value.is_object());
     assert_eq!(result.status.success(), value["ok"] != false);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn files_that_can_block_are_refused_and_script_output_stays_off_stdout() {
+    let r = cli().args(["--json", "hash", "/proc/self/status"]).output().unwrap();
+    assert_eq!(r.status.code(), Some(2));
+    let dir = temporary_directory();
+    let script = dir.join("say.sh");
+    std::fs::write(&script, "#!/bin/sh\necho from-script\nexit 3\n").unwrap();
+    let r = cli()
+        .args(["--json", "start", "--yes"])
+        .arg(&script)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&r.stderr);
+    let value: Value = serde_json::from_slice(&r.stdout).unwrap();
+    if value["error"]["message"].as_str().unwrap_or("").contains("root") {
+        return; // Containers may run tests as root: starting is refused there.
+    }
+    assert_eq!(value["exitCode"], 3);
+    assert!(stderr.contains("from-script"));
+    assert_eq!(r.status.code(), Some(1));
+}
