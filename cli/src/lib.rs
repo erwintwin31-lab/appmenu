@@ -527,7 +527,7 @@ fn scan(dir: Option<&Path>, limit: u16) -> Result<Value> {
             let kind = extension(&path);
             if !matches!(kind.as_str(), "exe" | "msi") { continue; }
             let m = e.metadata().map_err(io_error)?;
-            files.push((m.modified().unwrap_or(SystemTime::UNIX_EPOCH),json!({"path":path,"name":e.file_name().to_string_lossy(),"kind":kind,"size":m.len()})));
+            files.push((m.modified().unwrap_or(SystemTime::UNIX_EPOCH),json!({"path":path.to_string_lossy(),"name":e.file_name().to_string_lossy(),"kind":kind,"size":m.len()})));
             if files.len() > limit as usize { files.sort_by_key(|x| std::cmp::Reverse(x.0)); files.truncate(limit as usize); }
         }
     }
@@ -540,7 +540,10 @@ pub fn run_warning_text(key: &str) -> &'static str {
         "sudo" => "Das Skript verlangt Administratorrechte (sudo/pkexec).",
         "pipeShell" => "Das Skript lädt Code aus dem Internet und führt ihn sofort aus.",
         "deleteRoot" => "Das Skript enthält Befehle, die das System oder deine Daten löschen können.",
-        "worldWritable" => "Jeder Benutzer kann diese Datei verändern.",
+        "worldWritable" => "Jeder Benutzer kann diese Datei verändern. Appmenu startet sie nicht.",
+        "othersCanChange" => "Andere Benutzer können diese Datei oder ihren Ordner verändern. Appmenu startet sie nicht: Verschiebe sie in einen eigenen Ordner.",
+        "largeScript" => "Das Skript ist größer als 2 MiB: Nur die ersten 2 MiB wurden auf riskante Befehle geprüft.",
+        "needsShebang" => "Keine Interpreterzeile (#!): Appmenu rät nicht, welches Programm dieses Skript ausführt, und startet es nicht.",
         "tempDir" => "Die Datei liegt in einem temporären Ordner.",
         "noShebang" => "Keine Interpreterzeile (#!); das Skript läuft mit der Shell.",
         "downloaded" => "Windows markiert die Datei als aus dem Internet geladen.",
@@ -552,7 +555,7 @@ pub fn run_warning_text(key: &str) -> &'static str {
 fn start_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
     launcher::require_user().map_err(Failure::error)?;
     let info = launcher::inspect(path).map_err(Failure::error)?;
-    if !info.kind.supported() { return Err(Failure::error(run_warning_text("unsupported"))); }
+    if !info.kind.supported() { return Err(Failure::error(run_warning_text(if info.warnings.contains(&"needsShebang") { "needsShebang" } else { "unsupported" }))); }
     eprintln!("Datei:    {}\nTyp:      {}\nGröße:    {} Bytes\nSHA-256:  {}", terminal_text(&info.path.display().to_string()), info.kind.key(), info.size, info.sha256);
     if let Some(s) = &info.shebang { eprintln!("Interpreter: {}", terminal_text(s)); }
     for w in &info.warnings { eprintln!("Warnung:  {}", run_warning_text(w)); }
@@ -570,7 +573,6 @@ fn start_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
     let mut argv = plan.argv.clone();
     if let Some(i) = argv.iter().position(|a| a == "/K") { argv[i] = "/C".into(); }
     argv.retain(|a| a != "-NoExit");
-    if info.kind == launcher::Kind::Script && info.shebang.is_none() { argv.insert(0, "/bin/sh".into()); }
     let (program, args) = argv.split_first().ok_or_else(|| Failure::error("Leerer Befehl."))?;
     let status = Command::new(program).args(args).current_dir(info.path.parent().unwrap_or(Path::new("."))).status().map_err(|e| Failure::error(format!("Konnte nicht gestartet werden: {e}")))?;
     Ok(json!({"file": info.to_value(), "madeExecutable": made, "started": true, "exitCode": status.code(), "ok": status.success()}))
@@ -590,7 +592,7 @@ fn file_info(path: &Path) -> Result<Value> {
     let motw = { let mut ads = p.as_os_str().to_os_string(); ads.push(":Zone.Identifier"); std::fs::File::open(PathBuf::from(ads)).is_ok() };
     #[cfg(not(windows))]
     let motw = false;
-    Ok(json!({"path":p,"name":name,"kind":kind,"size":std::fs::metadata(&p).map_err(io_error)?.len(),"warnings":warnings,"motw":motw,"can_open":cfg!(windows)&&kind=="exe"&&safety::execution_allowed(safety::elevation()),"malware_checked":false,"signature_checked":false,"reason":"Nur EXE unter Windows, nach Zustimmung und mit nicht erhöhten Prozessrechten. Keine Sandbox. MSI/Skripte bleiben gesperrt."}))
+    Ok(json!({"path":p.to_string_lossy(),"name":name,"kind":kind,"size":std::fs::metadata(&p).map_err(io_error)?.len(),"warnings":warnings,"motw":motw,"can_open":cfg!(windows)&&kind=="exe"&&safety::execution_allowed(safety::elevation()),"malware_checked":false,"signature_checked":false,"reason":"Nur EXE unter Windows, nach Zustimmung und mit nicht erhöhten Prozessrechten. Keine Sandbox. MSI/Skripte bleiben gesperrt."}))
 }
 fn digest(mut reader: impl Read, ctx: &Context) -> Result<String> {
     let mut h = Sha256::new(); let mut buf = [0; 65536];
@@ -623,7 +625,7 @@ fn hash_file(path: &Path, ctx: &Context) -> Result<Value> {
         return Ok(json!({"path":"-","sha256":hash_stdin(ctx)?}));
     }
     let p = resolved_file(path)?;
-    Ok(json!({"path":p,"sha256":digest(std::fs::File::open(&p).map_err(io_error)?,ctx)?}))
+    Ok(json!({"path":p.to_string_lossy(),"sha256":digest(std::fs::File::open(&p).map_err(io_error)?,ctx)?}))
 }
 fn open_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
     if !cfg!(windows) { return Err(Failure::error("EXE-Start nur unter Windows. Keine Wine-/Shell-Ausführung.")); }
