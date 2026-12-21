@@ -38,8 +38,10 @@ ln -s usr/bin/appmenu "$DIR/AppRun"
 TOOL=${APPIMAGETOOL:-}
 if [ -z "$TOOL" ]; then
   TOOL="$WORK/appimagetool"
+  # A fixed release with a known checksum, not the moving "continuous" build.
   curl -fsSL -o "$TOOL" \
-    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+    https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+  echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $TOOL" | sha256sum -c --quiet
   chmod +x "$TOOL"
 fi
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$DIR" \

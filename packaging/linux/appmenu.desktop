@@ -10,6 +10,6 @@ Comment[fr]=Trouver et installer des apps depuis Flathub, les dépôts et l’AU
 Exec=appmenu
 Icon=appmenu
 Terminal=false
-Categories=System;PackageManager;Utility;
+Categories=System;PackageManager;
 Keywords=store;flatpak;flathub;pacman;aur;install;
 StartupWMClass=appmenu

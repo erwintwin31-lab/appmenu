@@ -4,8 +4,8 @@
 #   <source>: where makepkg gets the .deb, a release download URL, or the
 #             file name of a .deb next to the PKGBUILD (for local tests)
 set -euo pipefail
+DEB=$(realpath "$1")
 cd "$(dirname "$0")/.."
-DEB=$1
 SOURCE=$2
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' native/Cargo.toml | head -n1)
 case "$(basename "$DEB")" in

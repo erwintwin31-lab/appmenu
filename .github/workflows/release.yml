@@ -10,11 +10,15 @@ jobs:
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
     steps:
+      - uses: actions/checkout@v7
       - id: create
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          # The packages carry the version of native/Cargo.toml; it must match the tag.
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' native/Cargo.toml | head -n1)
+          [ "${TAG#v}" = "$VERSION" ] || { echo "::error::Tag $TAG does not match version $VERSION in native/Cargo.toml"; exit 1; }
           ID=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
             -f tag_name="$TAG" -f name="Appmenu ${TAG}" \
             -f body="Release build for Linux (AppImage, deb) and Windows (setup, portable exe). Checksums: SHA256SUMS.txt" \

@@ -75,14 +75,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ID: ${{ inputs.release_id }}
         run: |
+          # A re-run of failed jobs reuses the release id of the first run; that
+          # draft is gone once the first run cleaned up after its failure.
+          TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${ID}" --jq .tag_name) || {
+            echo "::error::Release ${ID} no longer exists. Start a new run instead of re-running failed jobs."
+            exit 1
+          }
           if [ "$RUNNER_OS" = "Linux" ]; then
             # The Arch PKGBUILD downloads the .deb of this very release.
-            TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${ID}" --jq .tag_name)
             DEB=$(ls dist/*.deb)
             scripts/make-pkgbuild.sh "$DEB" \
               "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$DEB")" > dist/PKGBUILD
           fi
           for f in dist/*; do
+            # A re-run replaces what an earlier attempt already attached.
+            OLD=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${ID}/assets?per_page=100" \
+              --jq ".[] | select(.name == \"$(basename "$f")\") | .id")
+            [ -z "$OLD" ] || gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${OLD}"
             gh api --method POST -H "Content-Type: application/octet-stream" \
               "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${ID}/assets?name=$(basename "$f")" \
               --input "$f" --jq .name
@@ -119,7 +128,9 @@ jobs:
           pacman -S --noconfirm --needed $(bash -c 'source pkg/PKGBUILD && echo "${depends[@]}"')
           useradd -m builder && chown -R builder pkg
           su builder -c "cd pkg && makepkg --noconfirm"
-          pacman -U --noconfirm pkg/appmenu-bin-*.pkg.tar.zst
+          ls pkg/*.pkg.tar.zst
+          [ "$(ls pkg/*.pkg.tar.zst | wc -l)" = 1 ] || { echo "makepkg built more than appmenu-bin" >&2; exit 1; }
+          pacman -U --noconfirm pkg/appmenu-bin-[0-9]*.pkg.tar.zst
           pacman -Ql appmenu-bin
           for f in /usr/bin/appmenu /usr/bin/appmenu-cli /usr/share/applications/appmenu.desktop \
             /usr/share/icons/hicolor/256x256/apps/appmenu.png; do
