@@ -81,6 +81,11 @@ is gone; everything it could do moved over.
   steps exit with 1. With `--json`, output of started scripts and pacman goes
   to stderr, so stdout stays one JSON document. An unreachable Flathub is
   reported instead of "nothing found".
+- pacman and AUR: a failed pacman query (locked or broken database) is an
+  error, not "nothing found" or "up to date". AUR installs get the same
+  partial-upgrade check as repo installs, and the check fails closed.
+  `repo/name` keeps its repository. A PKGBUILD over 256 KiB is refused instead
+  of shown cut off. Protected packages are checked again right before removal.
 
 ### Browser demo
 
