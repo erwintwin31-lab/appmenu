@@ -19,6 +19,8 @@ optdepends=(
 )
 provides=('appmenu')
 conflicts=('appmenu')
+# The release binaries are already stripped; no separate -debug package.
+options=('!debug' '!strip')
 source=("Appmenu_${pkgver}_amd64.deb::@SOURCE@")
 sha256sums=('@SHA256@')
 

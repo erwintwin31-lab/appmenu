@@ -78,17 +78,26 @@ jobs:
           skip() { echo "::notice::Nothing promoted: $1"; echo "Nothing promoted: $1" >> "$GITHUB_STEP_SUMMARY"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; }
           NOW=$(date -u +%s)
 
-          # id <TAB> N <TAB> created (epoch) <TAB> tag, newest first
+          # id <TAB> N <TAB> published (epoch) <TAB> tag, newest first
           gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
-            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.created_at | fromdateiso8601)\t\(.tag_name)"' \
-            | sort -t$'\t' -k2,2nr > pre.tsv
+            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.published_at | fromdateiso8601)\t\(.tag_name)"' \
+            | sort -t$'\t' -k2,2nr > all.tsv
+          # Only the newest build of each version can become that version: an older
+          # one that is already old enough must not be promoted over a newer build
+          # (a version can be released once only).
+          awk -F'\t' '{v = $4; sub(/-pre\.[0-9]+$/, "", v)} !seen[v]++' all.tsv > pre.tsv
 
           if [ -n "$TAG_IN" ]; then
-            LINE=$(awk -F'\t' -v t="$TAG_IN" '$4 == t' pre.tsv | head -n1)
+            LINE=$(awk -F'\t' -v t="$TAG_IN" '$4 == t' all.tsv | head -n1)
             [ -n "$LINE" ] || skip "$TAG_IN is not a published pre-release"
           else
-            LINE=$(awk -F'\t' -v cut=$((NOW - MIN_AGE * 86400)) '$3 <= cut' pre.tsv | head -n1)
-            [ -n "$LINE" ] || skip "no pre-release is at least $MIN_AGE days old"
+            # The newest version that has no official release yet, in its newest build.
+            LINE=""
+            while IFS=$'\t' read -r _ _ _ T; do
+              gh api "repos/${GH_REPO}/git/ref/tags/${T%-pre.*}" >/dev/null 2>&1 && continue
+              LINE=$(awk -F'\t' -v t="$T" '$4 == t' pre.tsv); break
+            done < pre.tsv
+            [ -n "$LINE" ] || skip "every version with a pre-release already has an official release"
           fi
           IFS=$'\t' read -r ID N CREATED TAG <<< "$LINE"
           AGE=$(( (NOW - CREATED) / 86400 ))
@@ -120,6 +129,7 @@ jobs:
 
   test:
     needs: [pick]
+    if: needs.pick.outputs.ok == 'true'
     strategy:
       fail-fast: true
       matrix:

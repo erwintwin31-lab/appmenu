@@ -55,9 +55,9 @@ jobs:
           if [ "$KEEP" -lt 1 ]; then echo "keep must be at least 1" >&2; exit 1; fi
           CUTOFF=$(date -u -d "-${MAX_AGE} days" +%s)
 
-          # id <TAB> pre number <TAB> created (epoch) <TAB> tag, only published pre-releases named v...-pre.N
+          # id <TAB> pre number <TAB> published (epoch) <TAB> tag, only published pre-releases named v...-pre.N
           gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.created_at | fromdateiso8601)\t\(.tag_name)"' \
+            --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | test("^v[0-9][^ ]*-pre\\.[0-9]+$")) | "\(.id)\t\(.tag_name | capture("-pre\\.(?<n>[0-9]+)$").n)\t\(.published_at | fromdateiso8601)\t\(.tag_name)"' \
             | sort -t$'\t' -k2,2nr > pre.tsv
 
           # Line 1 is the newest and always stays; later lines go when too many or too old.

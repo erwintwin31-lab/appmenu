@@ -11,6 +11,12 @@ const locked = (file, name) => read(file).match(new RegExp(`name = "${name}"\\nv
 // everything else that names the version must agree with it.
 const version = cargo('native/Cargo.toml');
 
+test('the version is plain MAJOR.MINOR.PATCH', () => {
+  // NSIS needs X.X.X(.X) and Arch pkgver allows no hyphen; pre-releases get
+  // their -pre.N suffix from the tag only.
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+});
+
 test('every place that names the version agrees', () => {
   assert.equal(cargo('cli/Cargo.toml'), version);
   assert.equal(JSON.parse(read('package.json')).version, version);
