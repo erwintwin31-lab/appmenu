@@ -306,9 +306,11 @@ pub fn detail_text(v: &Value, show_pkgbuild: bool) -> String {
 
 fn run_visible(program: &str, args: &[String], ctx: &Context) -> Result<()> {
     ctx.check()?;
+    // Output goes to stderr: stdout stays reserved for the result (`--json`).
     let status = Command::new(program)
         .args(args)
         .env("LC_ALL", "C.UTF-8")
+        .stdout(std::process::Stdio::from(std::io::stderr()))
         .status()
         .map_err(|e| Failure::error(format!("{program} konnte nicht gestartet werden: {e}")))?;
     ctx.check()?;

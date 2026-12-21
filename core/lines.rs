@@ -1,9 +1,18 @@
 //! Reading a program's output line by line, shared by the Flatpak/pacman runner
 //! (Linux) and WinGet installs (Windows).
 use std::io::Read;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+/// Set by the CLI on Ctrl+C: running programs are stopped instead of waited for.
+pub static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// Tests that run programs or set [`CANCEL`] take this lock, so a cancel test
+/// never stops another test's program.
+#[cfg(test)]
+pub static PROGRAM_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Receives one readable output line at a time.
 pub type Sink = Arc<dyn Fn(String) + Send + Sync>;

@@ -126,6 +126,11 @@ fn wait(child: &mut Child, timeout: Duration) -> Result<Option<i32>, String> {
             Ok(None) => {}
             Err(e) => return Err(format!("Prozess konnte nicht überwacht werden: {e}")),
         }
+        if crate::lines::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Abgebrochen.".into());
+        }
         if start.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
@@ -302,6 +307,9 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_grandchild_holding_the_pipe_does_not_block_the_result() {
+        let _serial = crate::lines::PROGRAM_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let start = Instant::now();
         let script = "sleep 20 & echo started".to_string();
         let out = run_program(

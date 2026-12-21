@@ -76,6 +76,11 @@ is gone; everything it could do moved over.
   (`.run`) and scripts over 2 MiB are checked too. Files that other users can
   change, paths that are not valid UTF-8 and `.py`/`.pl` files without `#!`
   are not started.
+- CLI: Ctrl+C stops a running program, time limits exit with 124 and
+  cancelling with 130, as the help says. Failed WinGet, Scoop and Chocolatey
+  steps exit with 1. With `--json`, output of started scripts and pacman goes
+  to stderr, so stdout stays one JSON document. An unreachable Flathub is
+  reported instead of "nothing found".
 
 ### Browser demo
 
