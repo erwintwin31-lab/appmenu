@@ -247,23 +247,53 @@ const ICON_HOSTS: [&str; 2] = ["https://dl.flathub.org/", "https://flathub.org/"
 const ICON_MAX: usize = 1 << 20;
 const SHOT_MAX: usize = 6 << 20;
 
-/// True when the local sync database has updates the system has not installed yet.
-/// Installing a single repo package then would be a partial upgrade, which Arch
-/// does not support. Only reads the local database (`pacman -Qu`); no network.
+/// Whether the local sync database has updates the system has not installed yet.
+/// Installing a single package (repo or AUR) then would be a partial upgrade,
+/// which Arch does not support. Only reads the local database (`pacman -Qu`); no
+/// network. Fails closed: when the check itself fails the answer is an error,
+/// never "no pending updates".
 #[cfg(target_os = "linux")]
-pub async fn pending_updates() -> bool {
+pub async fn pending_updates() -> Result<bool, String> {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
-        let out = std::process::Command::new("pacman")
-            .arg("-Qu")
-            .env("LC_ALL", "C.UTF-8")
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output();
-        let pending = out.is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty());
-        let _ = tx.send(pending);
+        let res = (|| {
+            let tools = appmenu_cli::pkg_rules::Tools::detect();
+            let out = std::process::Command::new(tools.pacman()?)
+                .args(["--color", "never", "-Qu"])
+                .env("LC_ALL", "C.UTF-8")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .map_err(|e| format!("pacman could not be started: {e}"))?;
+            pending_from(
+                out.status.code(),
+                &String::from_utf8_lossy(&out.stdout),
+                &String::from_utf8_lossy(&out.stderr),
+            )
+        })();
+        let _ = tx.send(res);
     });
-    rx.await.unwrap_or(false)
+    rx.await
+        .map_err(|_| "The check for pending updates stopped.".to_string())?
+}
+
+/// Reads `pacman -Qu`: any output means pending updates, exit 1 without an
+/// error means none, and every other result is an error.
+#[cfg(target_os = "linux")]
+pub fn pending_from(status: Option<i32>, stdout: &str, stderr: &str) -> Result<bool, String> {
+    appmenu_cli::pkg_rules::query_output(status, stdout, stderr).map(|out| !out.trim().is_empty())
+}
+
+/// System packages (kernels, base, the package manager) that Appmenu never
+/// removes. Checked right before a removal, not only through the detail page.
+#[cfg(target_os = "linux")]
+pub fn protected_pkg(name: &str) -> bool {
+    appmenu_cli::pkg_rules::is_protected(name)
+}
+
+/// pacman packages only exist on Linux; elsewhere nothing is removed.
+#[cfg(not(target_os = "linux"))]
+pub fn protected_pkg(_name: &str) -> bool {
+    true
 }
 
 /// Downloads an app icon from Flathub (HTTPS only, size limited).
@@ -470,6 +500,25 @@ mod tests {
         assert_eq!(&a[..4], ["sh", "-c", HOLD, "sh"]);
         assert_eq!(&a[4..], &argv[..]);
         assert!(!HOLD.contains("rm") && !HOLD.contains("paru"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn pending_check_fails_closed() {
+        assert_eq!(pending_from(Some(1), "", ""), Ok(false));
+        assert_eq!(pending_from(Some(0), "gimp 1 -> 2\n", ""), Ok(true));
+        assert!(pending_from(Some(1), "", "error: failed to init transaction").is_err());
+        assert!(pending_from(None, "", "").is_err());
+        assert!(pending_from(Some(127), "", "").is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn system_packages_are_protected_before_removal() {
+        for p in ["linux", "linux-cachyos", "pacman", "glibc", "sudo"] {
+            assert!(protected_pkg(p), "{p}");
+        }
+        assert!(!protected_pkg("gimp"));
     }
 
     #[test]

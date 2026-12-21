@@ -1,6 +1,6 @@
 //! Fixed argument lists for pacman, pkexec and AUR helpers. Every name is validated
 //! and passed after `--`, programs are absolute paths, and no shell is involved.
-use super::parse::{is_protected, valid_group, valid_name, valid_query};
+use super::parse::{is_protected, split_target, valid_group, valid_name, valid_query};
 use std::path::{Path, PathBuf};
 
 fn find(candidates: &[&str]) -> Option<PathBuf> {
@@ -134,6 +134,51 @@ pub fn query_args(q: &Query<'_>) -> Result<Vec<String>, String> {
     Ok(a)
 }
 
+/// True for pacman's "nothing matched" message (`error: package 'x' was not found`,
+/// `error: target not found: x`), which is no failure of pacman itself.
+fn not_found(line: &str) -> bool {
+    line.starts_with("error:")
+        && (line.contains("was not found") || line.contains("target not found"))
+}
+
+/// The result of a read-only query. pacman exits with 1 both when nothing matched
+/// (no search hit, no pending update, unknown package) and when it failed (locked or
+/// broken database, bad option). Only the first case is an empty or partial result;
+/// any other failure is an error and never reads as "nothing found" or "up to date".
+pub fn query_output(status: Option<i32>, stdout: &str, stderr: &str) -> Result<String, String> {
+    let only_not_found = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .all(not_found);
+    match status {
+        Some(0) => Ok(stdout.to_string()),
+        Some(1) if only_not_found => Ok(stdout.to_string()),
+        code => Err(format!(
+            "pacman meldete einen Fehler (Code {}). {}",
+            code.map_or_else(|| "-".into(), |c| c.to_string()),
+            stderr.chars().take(300).collect::<String>().trim()
+        )
+        .trim()
+        .to_string()),
+    }
+}
+
+/// Install targets for `pacman -S`: `name` or `repo/name`, 1 to 20, each part
+/// validated. A given repository is kept so pacman installs from exactly that one.
+pub fn repo_targets(list: &[String]) -> Result<Vec<String>, String> {
+    if list.is_empty() || list.len() > 20 {
+        return Err("Bitte 1 bis 20 Pakete angeben.".into());
+    }
+    match list.iter().find(|t| split_target(t).is_none()) {
+        Some(bad) => Err(format!(
+            "Ungültiger Paketname: {}",
+            bad.chars().take(60).collect::<String>()
+        )),
+        None => Ok(list.to_vec()),
+    }
+}
+
 /// `pkexec /usr/bin/pacman -S --needed --noconfirm -- names`: polkit asks for the
 /// admin password in its own dialog. Never `-Sy` (no partial upgrades).
 pub fn install_args(
@@ -262,6 +307,50 @@ mod tests {
         assert!(checkupdates_succeeded(Some(2)));
         assert!(!checkupdates_succeeded(Some(1)));
         assert!(!checkupdates_succeeded(None));
+    }
+
+    #[test]
+    fn query_errors_are_not_empty_results() {
+        // Nothing matched: empty result.
+        assert_eq!(query_output(Some(1), "", "").unwrap(), "");
+        assert_eq!(
+            query_output(Some(1), "", "error: package 'nope' was not found\n").unwrap(),
+            ""
+        );
+        assert_eq!(
+            query_output(Some(1), "", "error: target not found: nope").unwrap(),
+            ""
+        );
+        assert_eq!(query_output(Some(0), "gimp 1\n", "").unwrap(), "gimp 1\n");
+        // Real failures are errors, with pacman's message.
+        let locked = query_output(
+            Some(1),
+            "",
+            "error: failed to init transaction (unable to lock database)\n",
+        )
+        .unwrap_err();
+        assert!(locked.contains("Code 1") && locked.contains("unable to lock database"));
+        assert!(query_output(
+            Some(1),
+            "",
+            "warning: database file for 'core' does not exist"
+        )
+        .is_err());
+        assert!(query_output(Some(1), "", "error: invalid option").is_err());
+        assert!(query_output(Some(2), "", "").is_err());
+        assert!(query_output(None, "", "").unwrap_err().contains("Code -"));
+    }
+
+    #[test]
+    fn repo_targets_keep_the_repository() {
+        assert_eq!(
+            repo_targets(&["extra/gimp".into(), "krita".into()]).unwrap(),
+            ["extra/gimp", "krita"]
+        );
+        assert!(repo_targets(&["extra/-Syu".into()]).is_err());
+        assert!(repo_targets(&["--config/gimp".into()]).is_err());
+        assert!(repo_targets(&["a/b/c".into()]).is_err());
+        assert!(repo_targets(&[]).is_err());
     }
 
     fn tools() -> Tools {

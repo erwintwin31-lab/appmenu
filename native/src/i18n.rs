@@ -137,6 +137,8 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("act.systemUpdate", "Update system", "System aktualisieren", "Mettre à jour le système"),
     ("partial.title", "Update the system first", "Erst das System aktualisieren", "Mettez d’abord le système à jour"),
     ("partial.text", "Your system has pending updates. Installing single packages now would be a partial upgrade, which Arch does not support. Update the whole system first.", "Dein System hat ausstehende Updates. Einzelne Pakete jetzt zu installieren wäre ein Teil-Update, das Arch nicht unterstützt. Aktualisiere zuerst das ganze System.", "Des mises à jour sont en attente. Installer des paquets isolés maintenant serait une mise à jour partielle, non prise en charge par Arch. Mettez d’abord tout le système à jour."),
+    ("partial.checkFailed", "Could not check for pending system updates, so nothing was installed. {error}", "Ausstehende Systemupdates konnten nicht geprüft werden; deshalb wurde nichts installiert. {error}", "Impossible de vérifier les mises à jour système en attente ; rien n’a donc été installé. {error}"),
+    ("store.protected", "{name} is a system package (kernel, base or package management). Appmenu does not remove it.", "{name} ist ein Systempaket (Kernel, Basis oder Paketverwaltung). Appmenu entfernt es nicht.", "{name} est un paquet système (noyau, base ou gestion des paquets). Appmenu ne le supprime pas."),
     ("act.updateApps", "Update all apps", "Alle Apps aktualisieren", "Mettre à jour toutes les apps"),
     ("detail.description", "Description", "Beschreibung", "Description"),
     ("detail.permissions", "Permissions", "Berechtigungen", "Autorisations"),

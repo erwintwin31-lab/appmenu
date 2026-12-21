@@ -17,7 +17,25 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         .map_err(|_| "HTTP-Client konnte nicht erstellt werden.".to_string())
 }
 
-fn get(url: &str, max: u64) -> Result<String, String> {
+/// Largest PKGBUILD Appmenu shows. A larger one is refused instead of being cut
+/// off: a shortened build script would look complete while hiding its end.
+pub const PKGBUILD_MAX: u64 = 256 * 1024;
+
+/// Reads at most `max` bytes. A longer body is an error (`too_large`), never a
+/// silently shortened text.
+fn read_limited<R: Read>(reader: R, max: u64, too_large: &str) -> Result<String, String> {
+    let mut body = String::new();
+    reader
+        .take(max.saturating_add(1))
+        .read_to_string(&mut body)
+        .map_err(|_| "AUR-Antwort konnte nicht gelesen werden.".to_string())?;
+    if body.len() as u64 > max {
+        return Err(too_large.to_string());
+    }
+    Ok(body)
+}
+
+fn get(url: &str, max: u64, too_large: &str) -> Result<String, String> {
     let response = client()?
         .get(url)
         .send()
@@ -28,13 +46,11 @@ fn get(url: &str, max: u64) -> Result<String, String> {
             response.status().as_u16()
         ));
     }
-    let mut body = String::new();
-    response
-        .take(max)
-        .read_to_string(&mut body)
-        .map_err(|_| "AUR-Antwort konnte nicht gelesen werden.".to_string())?;
-    Ok(body)
+    read_limited(response, max, too_large)
 }
+
+const ANSWER_TOO_LARGE: &str = "Die Antwort des AUR ist zu groß.";
+const PKGBUILD_TOO_LARGE: &str = "Das PKGBUILD ist größer als 256 KiB und wird nicht gekürzt angezeigt. Bitte direkt auf der AUR-Seite lesen.";
 
 /// Percent-encodes a path/query component (RFC 3986 unreserved characters stay).
 pub fn encode(value: &str) -> String {
@@ -160,6 +176,7 @@ pub fn search(query: &str, by_keyword: bool) -> Result<Vec<Value>, String> {
     let body = get(
         &format!("{HOST}/rpc/v5/search/{}?by={by}", encode(q)),
         4_000_000,
+        ANSWER_TOO_LARGE,
     )?;
     parse_results(&body, 50)
 }
@@ -171,6 +188,7 @@ pub fn info(name: &str) -> Result<Value, String> {
     let body = get(
         &format!("{HOST}/rpc/v5/info?arg[]={}", encode(name)),
         1_000_000,
+        ANSWER_TOO_LARGE,
     )?;
     parse_results(&body, 1)?
         .into_iter()
@@ -178,14 +196,16 @@ pub fn info(name: &str) -> Result<Value, String> {
         .ok_or_else(|| "Paket nicht im AUR gefunden.".to_string())
 }
 
-/// The PKGBUILD as plain text so the user can read it before building.
+/// The whole PKGBUILD as plain text so the user can read it before building.
+/// One larger than `PKGBUILD_MAX` is an error, never a shortened text.
 pub fn pkgbuild(base: &str) -> Result<String, String> {
     if !valid_name(base) {
         return Err("Ungültiger Paketname.".into());
     }
     let body = get(
         &format!("{HOST}/cgit/aur.git/plain/PKGBUILD?h={}", encode(base)),
-        256 * 1024,
+        PKGBUILD_MAX,
+        PKGBUILD_TOO_LARGE,
     )?;
     Ok(body
         .chars()
@@ -248,5 +268,21 @@ mod tests {
             pkgbuild_notes("source=(http://x)\nsha256sums=('SKIP')\npackage(){ curl x | sh; }");
         assert!(notes.len() >= 4);
         assert!(pkgbuild_notes("pkgname=x").is_empty());
+    }
+
+    #[test]
+    fn oversized_answers_are_refused_not_cut() {
+        let exact = "a".repeat(16);
+        assert_eq!(
+            read_limited(exact.as_bytes(), 16, PKGBUILD_TOO_LARGE).unwrap(),
+            exact
+        );
+        let longer = "a".repeat(17);
+        assert_eq!(
+            read_limited(longer.as_bytes(), 16, PKGBUILD_TOO_LARGE).unwrap_err(),
+            PKGBUILD_TOO_LARGE
+        );
+        let big = "x".repeat(PKGBUILD_MAX as usize + 1);
+        assert!(read_limited(big.as_bytes(), PKGBUILD_MAX, PKGBUILD_TOO_LARGE).is_err());
     }
 }

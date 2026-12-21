@@ -293,8 +293,9 @@ pub enum Message {
     Launch(AppItem),
     Launched(String, Result<Value, String>),
     Terminal(AppItem),
-    /// Repo package, whether the system has pending updates.
-    PkgChecked(AppItem, bool),
+    /// Package to install (repo or AUR), whether the system has pending updates;
+    /// an error when that could not be checked.
+    PkgChecked(AppItem, Result<bool, String>),
     SystemUpdate,
     Installed(Vec<Result<Value, String>>),
     Updates(Vec<Result<Value, String>>),
@@ -1291,13 +1292,16 @@ impl State {
                     return self.terminal_pkg(a);
                 }
             }
-            Message::PkgChecked(a, pending) => {
-                if pending {
-                    self.open_modal(Modal::Partial);
-                } else {
-                    self.terminal(&args(&["sudo", "pacman", "-S", "--needed", "--", &a.name]));
+            Message::PkgChecked(a, pending) => match pending {
+                Ok(true) => self.open_modal(Modal::Partial),
+                // Fail closed: without a working check nothing is installed.
+                Err(e) => self.toast(self.trf("partial.checkFailed", &[("error", &e)])),
+                Ok(false) => {
+                    if let Some(cmd) = install_cmd(&a) {
+                        self.terminal(&cmd);
+                    }
                 }
-            }
+            },
             Message::SystemUpdate => {
                 if matches!(self.modal, Some(Modal::Partial)) {
                     self.modal = None;
@@ -1765,24 +1769,19 @@ impl State {
         if !backend::valid_pkg_name(&a.name) {
             return Task::none();
         }
-        let cmd = match (a.source, a.installed) {
-            (_, true) => args(&["sudo", "pacman", "-Rs", "--", &a.name]),
-            (Source::Aur, false) => {
-                let helper = if which("paru") { "paru" } else { "yay" };
-                args(&[helper, "-S", "--", &a.name])
+        if a.installed {
+            // Checked again right here: the detail page hides the button for system
+            // packages, but that flag alone must not decide a removal.
+            if backend::protected_pkg(&a.name) {
+                self.toast(self.trf("store.protected", &[("name", &a.name)]));
+            } else {
+                self.terminal(&args(&["sudo", "pacman", "-Rs", "--", &a.name]));
             }
-            // Repo install: check for pending updates first (no partial upgrades).
-            #[cfg(target_os = "linux")]
-            _ => {
-                return Task::perform(backend::pending_updates(), move |p| {
-                    Message::PkgChecked(a.clone(), p)
-                });
-            }
-            #[cfg(not(target_os = "linux"))]
-            _ => return Task::none(),
-        };
-        self.terminal(&cmd);
-        Task::none()
+            return Task::none();
+        }
+        // Repo and AUR installs: check for pending updates first (no partial
+        // upgrades; paru/yay install repo dependencies as well).
+        pending_check(a)
     }
 
     /// Items currently shown on the store page, after the source filter.
@@ -1830,6 +1829,36 @@ impl State {
 
     fn theme(&self) -> Theme {
         self.pal().iced_theme()
+    }
+}
+
+/// Checks for pending system updates, then answers with `PkgChecked`.
+#[cfg(target_os = "linux")]
+fn pending_check(a: AppItem) -> Task<Message> {
+    Task::perform(backend::pending_updates(), move |p| {
+        Message::PkgChecked(a.clone(), p)
+    })
+}
+
+/// pacman and the AUR only exist on Linux.
+#[cfg(not(target_os = "linux"))]
+fn pending_check(_a: AppItem) -> Task<Message> {
+    Task::none()
+}
+
+/// The visible terminal command that installs a package once the pending-update
+/// check passed: pacman for repo packages, paru/yay for the AUR.
+fn install_cmd(a: &AppItem) -> Option<Vec<String>> {
+    if !backend::valid_pkg_name(&a.name) {
+        return None;
+    }
+    match a.source {
+        Source::Repo => Some(args(&["sudo", "pacman", "-S", "--needed", "--", &a.name])),
+        Source::Aur => {
+            let helper = if which("paru") { "paru" } else { "yay" };
+            Some(args(&[helper, "-S", "--", &a.name]))
+        }
+        _ => None,
     }
 }
 
@@ -2397,10 +2426,52 @@ mod tests {
             Source::Repo,
         )
         .unwrap();
-        let _ = s.update(Message::PkgChecked(a, true));
+        assert_eq!(
+            install_cmd(&a).unwrap(),
+            ["sudo", "pacman", "-S", "--needed", "--", "gimp"]
+        );
+        let _ = s.update(Message::PkgChecked(a.clone(), Ok(true)));
         assert!(matches!(s.modal, Some(Modal::Partial)));
         let _ = s.update(Message::CloseModal);
         assert!(s.modal.is_none());
+        // A failed check never counts as "no pending updates".
+        let _ = s.update(Message::PkgChecked(a, Err("pacman failed".into())));
+        assert!(s.modal.is_none());
+        let toast = s.toast.clone().expect("the failed check is reported");
+        assert!(toast.contains("pacman failed"), "{toast}");
+    }
+
+    #[test]
+    fn pending_updates_block_an_aur_install_too() {
+        let (mut s, _) = State::boot();
+        let a = AppItem::from_value(
+            &serde_json::json!({"id": "aur:spotify", "nm": "spotify"}),
+            Source::Aur,
+        )
+        .unwrap();
+        let cmd = install_cmd(&a).unwrap();
+        assert!(cmd[0] == "paru" || cmd[0] == "yay");
+        assert_eq!(&cmd[1..], ["-S", "--", "spotify"]);
+        let _ = s.update(Message::PkgChecked(a, Ok(true)));
+        assert!(matches!(s.modal, Some(Modal::Partial)));
+    }
+
+    #[test]
+    fn protected_packages_are_checked_again_before_removal() {
+        let (mut s, _) = State::boot();
+        if s.is_root() {
+            return;
+        }
+        let mut a = AppItem::from_value(
+            &serde_json::json!({"id": "pkg:core/linux", "nm": "linux"}),
+            Source::Repo,
+        )
+        .unwrap();
+        a.installed = true;
+        // No detail data with a "protected" flag: the list itself decides.
+        let _ = s.update(Message::Terminal(a));
+        let toast = s.toast.clone().expect("removal is refused");
+        assert!(toast.contains("linux"), "{toast}");
     }
 
     #[test]

@@ -24,6 +24,15 @@ pub fn valid_repo(repo: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// A package target as typed: `name` or `repo/name`. Both parts are checked and the
+/// repository is kept, so pacman installs from exactly that repository.
+pub fn split_target(target: &str) -> Option<(Option<&str>, &str)> {
+    match target.split_once('/') {
+        Some((repo, name)) => (valid_repo(repo) && valid_name(name)).then_some((Some(repo), name)),
+        None => valid_name(target).then_some((None, target)),
+    }
+}
+
 /// Package groups (`kde-applications`, `pro-audio`, ...).
 pub fn valid_group(group: &str) -> bool {
     valid_name(group)
@@ -373,6 +382,18 @@ mod tests {
             assert!(!valid_name(bad), "{bad}");
         }
         assert!(valid_repo("cachyos-extra-v3") && !valid_repo("--config"));
+        assert_eq!(split_target("gimp"), Some((None, "gimp")));
+        assert_eq!(split_target("extra/gimp"), Some((Some("extra"), "gimp")));
+        for bad in [
+            "/gimp",
+            "extra/",
+            "-x/gimp",
+            "extra/-Syu",
+            "a/b/c",
+            "ex tra/gimp",
+        ] {
+            assert_eq!(split_target(bad), None, "{bad}");
+        }
         assert!(!valid_query("\n") && valid_query("gimp"));
     }
 
