@@ -1296,22 +1296,19 @@ impl State {
                 Ok(true) => self.open_modal(Modal::Partial),
                 // Fail closed: without a working check nothing is installed.
                 Err(e) => self.toast(self.trf("partial.checkFailed", &[("error", &e)])),
-                Ok(false) => {
-                    if let Some(cmd) = install_cmd(&a) {
-                        self.terminal(&cmd);
-                    }
-                }
+                Ok(false) => match install_cmd(&a, backend::PkgTools::get()) {
+                    Some(cmd) => self.terminal(&cmd),
+                    None => self.toast(self.tr("err.pkgTools")),
+                },
             },
             Message::SystemUpdate => {
                 if matches!(self.modal, Some(Modal::Partial)) {
                     self.modal = None;
                 }
-                let cmd = if which("paru") {
-                    args(&["paru", "-Syu"])
-                } else {
-                    args(&["sudo", "pacman", "-Syu"])
-                };
-                self.terminal(&cmd);
+                match backend::PkgTools::get().system_update_cmd() {
+                    Some(cmd) => self.terminal(&cmd),
+                    None => self.toast(self.tr("err.pkgTools")),
+                }
             }
             Message::Installed(r) => {
                 self.installed = lists(r);
@@ -1775,7 +1772,10 @@ impl State {
             if backend::protected_pkg(&a.name) {
                 self.toast(self.trf("store.protected", &[("name", &a.name)]));
             } else {
-                self.terminal(&args(&["sudo", "pacman", "-Rs", "--", &a.name]));
+                match backend::PkgTools::get().pacman_cmd(&["-Rs"], Some(&a.name)) {
+                    Some(cmd) => self.terminal(&cmd),
+                    None => self.toast(self.tr("err.pkgTools")),
+                }
             }
             return Task::none();
         }
@@ -1847,25 +1847,14 @@ fn pending_check(_a: AppItem) -> Task<Message> {
 }
 
 /// The visible terminal command that installs a package once the pending-update
-/// check passed: pacman for repo packages, paru/yay for the AUR.
-fn install_cmd(a: &AppItem) -> Option<Vec<String>> {
-    if !backend::valid_pkg_name(&a.name) {
-        return None;
-    }
+/// check passed: pacman for repo packages, paru/yay for the AUR. Programs are
+/// absolute paths; `None` when one is missing.
+fn install_cmd(a: &AppItem, tools: &backend::PkgTools) -> Option<Vec<String>> {
     match a.source {
-        Source::Repo => Some(args(&["sudo", "pacman", "-S", "--needed", "--", &a.name])),
-        Source::Aur => {
-            let helper = if which("paru") { "paru" } else { "yay" };
-            Some(args(&[helper, "-S", "--", &a.name]))
-        }
+        Source::Repo => tools.pacman_cmd(&["-S", "--needed"], Some(&a.name)),
+        Source::Aur => tools.aur_install_cmd(&a.name),
         _ => None,
     }
-}
-
-pub fn which(bin: &str) -> bool {
-    std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
-        .unwrap_or(false)
 }
 
 /// Installed/updates lists. Linux: Flatpak apps and pacman packages.
@@ -2048,6 +2037,40 @@ fn apply_hardware(ai: &mut Option<Vec<Result<Value, String>>>, hw: &Value) {
 }
 #[cfg(test)]
 mod tests {
+    fn test_tools() -> super::backend::PkgTools {
+        super::backend::PkgTools {
+            sudo: Some("/usr/bin/sudo".into()),
+            pacman: Some("/usr/bin/pacman".into()),
+            helper: Some("/usr/bin/paru".into()),
+        }
+    }
+
+    #[test]
+    fn package_commands_use_absolute_programs_only() {
+        let t = test_tools();
+        assert_eq!(
+            t.pacman_cmd(&["-Rs"], Some("gimp")).unwrap(),
+            ["/usr/bin/sudo", "/usr/bin/pacman", "-Rs", "--", "gimp"]
+        );
+        assert_eq!(t.system_update_cmd().unwrap(), ["/usr/bin/paru", "-Syu"]);
+        assert_eq!(t.helper_name(), "paru");
+        // Names that could become options or shell syntax are refused.
+        assert!(t.pacman_cmd(&["-S"], Some("-Syu")).is_none());
+        assert!(t.aur_install_cmd("x; rm -rf ~").is_none());
+        // Without sudo/pacman/helper there is no command, never a PATH fallback.
+        let none = super::backend::PkgTools::default();
+        assert!(none.pacman_cmd(&["-S"], Some("gimp")).is_none());
+        assert!(none.aur_install_cmd("spotify").is_none());
+        assert!(none.system_update_cmd().is_none());
+        let no_helper = super::backend::PkgTools {
+            helper: None,
+            ..test_tools()
+        };
+        assert_eq!(
+            no_helper.system_update_cmd().unwrap(),
+            ["/usr/bin/sudo", "/usr/bin/pacman", "-Syu"]
+        );
+    }
 
     #[test]
     fn dock_keyboard_cycles_and_maps_every_entry() {
@@ -2427,8 +2450,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            install_cmd(&a).unwrap(),
-            ["sudo", "pacman", "-S", "--needed", "--", "gimp"]
+            install_cmd(&a, &test_tools()).unwrap(),
+            [
+                "/usr/bin/sudo",
+                "/usr/bin/pacman",
+                "-S",
+                "--needed",
+                "--",
+                "gimp"
+            ]
         );
         let _ = s.update(Message::PkgChecked(a.clone(), Ok(true)));
         assert!(matches!(s.modal, Some(Modal::Partial)));
@@ -2449,9 +2479,8 @@ mod tests {
             Source::Aur,
         )
         .unwrap();
-        let cmd = install_cmd(&a).unwrap();
-        assert!(cmd[0] == "paru" || cmd[0] == "yay");
-        assert_eq!(&cmd[1..], ["-S", "--", "spotify"]);
+        let cmd = install_cmd(&a, &test_tools()).unwrap();
+        assert_eq!(cmd, ["/usr/bin/paru", "-S", "--needed", "--", "spotify"]);
         let _ = s.update(Message::PkgChecked(a, Ok(true)));
         assert!(matches!(s.modal, Some(Modal::Partial)));
     }

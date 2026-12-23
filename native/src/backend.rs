@@ -296,6 +296,84 @@ pub fn protected_pkg(_name: &str) -> bool {
     true
 }
 
+/// The package programs the visible terminal commands use, as absolute paths
+/// (the same fixed locations as the CLI, never a `PATH` lookup: a `sudo` placed
+/// earlier in `PATH`, e.g. in `~/.local/bin`, must not get the password).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PkgTools {
+    pub sudo: Option<String>,
+    pub pacman: Option<String>,
+    /// `paru` (shipped with CachyOS) or `yay`.
+    pub helper: Option<String>,
+}
+
+impl PkgTools {
+    /// Detected once per run.
+    pub fn get() -> &'static PkgTools {
+        static TOOLS: std::sync::OnceLock<PkgTools> = std::sync::OnceLock::new();
+        TOOLS.get_or_init(Self::detect)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn detect() -> Self {
+        let t = appmenu_cli::pkg_rules::Tools::detect();
+        let s = |p: Option<std::path::PathBuf>| p.and_then(|p| p.to_str().map(str::to_string));
+        Self {
+            sudo: s(t.sudo),
+            pacman: s(t.pacman),
+            helper: s(t.helper),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn detect() -> Self {
+        Self::default()
+    }
+
+    /// Name of the AUR helper for texts ("paru" when none is installed).
+    pub fn helper_name(&self) -> &str {
+        self.helper
+            .as_deref()
+            .and_then(|h| h.rsplit('/').next())
+            .unwrap_or("paru")
+    }
+
+    /// `sudo pacman <args> -- <name>`; `None` without sudo/pacman or with a bad name.
+    pub fn pacman_cmd(&self, op: &[&str], name: Option<&str>) -> Option<Vec<String>> {
+        let mut cmd = vec![self.sudo.clone()?, self.pacman.clone()?];
+        cmd.extend(op.iter().map(|a| a.to_string()));
+        if let Some(name) = name {
+            if !valid_pkg_name(name) {
+                return None;
+            }
+            cmd.extend(["--".to_string(), name.to_string()]);
+        }
+        Some(cmd)
+    }
+
+    /// `paru -S --needed -- <name>` (or yay), as the user.
+    pub fn aur_install_cmd(&self, name: &str) -> Option<Vec<String>> {
+        if !valid_pkg_name(name) {
+            return None;
+        }
+        Some(args(&[
+            self.helper.as_deref()?,
+            "-S",
+            "--needed",
+            "--",
+            name,
+        ]))
+    }
+
+    /// Full system update: the AUR helper (repos + AUR), else `sudo pacman -Syu`.
+    pub fn system_update_cmd(&self) -> Option<Vec<String>> {
+        match &self.helper {
+            Some(h) => Some(vec![h.clone(), "-Syu".into()]),
+            None => self.pacman_cmd(&["-Syu"], None),
+        }
+    }
+}
+
 /// Downloads an app icon from Flathub (HTTPS only, size limited).
 pub async fn icon(url: String) -> Result<Vec<u8>, String> {
     media(url, ICON_MAX).await
