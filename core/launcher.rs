@@ -242,11 +242,13 @@ pub fn script_warnings(text: &str) -> Vec<&'static str> {
     out
 }
 
-fn double_extension(lower: &str) -> bool {
+pub fn double_extension(lower: &str) -> bool {
     const DOCS: [&str; 12] = [
         "jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "xls", "xlsx", "txt", "zip", "mp4",
     ];
-    const RUN: [&str; 7] = ["exe", "bat", "cmd", "ps1", "sh", "appimage", "run"];
+    const RUN: [&str; 9] = [
+        "exe", "msi", "bat", "cmd", "ps1", "sh", "bash", "appimage", "run",
+    ];
     DOCS.iter()
         .any(|d| RUN.iter().any(|e| lower.ends_with(&format!(".{d}.{e}"))))
 }
