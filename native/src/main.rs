@@ -268,6 +268,15 @@ pub enum Message {
     JobEvent(backend::JobEvent),
     /// Open the bundled appmenu-cli in a terminal (Linux).
     OpenCli,
+    /// Text of the filter on the Installed page.
+    InstFilter(String),
+    /// Installed page (Linux): save the app list, restore one, clean up.
+    AppsBackup,
+    AppsBackupTo(Option<std::path::PathBuf>),
+    AppsBackedUp(Result<Value, String>),
+    AppsRestore,
+    AppsRestoreFrom(Option<std::path::PathBuf>),
+    AppsCleanup,
     /// Close the finished install job and start the app.
     JobLaunch,
     InstallInfo(String, Result<Value, String>),
@@ -450,6 +459,7 @@ pub struct State {
     /// Counts tag requests so a late answer for another tag or page is ignored.
     pub tag_req: u64,
     pub installed: Lists,
+    pub inst_filter: String,
     pub updates: Lists,
     pub ai: Option<Vec<Result<Value, String>>>,
     pub ai_q: String,
@@ -535,6 +545,7 @@ impl State {
             tag: TagState::default(),
             tag_req: 0,
             installed: Lists::default(),
+            inst_filter: String::new(),
             updates: Lists::default(),
             ai: None,
             ai_q: String::new(),
@@ -1156,21 +1167,33 @@ impl State {
                 }
                 Err(e) => self.flathub_setup = FlathubSetup::Failed(e),
             },
-            Message::OpenCli => {
-                #[cfg(target_os = "linux")]
-                {
-                    if self.is_root() {
-                        self.toast(self.tr("store.root"));
-                    } else {
-                        match backend::cli_binary() {
-                            Some(cli) => {
-                                let cli = cli.to_string_lossy().into_owned();
-                                self.terminal(&[cli]);
-                            }
-                            None => self.toast(self.tr("err.cliMissing")),
-                        }
-                    }
+            Message::InstFilter(q) => self.inst_filter = q,
+            Message::AppsBackup => {
+                return Task::perform(run::pick_backup_target(), Message::AppsBackupTo)
+            }
+            Message::AppsBackupTo(path) => {
+                if let Some(cmd) = path.and_then(|p| backup_args(&p)) {
+                    return Task::perform(call(cmd), Message::AppsBackedUp);
                 }
+            }
+            Message::AppsBackedUp(r) => {
+                let text = match r {
+                    Ok(v) => self.backup_text(&v),
+                    Err(e) => i18n::backend(self.cfg.lang, &e),
+                };
+                self.toast(text);
+            }
+            Message::AppsRestore => {
+                return Task::perform(run::pick_backup(), Message::AppsRestoreFrom)
+            }
+            Message::AppsRestoreFrom(path) => {
+                if let Some(cmd) = path.and_then(|p| restore_args(&p)) {
+                    self.cli_terminal(cmd);
+                }
+            }
+            Message::AppsCleanup => self.cli_terminal(args(&["cleanup", "--packages"])),
+            Message::OpenCli => {
+                self.cli_terminal(Vec::new());
             }
             Message::JobEvent(backend::JobEvent::Out(chunk)) => push_log(&mut self.job_log, &chunk),
             Message::JobEvent(backend::JobEvent::Done(r)) => {
@@ -1765,6 +1788,48 @@ impl State {
         }
     }
 
+    /// Runs the bundled appmenu-cli visibly; every change is confirmed there.
+    fn cli_terminal(&mut self, rest: Vec<String>) {
+        #[cfg(target_os = "linux")]
+        {
+            if self.is_root() {
+                self.toast(self.tr("store.root"));
+                return;
+            }
+            match backend::cli_binary() {
+                Some(cli) => {
+                    let mut argv = vec![cli.to_string_lossy().into_owned()];
+                    argv.extend(rest);
+                    self.terminal(&argv);
+                }
+                None => self.toast(self.tr("err.cliMissing")),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = rest;
+        }
+    }
+
+    /// Toast after saving the app list; problems of one source are added.
+    fn backup_text(&self, v: &Value) -> String {
+        let n = |k: &str| v[k].as_u64().unwrap_or(0);
+        let file = v["path"].as_str().unwrap_or_default();
+        let file = file.rsplit('/').next().unwrap_or(file);
+        let mut text = self.trf(
+            "inst.saved",
+            &[
+                ("file", file),
+                ("apps", &n("flatpak").to_string()),
+                ("pkgs", &(n("repo") + n("aur")).to_string()),
+            ],
+        );
+        for note in v["notes"].as_array().into_iter().flatten() {
+            text.push_str(&format!(" · {}", note.as_str().unwrap_or_default()));
+        }
+        text
+    }
+
     fn terminal_pkg(&mut self, a: AppItem) -> Task<Message> {
         if !backend::valid_pkg_name(&a.name) {
             return Task::none();
@@ -1892,6 +1957,28 @@ fn lists(r: Vec<Result<Value, String>>) -> Lists {
 /// `bucket/name` for Scoop, so the right manifest is used.
 fn scoop_spec(a: &AppItem) -> &str {
     a.id.strip_prefix("scoop:").unwrap_or(&a.name)
+}
+
+/// `backup <path> --force`: the save dialog already asked before replacing a file.
+/// None for a path that is not valid UTF-8 (it could not be passed on unchanged).
+fn backup_args(path: &std::path::Path) -> Option<Vec<String>> {
+    Some(args(&["backup", "--force", "--", path.to_str()?]))
+}
+
+/// `restore <path> --packages`, always without `--yes`: the terminal asks.
+fn restore_args(path: &std::path::Path) -> Option<Vec<String>> {
+    Some(args(&["restore", "--packages", "--", path.to_str()?]))
+}
+
+/// Installed apps that match every word of the filter (title, name, id, developer).
+pub fn filter_apps<'a>(list: &'a [AppItem], query: &str) -> Vec<&'a AppItem> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    list.iter()
+        .filter(|a| {
+            let hay = format!("{} {} {} {}", a.title, a.name, a.id, a.developer).to_lowercase();
+            words.iter().all(|w| hay.contains(w))
+        })
+        .collect()
 }
 
 /// Splits a selection by backend, keeping the order of first appearance.
@@ -2182,6 +2269,69 @@ mod tests {
         assert!(
             !s.icons.contains_key("https://dl.flathub.org/media/a.png"),
             "a late answer for a left page is dropped"
+        );
+    }
+
+    #[test]
+    fn installed_filter_matches_every_word() {
+        let (mut s, _) = State::boot();
+        let app = |id: &str, nm: &str, src| {
+            AppItem::from_value(&serde_json::json!({"id": id, "nm": nm}), src).unwrap()
+        };
+        s.page = Page::Installed;
+        s.installed.loaded = true;
+        s.installed.apps = vec![
+            app("org.kde.krita", "Krita", Source::Flathub),
+            app("org.kde.kate", "Kate", Source::Flathub),
+        ];
+        s.installed.pkgs = (0..400)
+            .map(|i| app(&format!("pkg{i}"), "", Source::Repo))
+            .collect();
+        let hits = |s: &State, q: &str| {
+            filter_apps(&s.installed.apps, q).len() + filter_apps(&s.installed.pkgs, q).len()
+        };
+        assert_eq!(hits(&s, ""), 402);
+        assert_eq!(hits(&s, "  KRITA "), 1);
+        assert_eq!(hits(&s, "kde kat"), 1);
+        assert_eq!(hits(&s, "kde pkg1"), 0);
+        // Packages past the 300 shown rows are found as well.
+        assert_eq!(hits(&s, "pkg399"), 1);
+        for q in ["", "krita", "pkg399", "nothing-matches", "{q} 'x' ß"] {
+            let _ = s.update(Message::InstFilter(q.into()));
+            assert_eq!(s.inst_filter, q);
+            for lang in i18n::Lang::ALL {
+                s.cfg.lang = lang;
+                let _ = crate::view::view(&s);
+            }
+        }
+    }
+
+    #[test]
+    fn app_list_commands_never_confirm_for_the_user() {
+        let p = std::path::Path::new("/home/a b/--yes.json");
+        assert_eq!(
+            backup_args(p).unwrap(),
+            ["backup", "--force", "--", "/home/a b/--yes.json"]
+        );
+        let r = restore_args(p).unwrap();
+        assert_eq!(r, ["restore", "--packages", "--", "/home/a b/--yes.json"]);
+        let (mut s, _) = State::boot();
+        // A cancelled dialog does nothing.
+        let _ = s.update(Message::AppsBackupTo(None));
+        let _ = s.update(Message::AppsRestoreFrom(None));
+        assert!(s.toast.is_none());
+        let _ = s.update(Message::AppsBackedUp(Ok(serde_json::json!({
+            "path": "/home/me/apps.json", "flatpak": 3, "repo": 10, "aur": 2,
+            "notes": ["Flatpak: x"]
+        }))));
+        let t = s.toast.clone().unwrap();
+        assert!(
+            t.contains("apps.json") && t.contains('3') && t.contains("12"),
+            "{t}"
+        );
+        assert!(
+            t.ends_with(" · Flatpak: x") && !t.contains("/home/me"),
+            "{t}"
         );
     }
 

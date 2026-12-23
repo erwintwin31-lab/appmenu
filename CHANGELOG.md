@@ -4,6 +4,18 @@ Each official release takes its notes from its section here (`## <version>`),
 followed by the list of commits. Pre-releases (`v<version>-pre.N`) lead up to
 the version above them.
 
+## Unreleased
+
+- **Save and restore the app list** (Linux): "Installed" → "Save app list"
+  writes the names of all Flathub apps, repository and AUR packages to a file.
+  "Restore list" shows what is missing on this computer and installs it after
+  confirmation. Kernels, boot loader and base packages are left out; AUR
+  packages are only listed. CLI: `backup`, `restore`.
+- **Clean up** (Linux): finds Flatpak runtimes no app uses any more and
+  orphaned packages, with sizes, and removes them after confirmation.
+  CLI: `cleanup`.
+- "Installed" has a filter for apps and packages.
+
 ## 0.2.0
 
 Appmenu is now a native app in pure Rust. The web interface (Tauri, WebView)

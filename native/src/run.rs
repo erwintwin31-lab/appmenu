@@ -81,6 +81,25 @@ fn in_terminal(_plan: &launcher::Plan, _info: &Info) -> Result<String, String> {
     Err("Diesen Dateityp startet Appmenu auf diesem System nicht.".into())
 }
 
+/// Installed → Save app list: where to write it. The dialog asks before replacing a file.
+pub async fn pick_backup_target() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .add_filter("JSON", &["json"])
+        .set_file_name("appmenu-apps.json")
+        .save_file()
+        .await
+        .map(|f| f.path().to_path_buf())
+}
+
+/// Installed → Restore list: a file written by "Save app list".
+pub async fn pick_backup() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .add_filter("JSON", &["json"])
+        .pick_file()
+        .await
+        .map(|f| f.path().to_path_buf())
+}
+
 /// Settings → Layout → Export: writes the layout file of the web app's format.
 pub async fn export_layout(json: String) -> Result<Option<PathBuf>, String> {
     let Some(file) = rfd::AsyncFileDialog::new()

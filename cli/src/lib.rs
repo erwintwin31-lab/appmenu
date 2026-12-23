@@ -25,6 +25,10 @@ mod linux_store;
 mod pacman;
 #[cfg(target_os = "linux")]
 mod linux_pkg;
+#[cfg(target_os = "linux")]
+mod linux_backup;
+#[cfg(target_os = "linux")]
+mod linux_cleanup;
 /// Shared main categories (Flathub, repos via AppStream, AUR keywords) for the native app.
 #[cfg(target_os = "linux")]
 pub use pacman::categories;
@@ -130,6 +134,14 @@ pub enum Action {
     Choco { #[command(subcommand)] command: ChocoAction },
     /// Linux: Flathub für dein Benutzerkonto einrichten (flatpak remote-add --user).
     Setup { #[arg(long)] yes: bool },
+    /// Linux: Namen aller installierten Apps und Pakete in eine Datei schreiben (für einen zweiten Rechner oder eine Neuinstallation).
+    #[command(alias = "export")]
+    Backup { path: PathBuf, #[arg(long, help = "Vorhandene Datei überschreiben")] force: bool },
+    /// Linux: fehlende Apps aus einer gesicherten Liste installieren; AUR-Pakete werden nur aufgelistet.
+    #[command(alias = "import")]
+    Restore { path: PathBuf, #[arg(long, help = "Auch fehlende Repo-Pakete über sudo pacman installieren")] packages: bool, #[arg(long)] dry_run: bool, #[arg(long)] yes: bool },
+    /// Linux: ungenutzte Flatpak-Laufzeiten entfernen und verwaiste Pakete anzeigen.
+    Cleanup { #[arg(long, help = "Auch verwaiste Pakete über sudo pacman entfernen")] packages: bool, #[arg(long)] dry_run: bool, #[arg(long)] yes: bool },
     /// EXE/MSI auflisten; nicht rekursiv, nichts ausführen.
     Scan { #[arg(long)] dir: Option<PathBuf>, #[arg(long, default_value_t=60, value_parser=clap::value_parser!(u16).range(1..=200))] limit: u16 },
     /// Dateimetadaten, Endungswarnungen und Startfähigkeit.
@@ -304,6 +316,15 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         #[cfg(target_os = "linux")]
         Action::Setup { yes } => linux_store::setup(*yes, &ctx),
         #[cfg(target_os = "linux")]
+        Action::Backup { path, force } => linux_backup::backup(path, *force, &ctx),
+        #[cfg(target_os = "linux")]
+        Action::Restore { path, packages, dry_run, yes } => {
+            let _guard = safety::InstallGuard::acquire(INSTALLING.get_or_init(|| Arc::new(AtomicBool::new(false))).clone()).map_err(Failure::error)?;
+            linux_backup::restore(path, *packages, *dry_run, *yes, &ctx)
+        }
+        #[cfg(target_os = "linux")]
+        Action::Cleanup { packages, dry_run, yes } => linux_cleanup::cleanup(*packages, *dry_run, *yes, &ctx),
+        #[cfg(target_os = "linux")]
         Action::Tag { tag, page } => linux_store::tag(tag, *page, &ctx),
         #[cfg(target_os = "linux")]
         Action::Pkg { command } => match command {
@@ -351,7 +372,7 @@ pub fn execute(cli: &Cli, cancel: Arc<AtomicBool>) -> Result<Value> {
         #[cfg(not(target_os = "linux"))]
         Action::Choco { command } => windows_store::ops::choco(command, &ctx),
         #[cfg(not(target_os = "linux"))]
-        Action::Launch { .. } | Action::Setup { .. } | Action::Pkg { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak/pacman). Unter Windows: WinGet (search, browse, install, list, updates, remove), scoop und choco.")),
+        Action::Launch { .. } | Action::Setup { .. } | Action::Pkg { .. } | Action::Backup { .. } | Action::Restore { .. } | Action::Cleanup { .. } => Err(Failure::error("Dieser Befehl gehört zum Linux-Store (Flatpak/pacman). Unter Windows: WinGet (search, browse, install, list, updates, remove), scoop und choco.")),
         Action::Scan { dir, limit } => scan(dir.as_deref(), *limit),
         Action::FileInfo { path } => file_info(path),
         Action::Hash { path } => hash_file(path, &ctx),
@@ -897,7 +918,7 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
     loop {
         ctx.check()?;
         #[cfg(target_os = "linux")]
-        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n14 Repo/AUR-Pakete suchen\n15 Repo/AUR-Paket installieren\n16 System aktualisieren\n17 Apps nach Tag (Kategorie)\n18 Datei starten (AppImage, Skript)\n0 Beenden");
+        eprintln!("\nAppmenu · CLI · Linux-Store (Flathub)\n1 Info\n2 Store-Startseite\n3 Apps suchen\n4 App-Details und Berechtigungen\n5 Apps installieren (nur für mich)\n6 Installierte Apps\n7 Updates\n8 App starten\n9 App entfernen\n10 Dateiinformationen\n11 SHA-256\n12 Lokale KI\n13 Flathub einrichten\n14 Repo/AUR-Pakete suchen\n15 Repo/AUR-Paket installieren\n16 System aktualisieren\n17 Apps nach Tag (Kategorie)\n18 Datei starten (AppImage, Skript)\n19 App-Liste sichern\n20 App-Liste wiederherstellen\n21 Aufräumen\n0 Beenden");
         #[cfg(not(target_os = "linux"))]
         eprintln!("\nAppmenu · CLI · Windows-Store (WinGet, Scoop, Chocolatey)\n1 Info\n2 Pakete suchen\n3 Paketdetails\n4 Benutzerinstallation\n5 Dateien auflisten\n6 Dateiinformationen\n7 SHA-256\n8 Datei starten (EXE, Skript)\n9 Lokale KI\n10 Store-Startseite\n11 Installierte Apps\n12 Updates\n13 Scoop suchen\n14 Scoop installieren\n15 Chocolatey suchen\n0 Beenden");
         let choice = match prompt("Auswahl")? { Some(s) => s, None => return Ok(()) };
@@ -916,6 +937,9 @@ pub fn menu(timeout: u64, cancel: Arc<AtomicBool>) -> Result<()> {
                 "14" => match prompt("Suchbegriff (mit + am Ende auch im AUR, z. B. spotify+)")? { Some(q) => { let aur = q.ends_with('+'); Some(Action::Pkg { command: PkgAction::Search { query: q.trim_end_matches('+').trim().to_string(), aur } }) } None => continue },
                 "15" => match prompt("Paketname (AUR: aur:name)")? { Some(n) => { let aur = n.starts_with("aur:"); Some(Action::Pkg { command: PkgAction::Install { names: vec![n.trim_start_matches("aur:").to_string()], aur, dry_run: false, yes: false } }) } None => continue },
                 "16" => Some(Action::Pkg { command: PkgAction::Upgrade { yes: false } }),
+                "19" => match prompt("Neue Datei, z. B. appmenu-apps.json")? { Some(s) => Some(Action::Backup { path: s.into(), force: false }), None => continue },
+                "20" => match prompt("Gesicherte App-Liste, ohne Anführungszeichen")? { Some(s) => Some(Action::Restore { path: s.into(), packages: true, dry_run: false, yes: false }), None => continue },
+                "21" => Some(Action::Cleanup { packages: true, dry_run: false, yes: false }),
                 "18" => match prompt("Datei (AppImage, Skript, .run), ohne Anführungszeichen")? { Some(s) => Some(Action::Start { path: s.into(), yes: false }), None => continue },
                 "17" => match prompt("Tag, z. B. Graphics, Graphics/2DGraphics, group:kde-applications, keyword:music, cat:Graphics (Repo-Pakete)")? {
                     Some(t) => Some(if let Some(g) = t.strip_prefix("group:") { Action::Pkg { command: PkgAction::Group { name: g.into() } } } else if let Some(k) = t.strip_prefix("keyword:") { Action::Pkg { command: PkgAction::Keyword { word: k.into() } } } else if let Some(c) = t.strip_prefix("cat:") { Action::Pkg { command: PkgAction::Category { name: c.into(), aur: false } } } else { Action::Tag { tag: t, page: 1 } }),
