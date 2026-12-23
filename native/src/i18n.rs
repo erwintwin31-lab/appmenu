@@ -393,6 +393,7 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("err.busy", "An installation is already running.", "Es läuft bereits eine Installation.", "Une installation est déjà en cours."),
     ("err.httpClient", "Could not create the HTTP client.", "HTTP-Client konnte nicht erstellt werden.", "Impossible de créer le client HTTP."),
     ("err.storeCommand", "This store command is not allowed.", "Dieser Store-Befehl ist nicht erlaubt.", "Cette commande du store n’est pas autorisée."),
+    ("err.pkgTools", "sudo, pacman or the AUR helper (paru/yay) was not found in /usr/bin.", "sudo, pacman oder der AUR-Helfer (paru/yay) wurde in /usr/bin nicht gefunden.", "sudo, pacman ou l’assistant AUR (paru/yay) est introuvable dans /usr/bin."),
     ("err.cliMissing", "The bundled CLI was not found.", "Die mitgelieferte CLI wurde nicht gefunden.", "La CLI fournie est introuvable."),
     ("err.cliRead", "Could not read the response from the CLI.", "Antwort der CLI konnte nicht gelesen werden.", "Impossible de lire la réponse de la CLI."),
     ("err.homeDir", "The user folder could not be determined.", "Der Benutzerordner konnte nicht ermittelt werden.", "Impossible de déterminer le dossier utilisateur."),

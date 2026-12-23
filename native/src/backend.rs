@@ -296,6 +296,84 @@ pub fn protected_pkg(_name: &str) -> bool {
     true
 }
 
+/// The package programs the visible terminal commands use, as absolute paths
+/// (the same fixed locations as the CLI, never a `PATH` lookup: a `sudo` placed
+/// earlier in `PATH`, e.g. in `~/.local/bin`, must not get the password).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PkgTools {
+    pub sudo: Option<String>,
+    pub pacman: Option<String>,
+    /// `paru` (shipped with CachyOS) or `yay`.
+    pub helper: Option<String>,
+}
+
+impl PkgTools {
+    /// Detected once per run.
+    pub fn get() -> &'static PkgTools {
+        static TOOLS: std::sync::OnceLock<PkgTools> = std::sync::OnceLock::new();
+        TOOLS.get_or_init(Self::detect)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn detect() -> Self {
+        let t = appmenu_cli::pkg_rules::Tools::detect();
+        let s = |p: Option<std::path::PathBuf>| p.and_then(|p| p.to_str().map(str::to_string));
+        Self {
+            sudo: s(t.sudo),
+            pacman: s(t.pacman),
+            helper: s(t.helper),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn detect() -> Self {
+        Self::default()
+    }
+
+    /// Name of the AUR helper for texts ("paru" when none is installed).
+    pub fn helper_name(&self) -> &str {
+        self.helper
+            .as_deref()
+            .and_then(|h| h.rsplit('/').next())
+            .unwrap_or("paru")
+    }
+
+    /// `sudo pacman <args> -- <name>`; `None` without sudo/pacman or with a bad name.
+    pub fn pacman_cmd(&self, op: &[&str], name: Option<&str>) -> Option<Vec<String>> {
+        let mut cmd = vec![self.sudo.clone()?, self.pacman.clone()?];
+        cmd.extend(op.iter().map(|a| a.to_string()));
+        if let Some(name) = name {
+            if !valid_pkg_name(name) {
+                return None;
+            }
+            cmd.extend(["--".to_string(), name.to_string()]);
+        }
+        Some(cmd)
+    }
+
+    /// `paru -S --needed -- <name>` (or yay), as the user.
+    pub fn aur_install_cmd(&self, name: &str) -> Option<Vec<String>> {
+        if !valid_pkg_name(name) {
+            return None;
+        }
+        Some(args(&[
+            self.helper.as_deref()?,
+            "-S",
+            "--needed",
+            "--",
+            name,
+        ]))
+    }
+
+    /// Full system update: the AUR helper (repos + AUR), else `sudo pacman -Syu`.
+    pub fn system_update_cmd(&self) -> Option<Vec<String>> {
+        match &self.helper {
+            Some(h) => Some(vec![h.clone(), "-Syu".into()]),
+            None => self.pacman_cmd(&["-Syu"], None),
+        }
+    }
+}
+
 /// Downloads an app icon from Flathub (HTTPS only, size limited).
 pub async fn icon(url: String) -> Result<Vec<u8>, String> {
     media(url, ICON_MAX).await
@@ -367,7 +445,7 @@ const HOLD: &str =
 #[cfg(target_os = "linux")]
 fn held_command(argv: &[String]) -> Vec<String> {
     let mut inner = vec![
-        "sh".to_string(),
+        "/bin/sh".to_string(),
         "-c".to_string(),
         HOLD.to_string(),
         "sh".to_string(),
@@ -392,14 +470,17 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
         ("foot", &[]),
         ("xterm", &["-e"]),
     ];
-    for (bin, pre) in terms {
-        let found = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
-            .unwrap_or(false);
-        if !found {
+    for (name, pre) in terms {
+        // Only the system folders, never PATH: a fake terminal earlier in PATH
+        // could show a fake sudo prompt and read the password.
+        let Some(bin) = ["/usr/bin", "/bin"]
+            .iter()
+            .map(|d| std::path::Path::new(d).join(name))
+            .find(|p| p.is_file())
+        else {
             continue;
-        }
-        let mut child = Command::new(bin)
+        };
+        let mut child = Command::new(&bin)
             .args(pre)
             .args(&inner)
             .stdin(Stdio::null())
@@ -412,7 +493,7 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
         std::thread::spawn(move || {
             let _ = child.wait();
         });
-        return Ok(bin.to_string());
+        return Ok(name.to_string());
     }
     Err("no terminal".into())
 }
@@ -497,7 +578,7 @@ mod tests {
             "x; rm -rf ~".into(),
         ];
         let a = held_command(&argv);
-        assert_eq!(&a[..4], ["sh", "-c", HOLD, "sh"]);
+        assert_eq!(&a[..4], ["/bin/sh", "-c", HOLD, "sh"]);
         assert_eq!(&a[4..], &argv[..]);
         assert!(!HOLD.contains("rm") && !HOLD.contains("paru"));
     }
