@@ -493,7 +493,7 @@ pub fn plan(info: &Info) -> Result<Plan, String> {
         // With `#!` the kernel picks the interpreter. Without one only `.sh` and
         // `.bash` files are scripts (see `classify`), run with that shell.
         Kind::Script if info.shebang.is_some() => vec![path],
-        Kind::Script if lower_name(&info.path).ends_with(".bash") => vec!["bash".into(), path],
+        Kind::Script if lower_name(&info.path).ends_with(".bash") => vec!["/bin/bash".into(), path],
         Kind::Script => vec!["/bin/sh".into(), path],
         Kind::WinScript => {
             if bad_cmd_chars(&info.path) {

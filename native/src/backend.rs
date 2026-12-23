@@ -445,7 +445,7 @@ const HOLD: &str =
 #[cfg(target_os = "linux")]
 fn held_command(argv: &[String]) -> Vec<String> {
     let mut inner = vec![
-        "sh".to_string(),
+        "/bin/sh".to_string(),
         "-c".to_string(),
         HOLD.to_string(),
         "sh".to_string(),
@@ -470,14 +470,17 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
         ("foot", &[]),
         ("xterm", &["-e"]),
     ];
-    for (bin, pre) in terms {
-        let found = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
-            .unwrap_or(false);
-        if !found {
+    for (name, pre) in terms {
+        // Only the system folders, never PATH: a fake terminal earlier in PATH
+        // could show a fake sudo prompt and read the password.
+        let Some(bin) = ["/usr/bin", "/bin"]
+            .iter()
+            .map(|d| std::path::Path::new(d).join(name))
+            .find(|p| p.is_file())
+        else {
             continue;
-        }
-        let mut child = Command::new(bin)
+        };
+        let mut child = Command::new(&bin)
             .args(pre)
             .args(&inner)
             .stdin(Stdio::null())
@@ -490,7 +493,7 @@ pub fn run_in_terminal(argv: &[String]) -> Result<String, String> {
         std::thread::spawn(move || {
             let _ = child.wait();
         });
-        return Ok(bin.to_string());
+        return Ok(name.to_string());
     }
     Err("no terminal".into())
 }
@@ -575,7 +578,7 @@ mod tests {
             "x; rm -rf ~".into(),
         ];
         let a = held_command(&argv);
-        assert_eq!(&a[..4], ["sh", "-c", HOLD, "sh"]);
+        assert_eq!(&a[..4], ["/bin/sh", "-c", HOLD, "sh"]);
         assert_eq!(&a[4..], &argv[..]);
         assert!(!HOLD.contains("rm") && !HOLD.contains("paru"));
     }
