@@ -315,12 +315,17 @@ pub fn restore(
         })
     };
     if dry_run {
-        return Ok(result(&p, &[], &[], "Nur Vorschau; nichts wurde geändert."));
+        let m = if p.nothing_missing() {
+            complete_text(&p)
+        } else {
+            "Nur Vorschau; nichts wurde geändert."
+        };
+        return Ok(result(&p, &[], &[], m));
     }
     let with_packages = packages && !p.repo.is_empty();
     if p.flatpak.is_empty() && !with_packages {
-        let m = if p.repo.is_empty() && p.aur.is_empty() {
-            "Alles aus der Liste ist schon installiert."
+        let m = if p.nothing_missing() {
+            complete_text(&p)
         } else {
             "Alle Flatpak-Apps sind schon installiert. Systempakete: siehe oben."
         };
@@ -346,6 +351,22 @@ pub fn restore(
         ));
     }
     Ok(result(&p, &installed_now, &failed, &message))
+}
+
+impl Plan {
+    /// Nothing left that could be installed here.
+    fn nothing_missing(&self) -> bool {
+        self.flatpak.is_empty() && self.repo.is_empty() && self.aur.is_empty()
+    }
+}
+
+/// The result when nothing is missing; unavailable entries must not count as installed.
+fn complete_text(p: &Plan) -> &'static str {
+    if p.unavailable.is_empty() {
+        "Alles aus der Liste ist schon installiert."
+    } else {
+        "Alles, was es hier gibt, ist schon installiert. Nicht verfügbar: siehe oben."
+    }
 }
 
 fn plan_text(p: &Plan, packages: bool) -> String {
@@ -516,5 +537,16 @@ mod tests {
         left.sort();
         assert_eq!(left, ["apps.json", "link.json"]);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_complete_list_says_so_and_unavailable_is_not_installed() {
+        let mut p = Plan::default();
+        assert!(p.nothing_missing());
+        assert!(complete_text(&p).contains("Alles aus der Liste"));
+        p.unavailable.push("gone".into());
+        assert!(complete_text(&p).contains("Nicht verfügbar"));
+        p.aur.push("x".into());
+        assert!(!p.nothing_missing());
     }
 }
