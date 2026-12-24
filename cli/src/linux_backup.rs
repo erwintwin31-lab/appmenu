@@ -116,6 +116,13 @@ pub fn backup(path: &Path, force: bool, ctx: &Context) -> Result<Value> {
         return Err(exists());
     }
     let (list, other, notes) = installed(ctx)?;
+    // A source that failed just now must not empty its part of an existing list.
+    if !notes.is_empty() && read_file(path).is_ok_and(|old| loses_a_source(&old, &list)) {
+        return Err(Failure::error(format!(
+            "Die vorhandene App-Liste bleibt unverändert, weil die neue unvollständig wäre. {}",
+            notes.join(" ")
+        )));
+    }
     if list.is_empty() {
         let why = notes.join(" ");
         return Err(Failure::error(
@@ -153,6 +160,12 @@ pub fn backup(path: &Path, force: bool, ctx: &Context) -> Result<Value> {
         "notes": notes,
         "message": message,
     }))
+}
+
+/// The old list holds Flatpak apps or packages, the new one none of that kind.
+fn loses_a_source(old: &AppList, new: &AppList) -> bool {
+    let packages = |l: &AppList| !l.repo.is_empty() || !l.aur.is_empty();
+    (!old.flatpak.is_empty() && new.flatpak.is_empty()) || (packages(old) && !packages(new))
 }
 
 fn exists() -> Failure {
@@ -281,19 +294,24 @@ pub fn restore(
 ) -> Result<Value> {
     linux_store::refuse_root()?;
     let wanted = read_file(path)?;
-    let (here, other, _) = installed(ctx)?;
+    let (here, other, notes) = installed(ctx)?;
     let mut here = here;
     // An app from another source is still installed; do not offer it twice.
     here.flatpak.extend(other);
     let (all, repos) = linux_pkg::known_packages(ctx)?;
     let mut p = plan(&wanted, &here, &all, repos.as_ref());
-    eprint!("{}", crate::terminal_text(&plan_text(&p, packages)));
+    let mut overview = plan_text(&p, packages);
+    // Without this, apps of an unreadable source would silently look missing.
+    for n in &notes {
+        overview.push_str(&format!("Hinweis: {n}\n"));
+    }
+    eprint!("{}", crate::terminal_text(&overview));
     let result = |p: &Plan, installed: &[String], failed: &[String], message: &str| {
         json!({
             "kind": "restore", "dry_run": dry_run, "message": message,
             "flatpak": p.flatpak, "repo": p.repo, "aur": p.aur,
             "protected": p.protected, "unavailable": p.unavailable,
-            "installed": installed, "failed": failed, "ok": failed.is_empty(),
+            "installed": installed, "failed": failed, "notes": notes, "ok": failed.is_empty(),
         })
     };
     if dry_run {
@@ -457,6 +475,21 @@ mod tests {
         assert!(p.repo.is_empty() && p.aur.is_empty());
         assert!(p.unavailable.contains(&"gimp".to_string()));
         assert!(plan(&here, &here, &all, Some(&repos)) == Plan::default());
+    }
+
+    #[test]
+    fn a_failed_source_does_not_empty_an_existing_list() {
+        let old = list(&["org.kde.krita"], &["gimp"], &["paru-bin"]);
+        assert!(loses_a_source(&old, &list(&[], &["gimp"], &["paru-bin"])));
+        assert!(loses_a_source(&old, &list(&["org.kde.krita"], &[], &[])));
+        // Fewer apps, or no AUR packages any more, is a normal change.
+        assert!(!loses_a_source(
+            &old,
+            &list(&["org.kde.kate"], &["gimp"], &[])
+        ));
+        // A computer without pacman can still renew its own list.
+        let flatpak_only = list(&["org.kde.krita"], &[], &[]);
+        assert!(!loses_a_source(&flatpak_only, &flatpak_only));
     }
 
     #[test]
