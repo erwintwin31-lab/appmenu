@@ -5,7 +5,7 @@ use crate::pacman::{aur, categories, exec, parse};
 use crate::{confirm, Context, Failure, Result};
 use exec::{Query, Tools};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::process::Command;
 use std::time::Duration;
 
@@ -137,7 +137,9 @@ pub fn category(cat: &str, with_aur: bool, ctx: &Context) -> Result<Value> {
     names.sort_by_key(|n| (!installed.contains(n), n.clone()));
     let mut items = Vec::new();
     for chunk in names.chunks(20).take(6) {
-        for block in parse::first_per_name(parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?)) {
+        for block in
+            parse::first_per_name(parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?))
+        {
             let n = block.get("Name").cloned().unwrap_or_default();
             if let Some(mut v) = parse::info_json(&block, installed.contains(&n)) {
                 v["ver"] = v["version"].clone();
@@ -443,6 +445,87 @@ pub fn remove(name: &str, yes: bool, ctx: &Context) -> Result<Value> {
     Ok(json!({ "message": format!("{name} wurde entfernt.") }))
 }
 
+/// All installed package names and, where pacman exists, all names in its repositories.
+pub fn known_packages(ctx: &Context) -> Result<(BTreeSet<String>, Option<BTreeSet<String>>)> {
+    let t = Tools::detect();
+    if t.pacman.is_none() {
+        return Ok((BTreeSet::new(), None));
+    }
+    let all = set(&pacman(&t, &Query::All, ctx)?).into_iter().collect();
+    let repos = pacman(&t, &Query::SyncNames, ctx)?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .collect();
+    Ok((all, Some(repos)))
+}
+
+/// Installs many repo packages in one pacman transaction (restored app list).
+pub fn install_repo_list(names: &[String], yes: bool, ctx: &Context) -> Result<()> {
+    refuse_root()?;
+    let t = tools()?;
+    let args = exec::bulk_install_argv(&t, names).map_err(err)?;
+    install_guard(exec::db_locked(), &pacman(&t, &Query::Pending, ctx)?)?;
+    confirm(
+        &format!("{} Systempakete mit pacman installieren? pacman zeigt danach die Abhängigkeiten und fragt dein sudo-Passwort ab.", names.len()),
+        yes,
+        ctx,
+    )?;
+    run_sudo(&t, args, yes, ctx)
+}
+
+/// Packages that came as a dependency and are needed by nothing any more.
+/// Protected system packages are never offered.
+pub fn orphans(ctx: &Context) -> Result<Vec<Value>> {
+    let t = tools()?;
+    let list: Vec<(String, String)> = parse::parse_list(&pacman(&t, &Query::Orphans, ctx)?)
+        .into_iter()
+        .filter(|(n, _)| parse::valid_name(n) && !parse::is_protected(n))
+        .collect();
+    let names: Vec<String> = list.iter().map(|(n, _)| n.clone()).collect();
+    let mut sizes = std::collections::HashMap::new();
+    for chunk in names.chunks(20) {
+        for mut b in parse::parse_info(&pacman(&t, &Query::LocalInfo(chunk), ctx)?) {
+            if let (Some(n), Some(s)) = (b.remove("Name"), b.remove("Installed Size")) {
+                sizes.insert(n, s);
+            }
+        }
+    }
+    Ok(list
+        .into_iter()
+        .map(|(n, ver)| {
+            let size = sizes.remove(&n).unwrap_or_default();
+            json!({ "id": n, "ver": ver, "size": size })
+        })
+        .collect())
+}
+
+pub fn remove_orphans(names: &[String], yes: bool, ctx: &Context) -> Result<()> {
+    refuse_root()?;
+    let t = tools()?;
+    let args = exec::bulk_remove_argv(&t, names).map_err(err)?;
+    if exec::db_locked() {
+        return install_guard(true, "");
+    }
+    confirm(
+        &format!("Diese {} verwaisten Pakete entfernen (pacman -Rs)? pacman zeigt die Liste noch einmal.", names.len()),
+        yes,
+        ctx,
+    )?;
+    run_sudo(&t, args, yes, ctx)
+}
+
+/// Runs a pacman argv visibly through sudo. Only an explicit `--yes` skips pacman's question.
+fn run_sudo(t: &Tools, mut args: Vec<String>, yes: bool, ctx: &Context) -> Result<()> {
+    let sudo = t
+        .sudo
+        .as_deref()
+        .ok_or_else(|| Failure::error("sudo wurde nicht gefunden."))?;
+    if yes {
+        args.insert(2, "--noconfirm".into());
+    }
+    run_visible(&sudo.to_string_lossy(), &args, ctx)
+}
+
 pub fn list(ctx: &Context) -> Result<Value> {
     let t = tools()?;
     let foreign = set(&pacman(&t, &Query::Foreign, ctx)?);
@@ -513,7 +596,9 @@ pub fn group(name: &str, ctx: &Context) -> Result<Value> {
     let installed = set(&pacman(&t, &Query::All, ctx)?);
     let mut items = Vec::new();
     for chunk in names.chunks(20).take(10) {
-        for block in parse::first_per_name(parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?)) {
+        for block in
+            parse::first_per_name(parse::parse_info(&pacman(&t, &Query::Info(chunk), ctx)?))
+        {
             let n = block.get("Name").cloned().unwrap_or_default();
             if let Some(mut v) = parse::info_json(&block, installed.contains(&n)) {
                 v["ver"] = v["version"].clone();

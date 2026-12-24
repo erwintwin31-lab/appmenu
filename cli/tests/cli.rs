@@ -157,3 +157,35 @@ fn files_that_can_block_are_refused_and_script_output_stays_off_stdout() {
     assert!(stderr.contains("from-script"));
     assert_eq!(r.status.code(), Some(1));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn restore_refuses_foreign_and_manipulated_lists() {
+    let dir = temporary_directory();
+    let file = dir.join("apps.json");
+    for body in [
+        "",
+        "{}",
+        "not json",
+        r#"{"format":"appmenu-apps","version":9,"repo":[]}"#,
+        r#"{"format":"appmenu-apps","version":1,"repo":["-Syu"]}"#,
+        r#"{"format":"appmenu-apps","version":1,"flatpak":["org.a.b;reboot"]}"#,
+        r#"{"format":"appmenu-apps","version":1,"aur":["$(reboot)"]}"#,
+    ] {
+        std::fs::write(&file, body).unwrap();
+        let r = cli()
+            .args(["--json", "restore", "--yes", "--packages"])
+            .arg(&file)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(r.status.code(), Some(1), "{body}");
+        let v: Value = serde_json::from_slice(&r.stdout).unwrap();
+        assert_eq!(v["ok"], false, "{body}");
+    }
+    // An existing file is never replaced without --force.
+    let r = cli().arg("backup").arg(&file).output().unwrap();
+    assert_eq!(r.status.code(), Some(1));
+    assert!(std::fs::read_to_string(&file).unwrap().contains("$(reboot)"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

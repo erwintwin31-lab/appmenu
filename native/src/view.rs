@@ -1869,7 +1869,7 @@ fn tag_page<'a>(s: &'a State, p: Pal, kind: TagKind, name: &'a str) -> El<'a> {
     col.into()
 }
 
-fn pkg_rows<'a>(p: Pal, items: &'a [AppItem]) -> El<'a> {
+fn pkg_rows<'a>(p: Pal, items: &[&AppItem]) -> El<'a> {
     let mut col = column![].spacing(8);
     for a in items.iter().take(300) {
         let mut r = row![
@@ -1898,7 +1898,7 @@ fn pkg_rows<'a>(p: Pal, items: &'a [AppItem]) -> El<'a> {
                 .style(th::card_button(p, false))
                 .on_press(Message::Open(Box::new(AppItem {
                     installed: true,
-                    ..a.clone()
+                    ..(*a).clone()
                 }))),
         );
     }
@@ -1927,10 +1927,33 @@ fn notes<'a>(p: Pal, mut col: Column<'a, Message>, list: &[String]) -> Column<'a
 fn installed(s: &State, p: Pal) -> El<'_> {
     let col = column![h1(p, s.tr("inst.title")), mute(p, tr_os(s, "inst.mute"))].spacing(10);
     let l = &s.installed;
-    let mut col = col.push(row![
-        space::horizontal(),
-        secondary(p, s.tr("act.refresh"), Some(Message::Nav(Page::Installed)))
-    ]);
+    let mut tools = row![].spacing(8);
+    if LINUX {
+        tools = tools
+            .push(secondary(p, s.tr("inst.backup"), Some(Message::AppsBackup)))
+            .push(secondary(
+                p,
+                s.tr("inst.restore"),
+                Some(Message::AppsRestore),
+            ))
+            .push(secondary(
+                p,
+                s.tr("inst.cleanup"),
+                Some(Message::AppsCleanup),
+            ));
+    }
+    let mut col = col.push(
+        tools
+            .push(secondary(
+                p,
+                s.tr("act.refresh"),
+                Some(Message::Nav(Page::Installed)),
+            ))
+            .wrap(),
+    );
+    if LINUX {
+        col = col.push(mute(p, s.tr("inst.toolsNote")));
+    }
     if l.loading && !l.loaded {
         return col.push(spinner_text(p, s.tr("store.loading"))).into();
     }
@@ -1941,13 +1964,42 @@ fn installed(s: &State, p: Pal) -> El<'_> {
     if l.apps.is_empty() && l.pkgs.is_empty() {
         return col.push(mute(p, s.tr("inst.none"))).into();
     }
-    col = col
-        .push(h2(p, format!("{} · {}", s.tr("inst.apps"), l.apps.len())))
-        .push(grid(s, p, l.apps.clone(), true));
-    if !l.pkgs.is_empty() {
+    let query = s.inst_filter.trim();
+    col = col.push(
+        container(
+            row![
+                ico("search", 18.0, p.mute),
+                text_input(&s.tr("inst.filter"), &s.inst_filter)
+                    .on_input(Message::InstFilter)
+                    .size(14)
+                    .padding(0)
+                    .style(th::search(p)),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .height(42)
+        .padding([0, 16])
+        .align_y(Alignment::Center)
+        .style(th::search_box(p, false)),
+    );
+    let apps = crate::filter_apps(&l.apps, query);
+    let pkgs = crate::filter_apps(&l.pkgs, query);
+    if apps.is_empty() && pkgs.is_empty() {
+        return col
+            .push(mute(p, s.trf("inst.noMatch", &[("q", &clip(query, 60))])))
+            .into();
+    }
+    if !apps.is_empty() || query.is_empty() {
+        let shown = apps.into_iter().cloned().collect::<Vec<_>>();
         col = col
-            .push(h2(p, format!("{} · {}", s.tr("inst.pkgs"), l.pkgs.len())))
-            .push(pkg_rows(p, &l.pkgs));
+            .push(h2(p, format!("{} · {}", s.tr("inst.apps"), shown.len())))
+            .push(grid(s, p, shown, true));
+    }
+    if !pkgs.is_empty() {
+        col = col
+            .push(h2(p, format!("{} · {}", s.tr("inst.pkgs"), pkgs.len())))
+            .push(pkg_rows(p, &pkgs));
     }
     col.into()
 }
@@ -1989,7 +2041,7 @@ fn updates(s: &State, p: Pal) -> El<'_> {
     if !l.pkgs.is_empty() {
         col = col
             .push(h2(p, format!("{} · {}", s.tr("inst.pkgs"), l.pkgs.len())))
-            .push(pkg_rows(p, &l.pkgs));
+            .push(pkg_rows(p, &l.pkgs.iter().collect::<Vec<_>>()));
     }
     col.into()
 }

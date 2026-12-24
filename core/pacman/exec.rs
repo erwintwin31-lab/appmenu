@@ -96,6 +96,10 @@ pub enum Query<'a> {
     Pending,
     /// `pacman -Slq`: names of all packages in the configured repositories.
     SyncNames,
+    /// `pacman -Qdt`: installed as a dependency and needed by nothing any more.
+    Orphans,
+    /// `pacman -Qi`: details of installed packages.
+    LocalInfo(&'a [String]),
 }
 
 pub fn query_args(q: &Query<'_>) -> Result<Vec<String>, String> {
@@ -130,6 +134,12 @@ pub fn query_args(q: &Query<'_>) -> Result<Vec<String>, String> {
         }
         Query::Pending => a.push("-Qu".into()),
         Query::SyncNames => a.push("-Slq".into()),
+        Query::Orphans => a.push("-Qdt".into()),
+        Query::LocalInfo(list) => {
+            names(list)?;
+            a.extend(strings(&["-Qi", "--"]));
+            a.extend(list.iter().cloned());
+        }
     }
     Ok(a)
 }
@@ -232,6 +242,38 @@ pub fn remove_argv(tools: &Tools, name: &str) -> Result<Vec<String>, String> {
         "--",
         name,
     ]));
+    Ok(a)
+}
+
+/// Largest number of packages one restore or clean-up passes to pacman.
+const MAX_BULK: usize = 1000;
+
+fn bulk(list: &[String]) -> Result<(), String> {
+    if list.is_empty() || list.len() > MAX_BULK {
+        return Err(format!("Bitte 1 bis {MAX_BULK} Pakete angeben."));
+    }
+    list.chunks(20).try_for_each(names)
+}
+
+/// `pacman -S --needed -- <names>` for a restored app list. Without `--noconfirm`:
+/// pacman shows the whole transaction and asks.
+pub fn bulk_install_argv(tools: &Tools, list: &[String]) -> Result<Vec<String>, String> {
+    bulk(list)?;
+    let mut a = vec![tools.pacman()?.to_string_lossy().into_owned()];
+    a.extend(strings(&["-S", "--needed", "--color", "never", "--"]));
+    a.extend(list.iter().cloned());
+    Ok(a)
+}
+
+/// `pacman -Rs -- <names>` for orphans. One protected name refuses the call.
+pub fn bulk_remove_argv(tools: &Tools, list: &[String]) -> Result<Vec<String>, String> {
+    bulk(list)?;
+    if let Some(name) = list.iter().find(|n| is_protected(n)) {
+        return Err(format!("{name} ist ein Systempaket (Kernel, Basis oder Paketverwaltung) und wird von Appmenu nicht entfernt."));
+    }
+    let mut a = vec![tools.pacman()?.to_string_lossy().into_owned()];
+    a.extend(strings(&["-Rs", "--color", "never", "--"]));
+    a.extend(list.iter().cloned());
     Ok(a)
 }
 
@@ -339,6 +381,38 @@ mod tests {
         assert!(query_output(Some(1), "", "error: invalid option").is_err());
         assert!(query_output(Some(2), "", "").is_err());
         assert!(query_output(None, "", "").unwrap_err().contains("Code -"));
+    }
+
+    #[test]
+    fn bulk_calls_check_every_name() {
+        let t = Tools {
+            pacman: Some("/usr/bin/pacman".into()),
+            ..Tools::default()
+        };
+        let many: Vec<String> = (0..45).map(|i| format!("pkg{i}")).collect();
+        let a = bulk_install_argv(&t, &many).unwrap();
+        assert_eq!(
+            a[..6],
+            [
+                "/usr/bin/pacman",
+                "-S",
+                "--needed",
+                "--color",
+                "never",
+                "--"
+            ]
+        );
+        assert_eq!(a.len(), 6 + 45);
+        assert!(!a.iter().any(|x| x.contains("-Sy") || x == "--noconfirm"));
+        let mut bad = many.clone();
+        bad[44] = "-Syu".into();
+        assert!(bulk_install_argv(&t, &bad).is_err());
+        assert!(bulk_remove_argv(&t, &bad).is_err());
+        bad[44] = "linux-cachyos".into();
+        assert!(bulk_remove_argv(&t, &bad).is_err());
+        assert_eq!(bulk_remove_argv(&t, &many).unwrap()[1], "-Rs");
+        assert!(bulk_install_argv(&t, &[]).is_err());
+        assert!(bulk_install_argv(&t, &vec!["a".to_string(); MAX_BULK + 1]).is_err());
     }
 
     #[test]

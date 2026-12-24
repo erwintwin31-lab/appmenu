@@ -14,7 +14,7 @@ fn err(e: String) -> Failure {
     Failure::error(e)
 }
 
-fn refuse_root() -> Result<()> {
+pub(crate) fn refuse_root() -> Result<()> {
     if crate::safety::running_as_root() {
         Err(Failure::error(
             "appmenu-cli läuft als root. Bitte als normaler Benutzer starten; Flatpak-Apps werden nur für dein Konto installiert.",
@@ -260,13 +260,89 @@ pub fn updates(ctx: &Context) -> Result<Value> {
     Ok(json!({ "items": list, "kind": "updates" }))
 }
 
+/// Installs a longer list in steps of ten (each with its own plan and confirmation).
+/// Apps Flathub no longer offers are returned as the second list, not installed.
+pub fn install_available(
+    ids: &[String],
+    yes: bool,
+    ctx: &Context,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let mut found = Vec::new();
+    let mut gone = Vec::new();
+    for id in ids {
+        match detail(id, ctx) {
+            Ok(d) => found.push(d),
+            // Only a clear "not there" skips an app; offline or a server error stops.
+            Err(e) if e.message == "Flathub meldete Status 404." => gone.push(id.clone()),
+            Err(e) => return Err(e),
+        }
+    }
+    let mut done = Vec::new();
+    for chunk in found.chunks(10) {
+        let ids: Vec<String> = chunk
+            .iter()
+            .filter_map(|d| d["id"].as_str().map(str::to_string))
+            .collect();
+        install_details(&ids, chunk.to_vec(), false, yes, ctx)?;
+        done.extend(ids);
+    }
+    Ok((done, gone))
+}
+
+/// Runtimes in the user installation that no app needs any more.
+pub fn unused_runtimes(ctx: &Context) -> Result<Vec<Value>> {
+    let session = Session::default();
+    let out = run(&session, &Fp::UnusedPreview, false, ctx)?;
+    let unused = parse::unused_preview(out.status, &out.stdout)
+        .ok_or_else(|| failure("Ungenutzte Laufzeiten suchen", &out))?;
+    if unused.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sizes = run(&session, &Fp::Runtimes, false, ctx)
+        .map(|o| parse::parse_runtimes(&o.stdout))
+        .unwrap_or_default();
+    Ok(unused
+        .into_iter()
+        .map(|(id, ver)| {
+            let size = sizes
+                .iter()
+                .find(|(i, b, _)| *i == id && *b == ver)
+                .map(|s| s.2.as_str())
+                .unwrap_or_default();
+            json!({ "id": id, "ver": ver, "size": size })
+        })
+        .collect())
+}
+
+/// Call only after the user confirmed the list from `unused_runtimes`.
+pub fn remove_unused(ctx: &Context) -> Result<()> {
+    let args = Session::default()
+        .arguments(&Fp::RemoveUnused, true)
+        .map_err(err)?;
+    run_live(&args, ctx)
+}
+
 pub fn install(ids: &[String], dry_run: bool, yes: bool, ctx: &Context) -> Result<Value> {
     refuse_root()?;
+    require_flatpak(ctx)?;
+    let details = ids
+        .iter()
+        .map(|id| detail(id, ctx))
+        .collect::<Result<Vec<_>>>()?;
+    install_details(ids, details, dry_run, yes, ctx)
+}
+
+fn install_details(
+    ids: &[String],
+    details: Vec<Value>,
+    dry_run: bool,
+    yes: bool,
+    ctx: &Context,
+) -> Result<Value> {
     let needs_flathub = require_flatpak(ctx)?;
     let mut plan = Vec::new();
     let mut names = Vec::new();
-    for id in ids {
-        let d = detail(id, ctx)?;
+    for (id, d) in ids.iter().zip(details) {
         names.push(format!(
             "{} ({}) · Lizenz: {} · Risiko: {}",
             d["name"].as_str().unwrap_or(id),
