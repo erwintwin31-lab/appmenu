@@ -600,22 +600,33 @@ fn start_file(path: &Path, yes: bool, ctx: &Context) -> Result<Value> {
     let status = Command::new(program).args(args).current_dir(info.path.parent().unwrap_or(Path::new("."))).stdout(Stdio::from(io::stderr())).status().map_err(|e| Failure::error(format!("Konnte nicht gestartet werden: {e}")))?;
     Ok(json!({"file": info.to_value(), "madeExecutable": made, "started": true, "exitCode": status.code(), "ok": status.success()}))
 }
+/// Reasons why `start` refuses a file; the other warnings only inform.
+const START_BLOCKERS: [&str; 3] = ["worldWritable", "othersCanChange", "needsShebang"];
 fn file_info(path: &Path) -> Result<Value> {
     let p = resolved_file(path)?;
-    let name = p.file_name().unwrap_or_default().to_string_lossy();
-    let kind = extension(&p);
-    let mut warnings = Vec::new();
-    let lower = name.to_lowercase();
-    for disguise in ["jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "xls", "xlsx", "txt", "zip"] {
-        for exe in ["exe", "msi", "bat", "cmd", "ps1"] {
-            if lower.ends_with(&format!(".{disguise}.{exe}")) { warnings.push("Doppelte Dateiendung: mögliche Tarnung."); }
-        }
-    }
+    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut head = Vec::new();
+    std::fs::File::open(&p).map_err(io_error)?.take(4096).read_to_end(&mut head).map_err(io_error)?;
+    let kind = launcher::classify(&name, &head);
+    // The same check as `start` (type from the content, all warnings). Other files are
+    // not hashed: an ISO or video should answer at once.
+    let info = if kind.supported() { Some(launcher::inspect(&p).map_err(Failure::error)?) } else { None };
+    let keys = info.as_ref().map(|i| i.warnings.clone()).unwrap_or_default();
+    let mut warnings: Vec<&str> = keys.iter().map(|k| run_warning_text(k)).collect();
+    if info.is_none() && launcher::double_extension(&name.to_lowercase()) { warnings.push(run_warning_text("doubleExt")); }
     #[cfg(windows)]
     let motw = { let mut ads = p.as_os_str().to_os_string(); ads.push(":Zone.Identifier"); std::fs::File::open(PathBuf::from(ads)).is_ok() };
     #[cfg(not(windows))]
     let motw = false;
-    Ok(json!({"path":p.to_string_lossy(),"name":name,"kind":kind,"size":std::fs::metadata(&p).map_err(io_error)?.len(),"warnings":warnings,"motw":motw,"can_open":cfg!(windows)&&kind=="exe"&&safety::execution_allowed(safety::elevation()),"malware_checked":false,"signature_checked":false,"reason":"Nur EXE unter Windows, nach Zustimmung und mit nicht erhöhten Prozessrechten. Keine Sandbox. MSI/Skripte bleiben gesperrt."}))
+    #[cfg(target_os = "linux")]
+    let normal_user = !safety::running_as_root();
+    #[cfg(not(target_os = "linux"))]
+    let normal_user = safety::execution_allowed(safety::elevation());
+    let can_open = normal_user && !keys.iter().any(|k| START_BLOCKERS.contains(k)) && info.as_ref().is_some_and(|i| launcher::plan(i).is_ok());
+    let reason = if info.is_none() { "Diesen Dateityp startet Appmenu auf diesem System nicht." }
+        else if can_open { "Startet nur nach Zustimmung (appmenu-cli start) und ohne erhöhte Rechte. Keine Sandbox, keine Prüfung auf Schadsoftware." }
+        else { "Appmenu startet diese Datei so nicht; siehe Warnungen. Mit erhöhten Rechten wird nie gestartet." };
+    Ok(json!({"path":p.to_string_lossy(),"name":name,"kind":extension(&p),"type":kind.key(),"size":std::fs::metadata(&p).map_err(io_error)?.len(),"warnings":warnings,"motw":motw,"can_open":can_open,"malware_checked":false,"signature_checked":false,"reason":reason}))
 }
 fn digest(mut reader: impl Read, ctx: &Context) -> Result<String> {
     let mut h = Sha256::new(); let mut buf = [0; 65536];
