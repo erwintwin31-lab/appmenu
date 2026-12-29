@@ -383,6 +383,12 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("perm.bluetooth", "Bluetooth", "Bluetooth", "Bluetooth"),
     ("err.internal", "Internal error.", "Interner Fehler.", "Erreur interne."),
     ("err.flathubUnreachable", "Flathub cannot be reached.", "Flathub ist nicht erreichbar.", "Flathub est injoignable."),
+    ("err.flatpakFailed", "{action} failed (flatpak code {code}).", "{action} fehlgeschlagen (flatpak-Code {code}).", "{action} : échec (code flatpak {code})."),
+    ("fp.addRemote", "Adding the source", "Quelle hinzufügen", "Ajout de la source"),
+    ("fp.search", "Search", "Suche", "Recherche"),
+    ("fp.permissions", "Reading permissions", "Berechtigungen lesen", "Lecture des autorisations"),
+    ("fp.installed", "Listing installed apps", "Liste der installierten Apps", "Liste des apps installées"),
+    ("fp.updates", "Checking for updates", "Updates prüfen", "Recherche de mises à jour"),
     ("err.flathubInvalid", "Invalid response from Flathub.", "Ungültige Antwort von Flathub.", "Réponse invalide de Flathub."),
     ("err.flathubRead", "Could not read the response from Flathub.", "Flathub-Antwort konnte nicht gelesen werden.", "Impossible de lire la réponse de Flathub."),
     ("err.aurUnreachable", "The AUR cannot be reached.", "Das AUR ist nicht erreichbar.", "L’AUR est injoignable."),
@@ -635,6 +641,29 @@ pub const BACKEND: &[(&str, &str)] = &[
     ("nutzt unverschlüsselte http-Quellen", "aur.noteHttp"),
 ];
 
+/// Actions in the CLI's flatpak failures ("<action> fehlgeschlagen (flatpak-Code N). …").
+const FLATPAK_ACTIONS: &[(&str, &str)] = &[
+    ("Quelle hinzufügen", "fp.addRemote"),
+    ("Suche", "fp.search"),
+    ("Berechtigungen lesen", "fp.permissions"),
+    ("Liste der installierten Apps", "fp.installed"),
+    ("Updates prüfen", "fp.updates"),
+];
+
+/// "<action> fehlgeschlagen (flatpak-Code N). <flatpak's own words>": the first
+/// sentence in the interface language, flatpak's text as it is.
+fn flatpak_failure(lang: Lang, part: &str) -> Option<String> {
+    let (action, rest) = part.split_once(" fehlgeschlagen (flatpak-Code ")?;
+    let (code, details) = rest.split_once(").")?;
+    let key = FLATPAK_ACTIONS.iter().find(|(a, _)| *a == action)?.1;
+    let head = tf(
+        lang,
+        "err.flatpakFailed",
+        &[("action", &t(lang, key)), ("code", code)],
+    );
+    Some(format!("{head}{details}"))
+}
+
 /// Translates known backend messages; parts joined with " · " are handled one by one.
 pub fn backend(lang: Lang, message: &str) -> String {
     message
@@ -644,6 +673,7 @@ pub fn backend(lang: Lang, message: &str) -> String {
                 .iter()
                 .find(|(text, _)| *text == part)
                 .map(|(_, key)| t(lang, key))
+                .or_else(|| flatpak_failure(lang, part))
                 .unwrap_or_else(|| part.to_string())
         })
         .collect::<Vec<_>>()
@@ -768,6 +798,36 @@ mod tests {
             "Flathub cannot be reached. · raw tool output"
         );
         assert_eq!(backend(Lang::Fr, "something else"), "something else");
+        let failed = "Quelle hinzufügen fehlgeschlagen (flatpak-Code 1). error: Can't load uri";
+        assert_eq!(
+            backend(Lang::En, failed),
+            "Adding the source failed (flatpak code 1). error: Can't load uri"
+        );
+        assert_eq!(backend(Lang::De, failed), failed);
+        assert_eq!(
+            backend(Lang::Fr, "Suche fehlgeschlagen (flatpak-Code -)."),
+            "Recherche : échec (code flatpak -)."
+        );
+        // Unknown actions stay as they are.
+        let other = "Etwas fehlgeschlagen (flatpak-Code 1). x";
+        assert_eq!(backend(Lang::En, other), other);
+    }
+
+    #[test]
+    fn every_flatpak_action_of_the_cli_is_translated() {
+        let cli = include_str!("../../cli/src/linux_store.rs");
+        let used: Vec<&str> = cli
+            .split("failure(\"")
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .collect();
+        assert!(used.len() >= 5, "{used:?}");
+        for action in used {
+            assert!(
+                FLATPAK_ACTIONS.iter().any(|(a, _)| *a == action),
+                "{action}"
+            );
+        }
     }
 
     #[test]
