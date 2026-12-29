@@ -285,8 +285,11 @@ fn world_writable(meta: &std::fs::Metadata) -> bool {
 }
 
 /// Another (non-root) user could replace or change the file between the check
-/// and the start: the file belongs to someone else, or its folder is writable
-/// by everyone without the sticky bit that protects files of other owners.
+/// and the start: the file belongs to someone else, or one of the folders on
+/// its path belongs to someone else or is writable by everyone without the
+/// sticky bit that protects entries of other owners. Every folder up to `/`
+/// counts: whoever can rename a folder higher up can swap the whole subtree.
+/// `path` must be canonical (see [`resolve`]), so no symlink hides a folder.
 fn others_can_change(path: &Path, meta: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -296,15 +299,22 @@ fn others_can_change(path: &Path, meta: &std::fs::Metadata) -> bool {
         }
         // SAFETY: Read-only query without arguments or pointer access.
         let me = unsafe { geteuid() };
-        if meta.uid() != me && meta.uid() != 0 {
+        let foreign = |uid: u32| uid != me && uid != 0;
+        if foreign(meta.uid()) {
             return true;
         }
-        let Some(dir) = path.parent().and_then(|d| std::fs::metadata(d).ok()) else {
+        let mut dirs = path.ancestors().skip(1).peekable();
+        if dirs.peek().is_none() {
             return true;
-        };
-        let foreign_dir = dir.uid() != me && dir.uid() != 0;
-        let sticky = dir.mode() & 0o1000 != 0;
-        foreign_dir || (dir.mode() & 0o002 != 0 && !sticky)
+        }
+        dirs.any(|d| match std::fs::metadata(d) {
+            Ok(dir) => {
+                let sticky = dir.mode() & 0o1000 != 0;
+                foreign(dir.uid()) || (dir.mode() & 0o002 != 0 && !sticky)
+            }
+            // A folder that cannot be checked is not trusted.
+            Err(_) => true,
+        })
     }
     #[cfg(not(unix))]
     {
@@ -483,7 +493,7 @@ pub fn plan(info: &Info) -> Result<Plan, String> {
         // With `#!` the kernel picks the interpreter. Without one only `.sh` and
         // `.bash` files are scripts (see `classify`), run with that shell.
         Kind::Script if info.shebang.is_some() => vec![path],
-        Kind::Script if lower_name(&info.path).ends_with(".bash") => vec!["bash".into(), path],
+        Kind::Script if lower_name(&info.path).ends_with(".bash") => vec!["/bin/bash".into(), path],
         Kind::Script => vec!["/bin/sh".into(), path],
         Kind::WinScript => {
             if bad_cmd_chars(&info.path) {
@@ -909,6 +919,36 @@ mod tests {
         assert!(info.warnings.contains(&"worldWritable"));
         assert!(prepare(&p, &info.sha256).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_shared_folder_higher_up_also_blocks_the_start() {
+        use std::os::unix::fs::PermissionsExt;
+        // shared/ (everyone may write) > mine/ (only me) > tool.sh: whoever can
+        // write to shared/ can rename mine/ and put another tool.sh in its place.
+        let top = tmp("anc.sh", b"").parent().unwrap().to_path_buf();
+        let mine = top.join("mine");
+        std::fs::create_dir_all(&mine).unwrap();
+        let p = mine.join("tool.sh");
+        std::fs::write(&p, b"#!/bin/sh\necho hi\n").unwrap();
+        std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let info = inspect(&p).unwrap();
+        assert!(
+            info.warnings.contains(&"othersCanChange"),
+            "{:?}",
+            info.warnings
+        );
+        assert!(prepare(&p, &info.sha256)
+            .unwrap_err()
+            .contains("Andere Benutzer"));
+        // With the sticky bit others cannot rename mine/: the start is allowed.
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(!inspect(&p).unwrap().warnings.contains(&"othersCanChange"));
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!inspect(&p).unwrap().warnings.contains(&"othersCanChange"));
+        let _ = std::fs::remove_dir_all(&top);
     }
 
     #[cfg(target_os = "linux")]

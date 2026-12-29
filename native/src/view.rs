@@ -3596,7 +3596,7 @@ fn modal<'a>(s: &'a State, p: Pal, m: &'a Modal) -> El<'a> {
             c
         }
         Modal::Aur { item, ok } => {
-            let helper = if crate::which("paru") { "paru" } else { "yay" };
+            let helper = crate::backend::PkgTools::get().helper_name();
             let mut c = column![
                 label(
                     s.trf("modal.aurTitle", &[("name", &item.name)]),
