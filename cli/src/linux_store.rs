@@ -166,11 +166,12 @@ pub fn search(query: &str, ctx: &Context) -> Result<Value> {
                 .collect();
             // An empty local catalog must not look like "nothing found on Flathub".
             if list.is_empty() {
+                // `api` already says "Flathub ist nicht erreichbar."
                 return Err(Failure::error(format!(
-                    "Flathub ist nicht erreichbar ({api}). Der lokale Katalog hat keine Treffer."
+                    "{api} Der lokale Katalog hat keine Treffer."
                 )));
             }
-            Ok(json!({ "items": list, "source": "flatpak-local", "warning": format!("Flathub nicht erreichbar ({api}); Treffer aus dem lokalen Katalog.") }))
+            Ok(json!({ "items": list, "source": "flatpak-local", "warning": format!("{api} Treffer aus dem lokalen Katalog.") }))
         }
     }
 }
