@@ -4,7 +4,14 @@ Each official release takes its notes from its section here (`## <version>`),
 followed by the list of commits. Pre-releases (`v<version>-pre.N`) lead up to
 the version above them.
 
-## Unreleased
+## 0.3.0
+
+Save your app list and bring it back on a new install, clean up what is left
+over, install Appmenu with pacman, and safer starting of files and packages.
+v0.2.0 was published from an earlier build, so the package for Arch Linux and
+the security fixes below reach a stable release with this version.
+
+### Highlights
 
 - **Save and restore the app list** (Linux): "Installed" → "Save app list"
   writes the names of all Flathub apps, repository and AUR packages to a file.
@@ -14,7 +21,35 @@ the version above them.
 - **Clean up** (Linux): finds Flatpak runtimes no app uses any more and
   orphaned packages, with sizes, and removes them after confirmation.
   CLI: `cleanup`.
+- **Arch Linux and CachyOS package**: every release carries a `PKGBUILD`;
+  `makepkg -si` installs `appmenu-bin` with pacman. CI builds and installs it
+  in an Arch container, and starts the AppImage on Arch Linux too.
+- **Safer Run files**: the content decides the type, not the name: a script
+  named `.AppImage` is shown and run as a script, with its first lines and
+  warnings. Installers (`.run`) and scripts over 2 MiB are checked too. Files
+  that other users can change, also through a folder higher up, paths that are
+  not valid UTF-8 and `.py`/`.pl` files without `#!` are not started.
+- **pacman and AUR**: a failed pacman query (locked or broken database) is an
+  error, not "nothing found" or "up to date". AUR installs get the same
+  partial-upgrade check as repo installs, and the check fails closed.
+  `repo/name` keeps its repository. A PKGBUILD over 256 KiB is refused instead
+  of shown cut off. Protected packages are checked again right before removal.
+
+### Other changes
+
 - "Installed" has a filter for apps and packages.
+- The app runs `sudo`, `pacman`, the AUR helper and the terminal only from
+  fixed system folders, never through `PATH`.
+- Flatpak errors are shown in the interface language.
+- CLI: Ctrl+C stops a running program, time limits exit with 124 and
+  cancelling with 130, as the help says. Failed WinGet, Scoop and Chocolatey
+  steps exit with 1. With `--json`, output of started scripts and pacman goes
+  to stderr, so stdout stays one JSON document. An unreachable Flathub is
+  reported once instead of as "nothing found".
+- CLI: `file-info` reports what `start` would do with the file.
+- Releases: the weekly promotion takes the newest build of a version that has
+  no official release yet, and the CI failure report shows the lines before
+  the first error.
 
 ## 0.2.0
 
@@ -40,12 +75,8 @@ is gone; everything it could do moved over.
   rules it always follows.
 - **Tested packages**: `appmenu --check` checks an installation without
   opening a window (backend, bundled `appmenu-cli`, icon, KDE blur). CI
-  installs and starts every package before it is published: .deb, AppImage
-  (on Ubuntu and on Arch Linux), silent Windows setup and uninstall, portable
-  exe.
-- **Arch Linux and CachyOS package**: every release carries a `PKGBUILD`;
-  `makepkg -si` installs `appmenu-bin` with pacman. CI builds and installs it
-  in an Arch container.
+  installs and starts every package before it is published: .deb, AppImage,
+  silent Windows setup and uninstall, portable exe.
 
 ### Store and installing
 
@@ -83,21 +114,6 @@ is gone; everything it could do moved over.
 - Ten fixes from a code review: hangs, time limits, search races, performance.
 - Late category answers are dropped instead of showing the wrong category.
 - Time-limit and cancel messages are translated.
-- Run files checks the content, not only the name: a script named `.AppImage`
-  is shown and run as a script, with its first lines and warnings. Installers
-  (`.run`) and scripts over 2 MiB are checked too. Files that other users can
-  change, paths that are not valid UTF-8 and `.py`/`.pl` files without `#!`
-  are not started.
-- CLI: Ctrl+C stops a running program, time limits exit with 124 and
-  cancelling with 130, as the help says. Failed WinGet, Scoop and Chocolatey
-  steps exit with 1. With `--json`, output of started scripts and pacman goes
-  to stderr, so stdout stays one JSON document. An unreachable Flathub is
-  reported instead of "nothing found".
-- pacman and AUR: a failed pacman query (locked or broken database) is an
-  error, not "nothing found" or "up to date". AUR installs get the same
-  partial-upgrade check as repo installs, and the check fails closed.
-  `repo/name` keeps its repository. A PKGBUILD over 256 KiB is refused instead
-  of shown cut off. Protected packages are checked again right before removal.
 
 ### Browser demo
 
