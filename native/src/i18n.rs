@@ -396,6 +396,7 @@ const T: &[(&str, &str, &str, &str)] = &[
     ("fp.permissions", "Reading permissions", "Berechtigungen lesen", "Lecture des autorisations"),
     ("fp.installed", "Listing installed apps", "Liste der installierten Apps", "Liste des apps installées"),
     ("fp.updates", "Checking for updates", "Updates prüfen", "Recherche de mises à jour"),
+    ("fp.unused", "Looking for unused runtimes", "Ungenutzte Laufzeiten suchen", "Recherche des runtimes inutilisés"),
     ("err.flathubInvalid", "Invalid response from Flathub.", "Ungültige Antwort von Flathub.", "Réponse invalide de Flathub."),
     ("err.flathubRead", "Could not read the response from Flathub.", "Flathub-Antwort konnte nicht gelesen werden.", "Impossible de lire la réponse de Flathub."),
     ("err.aurUnreachable", "The AUR cannot be reached.", "Das AUR ist nicht erreichbar.", "L’AUR est injoignable."),
@@ -656,6 +657,7 @@ const FLATPAK_ACTIONS: &[(&str, &str)] = &[
     ("Berechtigungen lesen", "fp.permissions"),
     ("Liste der installierten Apps", "fp.installed"),
     ("Updates prüfen", "fp.updates"),
+    ("Ungenutzte Laufzeiten suchen", "fp.unused"),
 ];
 
 /// "<action> fehlgeschlagen (flatpak-Code N). <flatpak's own words>": the first
