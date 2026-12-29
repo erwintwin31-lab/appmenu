@@ -20,6 +20,13 @@ pub enum Action {
     Update(Vec<String>),
     Launch(String),
     Uninstall(String),
+    /// Read-only: without `--assumeyes` and without a terminal flatpak lists what
+    /// it would remove and answers its own question with no.
+    UnusedPreview,
+    /// Read-only: runtimes of the user installation with their size.
+    Runtimes,
+    /// Removes the runtimes no installed app needs (pinned ones stay).
+    RemoveUnused,
 }
 
 /// Authorization comes from backend session state, never from frontend claims.
@@ -143,6 +150,27 @@ impl Session {
                     "--columns=application,version",
                 ]));
             }
+            Action::UnusedPreview => {
+                return Ok(strings(&["uninstall", "--user", "--unused"]));
+            }
+            Action::Runtimes => {
+                return Ok(strings(&[
+                    "list",
+                    "--user",
+                    "--runtime",
+                    "--columns=application,branch,size",
+                ]));
+            }
+            Action::RemoveUnused => {
+                need(confirmed, "Removal needs explicit confirmation")?;
+                return Ok(strings(&[
+                    "uninstall",
+                    "--user",
+                    "--unused",
+                    "--noninteractive",
+                    "--assumeyes",
+                ]));
+            }
             Action::Permissions(id) => (
                 strings(&["remote-info", "--user", "--show-metadata", REMOTE_NAME]),
                 vec![id.clone()],
@@ -233,6 +261,7 @@ mod tests {
             Action::Update(vec!["org.videolan.VLC".into()]),
             Action::Launch("org.videolan.VLC".into()),
             Action::Uninstall("org.videolan.VLC".into()),
+            Action::RemoveUnused,
         ];
         for action in actions {
             let args = s.arguments(&action, true).unwrap();
@@ -251,10 +280,20 @@ mod tests {
             Action::Update(vec!["org.videolan.VLC".into()]),
             Action::Launch("org.videolan.VLC".into()),
             Action::Uninstall("org.videolan.VLC".into()),
+            Action::RemoveUnused,
         ];
         for action in actions {
             assert!(s.arguments(&action, false).is_err(), "{action:?}");
         }
+    }
+
+    #[test]
+    fn the_unused_preview_can_never_remove_anything() {
+        let args = ready().arguments(&Action::UnusedPreview, true).unwrap();
+        assert!(!args
+            .iter()
+            .any(|a| a == "-y" || a == "--assumeyes" || a == "--noninteractive"));
+        assert_eq!(args, ["uninstall", "--user", "--unused"]);
     }
 
     #[test]

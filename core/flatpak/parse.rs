@@ -85,6 +85,59 @@ pub fn parse_installed(text: &str) -> Vec<InstalledItem> {
     items
 }
 
+/// Rows of `flatpak uninstall --unused`: ` 1.<tab>   <tab>ID<tab>branch<tab>r`.
+/// Returns (id, branch); prompts and headings are not rows.
+pub fn parse_unused(text: &str) -> Vec<(String, String)> {
+    let mut items: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let numbered = cols.first().is_some_and(|c| {
+            c.strip_suffix('.')
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        });
+        let Some(at) = cols.iter().position(|c| valid_app_id(c)) else {
+            continue;
+        };
+        let branch: String = cols
+            .get(at + 1)
+            .map(|b| b.chars().take(40).collect())
+            .unwrap_or_default();
+        let item = (cols[at].to_string(), branch);
+        if numbered && !items.contains(&item) {
+            items.push(item);
+        }
+        if items.len() >= 500 {
+            break;
+        }
+    }
+    items
+}
+
+/// Result of the `uninstall --unused` preview. flatpak exits with 0 when nothing is
+/// unused and with 1 after answering its own question with no, so 1 is only a
+/// failure when no rows came with it. None: the preview failed.
+pub fn unused_preview(status: Option<i32>, stdout: &str) -> Option<Vec<(String, String)>> {
+    let rows = parse_unused(stdout);
+    match status {
+        Some(0) => Some(rows),
+        Some(1) if !rows.is_empty() => Some(rows),
+        _ => None,
+    }
+}
+
+/// Parses `list --runtime --columns=application,branch,size`.
+pub fn parse_runtimes(text: &str) -> Vec<(String, String, String)> {
+    text.lines()
+        .map(split_cols)
+        .filter(|c| c.len() >= 3 && valid_app_id(&c[0]))
+        .map(|c| {
+            let short = |s: &str| s.replace('\u{a0}', " ").chars().take(40).collect();
+            (c[0].clone(), short(&c[1]), short(&c[2]))
+        })
+        .take(1000)
+        .collect()
+}
+
 /// Parses `remote-ls --updates --columns=application,version`.
 pub fn parse_updates(text: &str) -> Vec<(String, String)> {
     let mut items: Vec<(String, String)> = Vec::new();
@@ -209,6 +262,36 @@ pub fn overall_risk(permissions: &[Permission]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unused_runtimes_are_read_from_the_real_preview() {
+        // Recorded from flatpak 1.18.6 with stdin closed.
+        let out = "\n\n 1.\t   \torg.appmenutest.Platform\t1\tr\n 2.\t   \torg.kde.Platform.Locale\t6.8\tr\n\nProceed with these changes to the user installation? [Y/n]: n\n";
+        assert_eq!(
+            parse_unused(out),
+            [
+                ("org.appmenutest.Platform".to_string(), "1".to_string()),
+                ("org.kde.Platform.Locale".to_string(), "6.8".to_string())
+            ]
+        );
+        assert_eq!(unused_preview(Some(1), out).unwrap().len(), 2);
+        assert_eq!(
+            unused_preview(Some(0), "Nothing unused to uninstall\n"),
+            Some(Vec::new())
+        );
+        assert_eq!(unused_preview(Some(1), "error: broken\n"), None);
+        assert_eq!(unused_preview(None, out), None);
+        assert!(parse_unused("Nothing unused to uninstall\n").is_empty());
+        assert!(parse_unused(" 1.\t \t--user\t1\tr\n org.a.b\t1\n").is_empty());
+        assert_eq!(
+            parse_runtimes("org.kde.Platform\t6.8\t1.1\u{a0}GB\nbad\t1\t2\n"),
+            [(
+                "org.kde.Platform".to_string(),
+                "6.8".to_string(),
+                "1.1 GB".to_string()
+            )]
+        );
+    }
 
     #[test]
     fn search_table_with_tabs_is_parsed_and_filtered() {

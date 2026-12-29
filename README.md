@@ -65,6 +65,9 @@ appmenu-cli pkg group kde-applications
 appmenu-cli pkg category Graphics    # repo packages of a shared category (AppStream catalog, else pacman groups)
 appmenu-cli pkg updates              # checkupdates + AUR helper
 appmenu-cli pkg upgrade              # full system update (paru -Syu or sudo pacman -Syu)
+appmenu-cli backup apps.json         # names of all installed apps and packages, e.g. for a second computer
+appmenu-cli restore apps.json --dry-run   # what is missing here; --packages also installs repo packages
+appmenu-cli cleanup --dry-run        # unused Flatpak runtimes and orphaned packages; --packages removes both
 appmenu-cli ai overview "image editor for photos"   # AI Overview with your local Ollama
 appmenu-cli ai recommend             # model suggestion from the free memory it detects
 ```
